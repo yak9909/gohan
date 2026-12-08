@@ -1514,6 +1514,15 @@ inline constexpr std::uintptr_t nwlyt_Picture_DrawToCommandList_addr = 0x0073CB5
 // プロトタイプ未設定
 inline constexpr std::uintptr_t DrawCtx_FlushBatch_addr = 0x004B8360;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsMenuTab_WaitChatEndUpdate_addr = 0x006D5510;
+
+using ChatWindow_ConsumeInputResult_t = int (*)(void *self);
+inline constexpr std::uintptr_t ChatWindow_ConsumeInputResult_addr = 0x00193764;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsSkb_Wait_Calc_addr = 0x0057B778;
+
 using BsMenuTab_ConsumeCommand_t = void (*)(void *tabs);
 inline constexpr std::uintptr_t BsMenuTab_ConsumeCommand_addr = 0x006D3F04;
 
@@ -1858,6 +1867,12 @@ inline constexpr std::uintptr_t g_BsMenuMgr_addr = 0x00949D4C;
 
 using g_MenuOpenState_t = std::uint8_t;
 inline constexpr std::uintptr_t g_MenuOpenState_addr = 0x00949D1E;
+
+using g_MenuInputResult_t = std::uint8_t;
+inline constexpr std::uintptr_t g_MenuInputResult_addr = 0x00949D3B;
+
+using g_BsSkb_t = void *;
+inline constexpr std::uintptr_t g_BsSkb_addr = 0x0094A654;
 
 using g_BsMenuTabCloseSelectionFlag_t = std::uint8_t;
 inline constexpr std::uintptr_t g_BsMenuTabCloseSelectionFlag_addr = 0x00949D88;
