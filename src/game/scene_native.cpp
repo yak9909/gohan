@@ -1,4 +1,5 @@
 #include "game/scene_native.hpp"
+#include "game/scene_build.hpp"
 #include "game/generated/api.hpp"
 #include "game/memory.hpp"
 #include "game/draw_slots.hpp"
@@ -123,13 +124,16 @@ bool Native::Build() {
             if (Contiguous(s.instance_allocator[1]) < 2048 || !Read(res + offsets[i], 8)) return false;
             auto &a = *anims[i];
             Call<void(void *)>(g3d_MaterialAnim_Ctor_addr)(a.words.data());
-            a.built = Call<int(void *, void *, void *, void *, char)>(g3d_MaterialAnim_BuildFromRes_addr)(
-                a.words.data(), s.holder.data(), reinterpret_cast<void *>(res + offsets[i]), s.instance_allocator.data(), 1) != 0;
+            a.built = BuildCursorAnimation(Call<int(void *, void *, void *, void *, char)>(g3d_MaterialAnim_BuildFromRes_addr),
+                a.words.data(), s.holder.data(), reinterpret_cast<void *>(res + offsets[i]), s.instance_allocator.data());
             if (!a.built) return false;
             Call<void(void *, void *, int)>(ModelInstance_BindAnimSlot_addr)(s.holder.data(), a.words.data(), i ? 2 : 0);
             Call<void(void *, float)>(Anim_SetRate_addr)(a.words.data(), i ? 0.0f : 1.0f);
             Call<void(void *, float)>(Anim_SetFrame_addr)(a.words.data(), 0.0f);
         }
+        // アニメの結び付け後、自前のカーソルの体だけを変更する。
+        DisableCursorDepthWrite(node, Word, Read,
+            [](A material) { return memory::IsClass(material, "N2nw3gfx8MaterialE"); }, Put);
     }
     if (Contiguous(s.instance_allocator[1]) < 2048) return false;
     Call<void(void *, void *)>(g3d_FuncNode_Create_addr)(s.drawer.data(), s.instance_allocator.data());
@@ -178,6 +182,7 @@ void Native::ResetMatrixCache(A ctx) {
     instance::ResetCache(ctx, Word, Read, Put);
 }
 void Native::Meshes(A ctx) {
+    if (!state_ || !state_->holder[1]) return;
     const A node = state_->holder[1], res = Word(node + 8);
     A it = Word(node + 0x170), end = Word(node + 0x174);
     if (it == end) { it = Rel(res + 184); end = it + 4 * Word(res + 180); }

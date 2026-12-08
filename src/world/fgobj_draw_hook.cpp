@@ -54,15 +54,20 @@ void Shutdown() {
 }
 bool FgobjDrawHook::Available() { return wired && game::draw::CurrentSlots().owner; }
 bool FgobjDrawHook::Add(const void *owner, Where where, Draw draw, void *data) {
-    if (!owner || !draw || !Available() || !Register()) return false;
+    if (!owner || !draw || !Available()) return false;
+    Entry *entry = nullptr;
+    for (auto &e : entries) if (e.owner == owner) { entry = &e; break; }
+    if (!entry) for (auto &e : entries) if (!e.owner) { entry = &e; break; }
+    // 満杯なら、既存の利用者のフックも新しい場面の欄も変更しない。
+    if (!entry) return false;
     auto slots = game::draw::CurrentSlots();
     if (pair.Owner() && !pair.Matches(slots)) pair.Abandon();
     if (!pair.Install(slots, reinterpret_cast<std::uintptr_t>(game::draw::Original0()),
         reinterpret_cast<std::uintptr_t>(game::draw::Original1()),
         reinterpret_cast<std::uintptr_t>(&First), reinterpret_cast<std::uintptr_t>(&Second))) return false;
-    for (auto &e : entries) if (e.owner == owner) { e = {owner, where, draw, data}; return true; }
-    for (auto &e : entries) if (!e.owner) { e = {owner, where, draw, data}; return true; }
-    return false;
+    if (!Register()) { pair.Restore(); return false; }
+    *entry = {owner, where, draw, data};
+    return true;
 }
 void FgobjDrawHook::Remove(const void *owner) {
     for (auto &e : entries) if (e.owner == owner) e = {};

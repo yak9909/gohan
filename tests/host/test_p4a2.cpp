@@ -4,6 +4,9 @@
 #include "world/unit_cursor.hpp"
 #include "world/material_tint.hpp"
 #include "game/draw_slots.hpp"
+#include "game/scene_native.hpp"
+#include "game/scene_build.hpp"
+#include <utility>
 #include "game/memory.hpp"
 #include "core/frame.hpp"
 #include <cassert>
@@ -194,6 +197,10 @@ std::vector<int> calls;
 void OriginalFirst(std::uintptr_t, std::uintptr_t) { calls.push_back(2); }
 void OriginalSecond(std::uintptr_t, std::uintptr_t) { calls.push_back(5); }
 void Client(std::uintptr_t, void *data) { calls.push_back(*static_cast<int *>(data)); }
+template<std::size_t> void Idle() {}
+template<std::size_t... I> void FillFrames(std::index_sequence<I...>) {
+    (core::frame::Global().Add(Idle<I>), ...);
+}
 void Hook() {
     using P = game::draw::Pair;
     P p;
@@ -213,13 +220,35 @@ void Hook() {
     int a = 1, b = 3, c = 4;
     available = false; assert(!H::Add(&a, H::Where::Before, Client, &a));
     available = true;
+    // Dispatcher が満杯なら Install 済みの欄を必ず戻す。
+    FillFrames(std::make_index_sequence<core::limits::FrameSteps>{});
+    assert(!H::Add(&a, H::Where::Before, Client, &a));
+    assert(first == reinterpret_cast<std::uintptr_t>(&OriginalFirst));
+    assert(second == reinterpret_cast<std::uintptr_t>(&OriginalSecond));
+    core::frame::Global().Reset();
+    // 先に他者が包んだ欄には入れない。
+    first = 99;
+    assert(!H::Add(&a, H::Where::Before, Client, &a) && first == 99);
+    first = reinterpret_cast<std::uintptr_t>(&OriginalFirst);
     assert(H::Add(&a, H::Where::Before, Client, &a));
     assert(H::Add(&b, H::Where::After, Client, &b));
     assert(H::Add(&c, H::Where::BeforeLayer1, Client, &c));
     reinterpret_cast<game::draw::Callback>(first)(0, 0);
     reinterpret_cast<game::draw::Callback>(second)(0, 0);
     assert((calls == std::vector<int>{1, 2, 3, 4, 5}));
+    int d = 6, e = 7;
+    assert(H::Add(&d, H::Where::Before, Client, &d));
+    const auto wrapped0 = first, wrapped1 = second;
+    assert(!H::Add(&e, H::Where::Before, Client, &e));
+    assert(first == wrapped0 && second == wrapped1);
+    // 後から他者が包み、こちらが先に外れる。相手の欄を壊さず、
+    // 相手がこちらのラッパーを戻した次のフレームで原状へ戻す。
+    first = 99; second = 98;
+    H::Remove(&d);
     H::Remove(&b); H::Remove(&a); H::Remove(&c);
+    assert(first == 99 && second == 98);
+    first = wrapped0; second = wrapped1;
+    core::frame::Global().Dispatch();
     assert(first == reinterpret_cast<std::uintptr_t>(&OriginalFirst));
     assert(second == reinterpret_cast<std::uintptr_t>(&OriginalSecond));
     H::Feature().Shutdown();
@@ -258,6 +287,40 @@ void ReadMemory() {
     for (unsigned i = 0; i < core::limits::ReadableRegions + 10; ++i) assert(reader.Readable(0x8010000 + i * 4096, 4));
     assert(reader.Readable(0x8001000, 4));
 }
+void CursorBuild() {
+    unsigned calls = 0;
+    int a, h, r, allocator;
+    auto build = [&](void *aa, void *hh, void *rr, void *heap, char cache) {
+        assert(aa == &a && hh == &h && rr == &r && heap == &allocator && cache == 0);
+        return ++calls == 1 ? 1 : 0;
+    };
+    assert(game::scene::BuildCursorAnimation(build, &a, &h, &r, &allocator));
+    assert(!game::scene::BuildCursorAnimation(build, &a, &h, &r, &allocator) && calls == 2);
+    // 旧版と同じ最大16材質。読めない frag は飛ばし、型違いで止める。
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        std::map<std::uintptr_t, std::uint32_t> words{{0x1164, 0x2000}};
+        for (unsigned i = 0; i < 17; ++i) {
+            words[0x2000 + 4 * i] = 0x3000 + i * 0x1000;
+            words[0x3050 + i * 0x1000] = 0x20000 + i * 0x1000;
+            words[0x20000 + i * 0x1000 + 280] = 7;
+            words[0x20000 + i * 0x1000 + 720] = 123;
+        }
+        unsigned writes = 0;
+        auto read = [&](std::uintptr_t address) { return words.at(address); };
+        auto readable = [&](std::uintptr_t address, std::size_t size) {
+            if (address == 0x1164) return size == 4;
+            if (address == 0x2000) return mode != 1 && size == 64;
+            if (address >= 0x20000) return !(mode == 2 && address == 0x21000) && size == 724;
+            return size == 4;
+        };
+        auto material = [&](std::uintptr_t address) { return mode != 3 || address != 0x5000; };
+        auto write = [&](std::uintptr_t address, std::uint32_t value) { words.at(address) = value; ++writes; };
+        game::scene::DisableCursorDepthWrite(0x1000, read, readable, material, write);
+        assert(writes == (mode == 1 ? 0 : mode == 2 ? 30 : mode == 3 ? 4 : 32));
+        assert(words.at(0x30000 + 280) == 7 && words.at(0x30000 + 720) == 123);
+        if (mode != 1) assert(words.at(0x20000 + 280) == 5 && words.at(0x20000 + 720) == 0);
+    }
+}
 void Ownership() {
     world::UnitCursor::Ownership o;
     int a, b;
@@ -276,7 +339,75 @@ void Unwire() {}
 void Suspend() {}
 void Resume() {}
 }
+namespace {
+unsigned native_creates = 0, native_destroys = 0;
+int native_load = 1;
+game::scene::Native *pending_native = nullptr;
+}
+namespace gohan::game::scene {
+// 実際の UnitCursor の Session を動かし、ゲーム側だけを代役にする。
+struct Native::State { Plan plan; };
+Identity Native::Current() { return {&node, &scene_token, 0}; }
+heap::Room Native::Room() { return {1000000, 1000000, true}; }
+bool Native::Create(const Plan &p, std::uint32_t) {
+    assert(!state_); state_ = new State{p}; ++native_creates; pending_native = this; return true;
+}
+int Native::Load(std::size_t) {
+    assert(state_ && state_->plan.files[0].path == "Ftr/Chip/UnitCursor.bcres");
+    return native_load;
+}
+bool Native::Setup(std::size_t) { return true; }
+bool Native::Find(const Plan &) { return true; }
+bool Native::Build() { return true; }
+void Native::Destroy() {
+    assert(state_); delete state_; state_ = nullptr; ++native_destroys;
+}
+void Native::Wait() {}
+bool Native::Prepare(std::uintptr_t, const instance::Matrix &) { return true; }
+void Native::ResetMatrixCache(std::uintptr_t) {}
+void Native::Meshes(std::uintptr_t) {}
+bool Native::Material(material::View &) { return false; }
+void Native::Animate() {}
+bool Native::PositionMatrix(const std::array<float, 3> &, instance::Matrix &) { return true; }
+bool Native::PlayerPosition(std::array<float, 3> &) { return true; }
+void Native::Pause() {}
+void Native::Resume() {}
+}
+namespace {
+void CursorLifetime() {
+    using C = world::UnitCursor;
+    using H = world::FgobjDrawHook;
+    first = reinterpret_cast<std::uintptr_t>(&OriginalFirst);
+    second = reinterpret_cast<std::uintptr_t>(&OriginalSecond);
+    available = true;
+    assert(H::Feature().Wire() && C::Feature().Wire());
+    int owner;
+    std::array<C::Position, 1> positions{};
+    assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}));
+    for (unsigned i = 0; i < 8; ++i) core::frame::Global().Dispatch();
+    assert(native_creates == 1 && native_destroys == 0);
+    assert(C::Status().stage == static_cast<unsigned>(world::SceneResources::Stage::Ready));
+    assert(C::Release(&owner));
+    for (unsigned i = 0; i < 3; ++i) {
+        core::frame::Global().Dispatch();
+        assert(native_destroys == 0 && C::Status().parent_bytes > 0);
+    }
+    core::frame::Global().Dispatch();
+    assert(native_destroys == 1 && C::Status().parent_bytes == 0);
+    // 終了時も読み込みが残る場合、Backend だけでなく Session 全体を残す。
+    native_load = 0;
+    assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}));
+    for (unsigned i = 0; i < 3; ++i) core::frame::Global().Dispatch();
+    assert(native_creates == 2 && native_destroys == 1);
+    C::Feature().Shutdown();
+    assert(C::Status().retained_on_shutdown && native_destroys == 1);
+    assert(pending_native->Load(0) == 0); // Session 内の Native とパスは生存。
+    H::Feature().Shutdown();
+    core::frame::Global().Reset();
+}
+}
 int main() {
     Resources(); Tint(); MatrixCache(); DrawInstances(); Hook(); ReadMemory(); Ownership();
+    CursorBuild(); CursorLifetime();
     std::cout << "P4a-2: OK\n";
 }

@@ -218,7 +218,7 @@ def main() -> int:
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/game/bottom_screen_state.cpp'], 'test_p4a1', ('src',), ('-DGOHAN_DEV=1',))
     run(['tests/host/test_p4a2.cpp', 'src/world/scene_resources.cpp',
          'src/game/material_tint.cpp', 'src/game/memory.cpp', 'src/world/fgobj_draw_hook.cpp',
-         'src/core/frame.cpp'], 'test_p4a2')
+         'src/core/frame.cpp', 'src/world/unit_cursor.cpp'], 'test_p4a2')
     run(['tests/host/test_bottom_screen_lease.cpp', 'src/ui/lease/bottom_screen_lease.cpp',
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/core/frame.cpp'],
         'test_bottom_screen_lease')
