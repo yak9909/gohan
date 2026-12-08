@@ -16,8 +16,8 @@ void HideBottomScreen() { ++hides; }
 void RestoreBottomScreen() {
     ++restores; image.tab_settled = false; image.map_enter_done = false;
 }
-void BeginBottomMenuClose() { assert(false); }
-void FinishBottomMenuClose() { assert(false); }
+void CloseBottomMenu() { assert(false); }
+void CloseBottomChat() { assert(false); }
 void BottomScreenWait(unsigned) {
     ++waits;
     if (restores && ++after_restore >= 4 && finish_restore) {
@@ -28,7 +28,7 @@ void BottomScreenWait(unsigned) {
 }
 int main() {
     namespace lease = ui::bottom_screen_lease;
-    image.available = image.tab_settled = image.commands_consumed = image.tab_command_consumed = true;
+    image.field_ready = image.available = image.tab_settled = image.commands_consumed = image.tab_command_consumed = true;
     image.map_present = image.tabs_present = image.map_enter_done = true;
     assert(lease::Wire());
     // フレーム間の連打は最後の所有状態で処理する。

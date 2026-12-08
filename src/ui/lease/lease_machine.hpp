@@ -2,13 +2,13 @@
 #include <cstdint>
 namespace gohan::ui {
 enum class LeaseStage : std::uint8_t { Shown, Exiting, Hidden, Restoring };
-enum class LeaseCommand : std::uint8_t { None, HideMap, HideOther, HideTab, CloseMenu, FinishMenuClose, Restore };
+enum class LeaseCommand : std::uint8_t { None, HideMap, HideOther, HideTab, CloseMenu, CloseChat, Restore };
 struct LeaseProbe {
     std::uint32_t room = 0, owners = 0;
     bool chat_over = false, tab_settled = false, commands_consumed = false;
     bool tab_command_consumed = false;
     bool map_present = false, other_present = false;
-    bool menu_open = false, menu_entered = false, menu_gone = false;
+    bool menu_open = false, menu_close_ready = false, chat_close_ready = false, field_ready = false;
     bool hide_done = false, restore_done = false, game_restored = false;
     bool resources_returned = false;
 };
@@ -19,9 +19,9 @@ class LeaseMachine {
         if (!room_seen_ || p.room != room_) {
             const bool changed = room_seen_;
             room_ = p.room; room_seen_ = true;
-            // Shown のメニュー終了処理は部屋が変わっても最後まで続ける。
-            if (changed && stage_ != LeaseStage::Shown) {
-                Enter(LeaseStage::Shown); requested_ = hidden_ = restoring_ = false;
+            // 部屋が変われば以後の復帰はゲームに任せ、古い閉じる要求も捨てる。
+            if (changed && (stage_ != LeaseStage::Shown || closing_)) {
+                closing_ = false; Enter(LeaseStage::Shown); requested_ = hidden_ = restoring_ = false;
                 restored_ = true; return LeaseCommand::None;
             }
         }
@@ -29,20 +29,17 @@ class LeaseMachine {
         const bool want = !stopping_ && p.owners && !p.chat_over;
         switch (stage_) {
         case LeaseStage::Shown:
-            // 一度閉じ始めたら、持ち主が消えても必ず後始末をする。
+            // 二通知・命令3は一度だけ。要求が消えてもゲームの復帰を待つ。
             if (closing_) {
-                if (!p.menu_gone) return LeaseCommand::None;
-                closing_ = false;
-                if (!want) { requested_ = false; restored_ = true; }
-                return LeaseCommand::FinishMenuClose;
+                if (!p.field_ready) return LeaseCommand::None;
+                closing_ = false; requested_ = false; restored_ = true;
             }
             if (!want) return LeaseCommand::None;
-            if (p.menu_open) {
-                if (!p.menu_entered || !p.tab_command_consumed) return LeaseCommand::None;
+            if (p.chat_close_ready || p.menu_close_ready) {
                 closing_ = true; requested_ = true; restored_ = false;
-                return LeaseCommand::CloseMenu;
+                return p.chat_close_ready ? LeaseCommand::CloseChat : LeaseCommand::CloseMenu;
             }
-            if (!p.tab_settled || !p.commands_consumed) return LeaseCommand::None;
+            if (!p.field_ready) return LeaseCommand::None;
             requested_ = true; restored_ = false;
             Enter(LeaseStage::Exiting);
             return p.map_present ? LeaseCommand::HideMap : p.other_present ? LeaseCommand::HideOther : LeaseCommand::HideTab;
