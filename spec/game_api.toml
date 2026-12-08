@@ -28,6 +28,7 @@ functions = [
     # 帯の Picture の描画と、描画の状態に溜まった板のバッチの流し出し。後者の型は symbols に無い。
     "nwlyt_Picture_DrawToCommandList", "DrawCtx_FlushBatch",
     # P4a-1: 下画面の出し入れ・レイアウトの組み立て・一覧・入力の差し込み。
+    "BsMenuTab_WaitChatEndUpdate", "ChatWindow_ConsumeInputResult", "BsSkb_Wait_Calc",
     "BsMenuTab_ConsumeCommand", "BsMenuTab_TabSelectUpdate", "BsMenuTab_MenuOutUpdate", "BsMenuMgr_ProcessMapCommand",
     "BsHandCursor_Hide", "Room_GetCurrentId", "BsMenuTab_WaitUpdate", "BsMenuTab_MenuOutEnter",
     "BsMenuTab_TabsInFinishUpdate", "BsMenuTab_ChangeState", "BsMenuBg_StartLeave",
@@ -73,6 +74,7 @@ globals = [
     "vtbl_nw_lyt_Material", "vtbl_nw_lyt_DrawInfo", "vtbl_nw_font_ResFont",
     "vtbl_nw_font_TagProcessorBase_wchar_t", "g_DefaultWideTagProcessor", "vtbl_sead_ExpHeap",
     "vc_MENU_FLAGS", "g_BsMenuTabCommand", "g_BsMenuMapCommand", "g_BsMenuSubscreenCommand", "g_BsMenuMgr", "g_MenuOpenState",
+    "g_MenuInputResult", "g_BsSkb",
     "g_BsMenuTabCloseSelectionFlag", "g_BsMenuBg", "g_MenuScreenListHead", "kCatalogListKindFrameTable",
     "g_UiLayoutAllocator", "g_UiResourceAllocator", "g_UiResourceLoadAlignment", "g_GraphicMemoryMgr", "g_FontMgr",
     "vc_DATAPOINTER", "g_BsTimeBelWindow", "g_TouchState", "g_SeadControllerMgr",

@@ -31,8 +31,8 @@ void FrameStep() {
     switch (lease.Step(game::ReadBottomScreen())) {
     case LeaseCommand::HideMap: case LeaseCommand::HideOther: case LeaseCommand::HideTab:
         game::HideBottomScreen(); break;
-    case LeaseCommand::CloseMenu: game::BeginBottomMenuClose(); break;
-    case LeaseCommand::FinishMenuClose: game::FinishBottomMenuClose(); break;
+    case LeaseCommand::CloseMenu: game::CloseBottomMenu(); break;
+    case LeaseCommand::CloseChat: game::CloseBottomChat(); break;
     case LeaseCommand::Restore: game::RestoreBottomScreen(); break;
     case LeaseCommand::None: break;
     }

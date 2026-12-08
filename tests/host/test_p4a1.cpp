@@ -99,15 +99,15 @@ static void TestBclyt() {
 static ui::LeaseProbe Idle() {
     ui::LeaseProbe p; p.room = 1; p.owners = 1; p.tab_settled = true;
     p.commands_consumed = p.tab_command_consumed = true;
-    p.map_present = true; p.resources_returned = true; return p;
+    p.field_ready = true; p.map_present = true; p.resources_returned = true; return p;
 }
 
 static void TestLease() {
     ui::LeaseMachine m;
     auto p = Idle();
-    p.tab_settled = false; assert(m.Step(p) == LeaseCommand::None);
+    p.field_ready = false; p.tab_settled = false; assert(m.Step(p) == LeaseCommand::None);
     p.tab_settled = true; p.commands_consumed = false; assert(m.Step(p) == LeaseCommand::None);
-    p.commands_consumed = true;
+    p.commands_consumed = p.field_ready = true;
     assert(m.Step(p) == LeaseCommand::HideMap);
     p.game_restored = true; // 退場中に地図が残っていても再出現と扱わない
     m.Step(p); assert(m.Stage() == LeaseStage::Exiting);
@@ -134,44 +134,31 @@ static void TestLease() {
     p.room = 2;
     assert(again.Step(p) == LeaseCommand::None && again.Stage() == LeaseStage::Shown);
 
-    ui::LeaseMachine menu; p = Idle(); p.menu_open = true;
-    assert(menu.Step(p) == LeaseCommand::None);
-    p.menu_entered = true; p.tab_command_consumed = false;
-    assert(menu.Step(p) == LeaseCommand::None);
-    // メニュー終了の入口はタブ命令だけを見る。地図や部屋の消費待ちは追加しない。
-    p.tab_command_consumed = true; p.commands_consumed = false;
-    assert(menu.Step(p) == LeaseCommand::CloseMenu);
-    p.owners = 0; menu.Shutdown();
-    assert(menu.Step(p) == LeaseCommand::None && !menu.Drained());
-    p.menu_gone = true; p.menu_open = false;
-    assert(menu.Step(p) == LeaseCommand::FinishMenuClose && menu.Drained());
-
-    // Shown では部屋変更自体による段・印のリセットを行わない。
-    ui::LeaseMachine shown; p = Idle(); p.owners = 0;
-    assert(shown.Step(p) == LeaseCommand::None);
-    ++p.room;
-    assert(shown.Step(p) == LeaseCommand::None && shown.Stage() == LeaseStage::Shown);
-    assert(shown.Restored() && shown.Drained() && !shown.Requested() && !shown.Hidden() && !shown.Restoring());
-    // 部屋変更が通常の Shown の処理を一フレーム止めることもない。
-    ++p.room; p.owners = 1;
-    assert(shown.Step(p) == LeaseCommand::HideMap);
-
-    for (bool gone_on_change : {false, true}) {
-        ui::LeaseMachine closing; p = Idle(); p.menu_open = p.menu_entered = true;
-        assert(closing.Step(p) == LeaseCommand::CloseMenu);
-        ++p.room; p.menu_gone = gone_on_change;
-        assert(closing.Step(p) == (gone_on_change ? LeaseCommand::FinishMenuClose : LeaseCommand::None));
-        assert(closing.Stage() == LeaseStage::Shown && closing.Requested() && !closing.Restored());
-        if (!gone_on_change) {
-            assert(!closing.Drained());
-            // 閉じ始めた後に所有者が消えても、部屋変更で後始末を捨てない。
-            p.owners = 0; p.menu_gone = true;
-            assert(closing.Step(p) == LeaseCommand::FinishMenuClose);
-        }
-        p.owners = 0; p.menu_open = false;
+    for (bool chat : {false, true}) {
+        ui::LeaseMachine closing; p = Idle(); p.field_ready = false; p.menu_open = true;
+        assert(closing.Step(p) == LeaseCommand::None); // 入場途中
+        p.chat_close_ready = chat; p.menu_close_ready = !chat;
+        const auto command = chat ? LeaseCommand::CloseChat : LeaseCommand::CloseMenu;
+        assert(closing.Step(p) == command);
+        for (unsigned i = 0; i < 8; ++i) assert(closing.Step(p) == LeaseCommand::None);
+        p.owners = 0; closing.Shutdown();
+        assert(closing.Step(p) == LeaseCommand::None && !closing.Drained());
+        p.menu_open = p.chat_close_ready = p.menu_close_ready = false;
+        assert(closing.Step(p) == LeaseCommand::None && !closing.Drained()); // 消滅だけでは足りない
+        p.field_ready = true;
         assert(closing.Step(p) == LeaseCommand::None && closing.Drained());
-        assert(closing.Step(p) == LeaseCommand::None); // 後始末は一度だけ
+        ui::LeaseMachine moved; p = Idle(); p.field_ready = false;
+        p.chat_close_ready = chat; p.menu_close_ready = !chat;
+        assert(moved.Step(p) == command);
+        ++p.room;
+        assert(moved.Step(p) == LeaseCommand::None && moved.Drained());
     }
+    // 閉じる途中の連打は、復帰後の最新の所有要求で貸し出す。
+    ui::LeaseMachine repeat; p = Idle(); p.field_ready = false; p.menu_close_ready = true;
+    assert(repeat.Step(p) == LeaseCommand::CloseMenu);
+    p.owners = 0; assert(repeat.Step(p) == LeaseCommand::None);
+    p.owners = 1; p.menu_close_ready = false; p.field_ready = true;
+    assert(repeat.Step(p) == LeaseCommand::HideMap);
 
     ui::LeaseMachine stop; p = Idle(); stop.Step(p);
     stop.Shutdown(); p.owners = 0; p.resources_returned = false;
@@ -272,24 +259,75 @@ static void TestNativeTargets() {
       assert(!(pressed & 0x8000) && (released & 0x8000) && !(held & 0x8000)); }
     assert(destination == original);
 }
+static void TestLeaseBoundaries() {
+    using namespace game::generated;
+    game::BottomScreenImage s;
+    s.manager = s.tab = s.input_enabled = true;
+    s.calc = BsMenuTab_TabSelectUpdate_addr;
+    s.moving = 0x1DF; s.shown = 0x81DF;
+    assert(game::DecodeBottomScreen(s).field_ready);
+    for (unsigned condition = 0; condition < 11; ++condition) {
+        auto bad = s;
+        switch (condition) {
+        case 0: bad.moving |= 0x8000; break;
+        case 1: bad.transition_a = 1; break;
+        case 2: bad.transition_b = 1; break;
+        case 3: bad.calc_adjustor = 4; break;
+        case 4: bad.input_enabled = false; break;
+        case 5: bad.flags = MenuFlags_EnterDone; break;
+        case 6: bad.screen_list_empty = false; break;
+        case 7: bad.chat = true; break;
+        case 8: bad.keyboard = 1; break;
+        case 9: bad.other_command = 0; break;
+        case 10: bad.calc = BsMenuTab_TabsInFinishUpdate_addr; break;
+        }
+        assert(!game::DecodeBottomScreen(bad).field_ready);
+    }
+    s.screen_list_empty = false; s.shown = 0x400;
+    assert(game::DecodeBottomScreen(s).menu_close_ready); // カタログもフラグ08を必須にしない
+    s.map = true; assert(!game::DecodeBottomScreen(s).menu_close_ready);
+    s.map = false; s.other = true; assert(!game::DecodeBottomScreen(s).menu_close_ready);
+    s.other = false; s.shown = 0; assert(!game::DecodeBottomScreen(s).menu_close_ready);
+    s.chat = true; s.keyboard = s.chat_keyboard = 123;
+    s.calc = BsMenuTab_WaitChatEndUpdate_addr;
+    s.chat_calc = ChatWindow_ConsumeInputResult_addr; s.keyboard_calc = BsSkb_Wait_Calc_addr;
+    assert(game::DecodeBottomScreen(s).chat_close_ready);
+    for (unsigned condition = 0; condition < 10; ++condition) {
+        auto bad = s;
+        switch (condition) {
+        case 0: bad.chat = false; break;
+        case 1: bad.keyboard = 0; break;
+        case 2: bad.chat_keyboard = 456; break;
+        case 3: bad.chat_calc = 0; break;
+        case 4: bad.keyboard_calc = 0; break;
+        case 5: bad.chat_adjustor = 4; break;
+        case 6: bad.keyboard_adjustor = 4; break;
+        case 7: bad.moving |= 0x8000; break;
+        case 8: bad.transition_a = 1; break;
+        case 9: bad.flags = MenuFlags_CloseRequested; break;
+        }
+        assert(!game::DecodeBottomScreen(bad).chat_close_ready);
+    }
+    std::uint8_t result = 1; std::uint32_t flags = 0xC0;
+    game::CloseBottomChat(result, flags);
+    assert(result == 0 && flags == 0xE0);
+}
 static void TestLeaseBytes() {
+    TestLeaseBoundaries();
     using namespace game::generated;
     game::BottomScreenImage image;
     image.manager = image.tab = image.map = image.other = true;
     image.calc = BsMenuTab_TabSelectUpdate_addr; image.room = 5; image.shown = 1;
-    image.flags = MenuFlags_MapEnterDone;
+    image.flags = MenuFlags_MapEnterDone; image.input_enabled = true;
     auto decoded = game::DecodeBottomScreen(image);
     assert(decoded.available && decoded.tab_settled && decoded.commands_consumed && !decoded.menu_open);
-    image.menu_state = 0; assert(game::DecodeBottomScreen(image).menu_open);
+    image.menu_state = 0; assert(!game::DecodeBottomScreen(image).field_ready);
     image.menu_state = 1; image.flags = MenuFlags_EnterStarted;
-    assert(game::DecodeBottomScreen(image).menu_open && !game::DecodeBottomScreen(image).menu_entered);
-    image.flags |= MenuFlags_EnterDone;
-    assert(game::DecodeBottomScreen(image).menu_entered);
-    // 開始通知を持たない画面の扱いも従来の MenuOpen に揃える。
+    assert(game::DecodeBottomScreen(image).menu_open && !game::DecodeBottomScreen(image).field_ready);
+    // カタログは開始通知が無くても画面一覧が残る。
     image.flags = 0; image.screen_list_empty = false;
-    assert(!game::DecodeBottomScreen(image).menu_open && !game::DecodeBottomScreen(image).menu_gone);
+    assert(game::DecodeBottomScreen(image).menu_open && !game::DecodeBottomScreen(image).field_ready);
     image.screen_list_empty = true; image.flags = MenuFlags_MapEnterDone;
-    image.other_command = 0;
     ui::BottomScreenLease lease; lease.Acquire(1);
     assert(lease.Step(game::DecodeBottomScreen(image)) == LeaseCommand::HideMap);
     game::HideBottomScreen({&image.tab_command, &image.map_command, &image.other_command, image.map, image.other});
@@ -297,7 +335,7 @@ static void TestLeaseBytes() {
     assert(!game::DecodeBottomScreen(image).commands_consumed);
     // タブと地図は11/2へ。部屋は受付待ちの0・参照ありのままでも追加で待たない。
     image.tab_command = 11; image.map_command = 2;
-    image.shown = 0; image.map = false; image.moving = 1;
+    image.shown = 0; image.map = false; image.moving = 0x8000;
     lease.Step(game::DecodeBottomScreen(image)); lease.Step(game::DecodeBottomScreen(image));
     assert(!lease.Status().hidden);
     image.moving = 0; lease.Step(game::DecodeBottomScreen(image));
@@ -349,7 +387,7 @@ static void TestLeaseBytes() {
 static void TestLeaseOwners() {
     ui::BottomScreenLease lease;
     game::BottomScreenSnapshot s;
-    s.available = s.tab_settled = s.commands_consumed = s.tab_command_consumed = true;
+    s.available = s.tab_settled = s.commands_consumed = s.tab_command_consumed = s.field_ready = true;
     s.tabs_present = s.map_present = s.map_enter_done = true;
     lease.Acquire(1); lease.Acquire(2, true);
     assert(lease.Step(s) == LeaseCommand::HideMap);
@@ -363,7 +401,7 @@ static void TestLeaseOwners() {
     assert(lease.Status().restored);
     ui::BottomScreenLease chat;
     // メニュー（チャット）が開いていても、重ねる持ち主は退場・終了を命じない。
-    s.menu_open = s.menu_entered = true;
+    s.menu_open = s.chat_close_ready = true;
     chat.Acquire(4, true);
     assert(chat.Step(s) == LeaseCommand::None && chat.Status().restored);
     chat.RequestStop(); chat.ResourcesReturned(4); chat.Step(s);

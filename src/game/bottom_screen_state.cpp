@@ -5,18 +5,30 @@ BottomScreenSnapshot DecodeBottomScreen(const BottomScreenImage &s) {
     using namespace generated;
     BottomScreenSnapshot p;
     p.room = s.room;
-    p.menu_open = s.menu_state != 1 || (s.flags & MenuFlags_EnterStarted);
-    p.menu_entered = (s.flags & (MenuFlags_EnterStarted | MenuFlags_EnterDone)) ==
-        (MenuFlags_EnterStarted | MenuFlags_EnterDone);
-    p.menu_gone = s.menu_state == 1 && s.screen_list_empty && !(s.flags & MenuFlags_EnterStarted);
+    const bool menu_clear = s.menu_state == 1 && s.screen_list_empty &&
+        !(s.flags & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested));
+    const bool chat_clear = !s.chat && !s.keyboard;
+    p.menu_open = !menu_clear || !chat_clear;
     p.map_enter_done = s.flags & MenuFlags_MapEnterDone;
     if (!s.manager || !s.tab) return p;
     p.available = true;
     p.map_present = s.map; p.other_present = s.other; p.tabs_present = s.shown != 0;
-    p.tab_settled = s.calc == BsMenuTab_TabSelectUpdate_addr && !s.calc_adjustor && !s.moving;
-    // 部屋命令は読み込み・フェーダーの条件で保留される。フィールドの待機はタブと地図で確認する。
+    // 下位のビットは静止中も残る。遷移を示す上位ビットと二つの待機値を見る。
+    const bool still = s.input_enabled && !(s.moving & 0x8000) && !s.transition_a && !s.transition_b && !s.calc_adjustor;
+    p.tab_settled = still && s.calc == BsMenuTab_TabSelectUpdate_addr;
     p.tab_command_consumed = s.tab_command == 11;
+    // 退場後は部屋側の受付保留を待たない。
     p.commands_consumed = p.tab_command_consumed && s.map_command == 2;
+    p.field_ready = p.tab_settled && p.commands_consumed && s.other_command == 2 &&
+        menu_clear && chat_clear && s.input_enabled;
+    p.menu_close_ready = p.tab_settled && p.tab_command_consumed && chat_clear &&
+        s.menu_state == 1 && !s.screen_list_empty && (s.shown & 0x400) &&
+        !s.map && !s.other && !(s.flags & MenuFlags_CloseRequested);
+    p.chat_close_ready = still && p.tab_command_consumed && s.calc == BsMenuTab_WaitChatEndUpdate_addr &&
+        s.chat && s.keyboard && s.chat_keyboard == s.keyboard &&
+        s.chat_calc == ChatWindow_ConsumeInputResult_addr && !s.chat_adjustor &&
+        s.keyboard_calc == BsSkb_Wait_Calc_addr && !s.keyboard_adjustor &&
+        !(s.flags & MenuFlags_CloseRequested);
     return p;
 }
 void HideBottomScreen(const BottomScreenCommands &c) {
@@ -24,5 +36,10 @@ void HideBottomScreen(const BottomScreenCommands &c) {
     if (c.map && c.map_present) *c.map = 0;
     if (c.other && c.other_present) *c.other = 0;
     *c.tab = 7;
+}
+void CloseBottomChat(std::uint8_t &result, std::uint32_t &flags) {
+    // 親が結果を消費する前に取消結果を置き、タブとキーボードにも終了を知らせる。
+    result = 0;
+    flags |= generated::MenuFlags_CloseRequested;
 }
 } // namespace gohan::game
