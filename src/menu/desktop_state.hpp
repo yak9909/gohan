@@ -38,6 +38,8 @@ struct Window {
     Rect rect{};
     Place history[kHistoryDepth]{};
     std::uint8_t depth = 0; // 戻れる数
+    Place forward[kHistoryDepth]{};
+    std::uint8_t forward_depth = 0; // 進める数（戻った後だけ。新しく進むと消える）
 };
 
 enum class Part : std::uint8_t { Background, Title, Close, Edge, Content };
@@ -71,6 +73,7 @@ class Desktop {
     // 窓の中で別のフォルダへ進む（今の場所を履歴に積む）・戻る。
     bool Navigate(u16 id, u16 folder);
     bool Back(u16 id);
+    bool Forward(u16 id); // 戻る前の場所へ進む
     bool SetScroll(u16 id, u16 scroll);
     // 移動: 題の行と × が作業領域から失われないよう補正する。
     bool MoveTo(u16 id, int x, int y);

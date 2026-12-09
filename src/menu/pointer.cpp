@@ -14,6 +14,11 @@ void Pointer::Reset(int x, int y) {
     grab_ = {};
 }
 
+void Pointer::Warp(int x, int y) {
+    x_ = static_cast<float>(std::clamp(x, 0, kScreenWidth - 1));
+    y_ = static_cast<float>(std::clamp(y, 0, kScreenHeight - 1));
+}
+
 void Pointer::Press(Desktop &desktop) {
     const Hit hit = desktop.HitTest(X(), Y());
     if (hit.id)
