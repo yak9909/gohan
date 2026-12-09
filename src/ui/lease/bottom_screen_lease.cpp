@@ -33,9 +33,13 @@ void FrameStep() {
         game::HideBottomScreen(); break;
     case LeaseCommand::CloseMenu: game::CloseBottomMenu(); break;
     case LeaseCommand::CloseChat: game::CloseBottomChat(); break;
-    case LeaseCommand::Restore: game::RestoreBottomScreen(); break;
+    case LeaseCommand::Restore: game::HoldFieldReturn(false); game::RestoreBottomScreen(); break;
+    case LeaseCommand::Resume: game::ResumeFieldReturn(); break;
+    case LeaseCommand::HideParked: game::HideParkedField(); break;
+    case LeaseCommand::SettleParked: game::SettleParkedField(); break;
     case LeaseCommand::None: break;
     }
+    game::HoldFieldReturn(lease.Holding());
     published.TryPublish(lease.Status());
 }
 }
@@ -59,8 +63,11 @@ bool ResourcesReturned(std::uint32_t owners) {
 }
 bool Wire() {
     if (wired) return true;
+    // 差し込みが導入できなくても貸し出しは従来の手順（地図を戻してから退場）で動く。
+    game::WireFieldReturnHold();
     const auto change = core::frame::Global().Add(FrameStep, 110);
     wired = change.result == core::frame::Result::Queued || change.result == core::frame::Result::Unchanged;
+    if (!wired) game::ShutdownFieldReturnHold();
     return wired;
 }
 bool Shutdown() {
@@ -97,7 +104,8 @@ bool Shutdown() {
         if (published.ReadIfNew(state, generation) == core::MailRead::Updated && state.drained &&
             state.stopping) {
             // 要求を読んだフレームからのみ排出完了を通知する。
-            core::frame::Global().Remove(FrameStep); wired = false; return true;
+            // 排出済みなら止めた切り替えは残っていない（Resume の後に Shown へ戻っている）。
+            core::frame::Global().Remove(FrameStep); game::ShutdownFieldReturnHold(); wired = false; return true;
         }
         if (waited != 90) game::BottomScreenWait(17);
     }

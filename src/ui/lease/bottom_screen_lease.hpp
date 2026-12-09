@@ -20,6 +20,8 @@ class BottomScreenLease {
     void RequestStop();
     LeaseStatus Status() const;
     bool ResourcesPending() const { return pending_ != 0; }
+    // フィールドへ戻る切り替えを差し込みで止めてよいか。
+    bool Holding() const;
   private:
     Cleanup cleanup_[32]{};
     LeaseMachine machine_;

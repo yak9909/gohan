@@ -1556,6 +1556,9 @@ inline constexpr std::uintptr_t BsMenuTab_ChangeState_addr = 0x0081B41C;
 using BsMenuBg_StartLeave_t = void (*)(void *background, int next_kind);
 inline constexpr std::uintptr_t BsMenuBg_StartLeave_addr = 0x00693EE8;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsMenuTab_MapSyncTabsInUpdate_addr = 0x006D6F60;
+
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
 inline constexpr std::uintptr_t MenuFlow_IsCurrentKind_addr = 0x00316E7C;
 
@@ -1924,6 +1927,10 @@ inline constexpr std::uintptr_t script_WordRes_vtable = 0x00904954;
 inline constexpr std::uintptr_t InstSelect_8_vtable = 0x008E54B4;
 
 inline constexpr std::uintptr_t script_WordPtr_vtable = 0x0090491C;
+
+inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
+inline constexpr std::uint32_t TabChangeState_len = 16;
+inline constexpr std::uint32_t TabChangeState_crc32 = 0x9B50D913;
 
 inline constexpr std::uintptr_t FrameDispatch_addr = 0x001B721C;
 inline constexpr std::uint32_t FrameDispatch_len = 16;

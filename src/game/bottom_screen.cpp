@@ -1,6 +1,9 @@
 #include "game/bottom_screen.hpp"
 #include "game/generated/api.hpp"
+#include "game/hook_batch.hpp"
 #include <3ds.h>
+#include <CTRPluginFramework.hpp>
+#include "core/signal.hpp"
 namespace gohan::game {
 namespace {
 using namespace generated;
@@ -12,6 +15,60 @@ template <class T> T &Global(std::uintptr_t address) { return *reinterpret_cast<
 void *Manager() { return Global<g_BsMenuMgr_t>(g_BsMenuMgr_addr); }
 void *Tab(void *mgr) { return mgr ? At<void *>(mgr, 480) : nullptr; }
 std::uint32_t &Flags() { return Global<std::uint32_t>(vc_MENU_FLAGS_addr); }
+
+// タブの状態機械はタブの +20。状態の切り替えは (状態機械, 毎フレームの関数, 調整値) で表を引き、入口を呼ぶ。
+constexpr unsigned TabStateMachine = 20;
+core::Signal hold, parked;
+bool holdWired = false;
+void *TabMachine() {
+    auto *tab = Tab(Manager());
+    return tab ? static_cast<std::uint8_t *>(tab) + TabStateMachine : nullptr;
+}
+__attribute__((noinline)) void ChangeState(void *machine, std::uintptr_t calc, std::int32_t adjustor) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    if (machine && machine == TabMachine()) {
+        // 地図同期タブ入場だけを待機へ替える。ほかの切り替えが来たら止めた印は消える。
+        const bool redirect = hold.Get() && calc == BsMenuTab_MapSyncTabsInUpdate_addr && adjustor == 0;
+        parked.Set(redirect);
+        if (redirect) calc = BsMenuTab_WaitUpdate_addr;
+    }
+    context.OriginalFunction<void>(machine, calc, adjustor);
+}
+const HookSpec holdHooks[] = {{{TabChangeState_addr, TabChangeState_len, TabChangeState_crc32},
+    reinterpret_cast<std::uintptr_t>(ChangeState), HookKind::Mitm}};
+HookBatch holdBatch(NativeHookBackend(), holdHooks);
+}
+bool WireFieldReturnHold() {
+    if (holdWired) return true;
+    hold.Set(false); parked.Set(false);
+    holdWired = holdBatch.Wire() == Result::Ok;
+    return holdWired;
+}
+void ShutdownFieldReturnHold() {
+    hold.Set(false); parked.Set(false);
+    holdBatch.Shutdown(); holdWired = false;
+}
+void HoldFieldReturn(bool on) { hold.Set(on && holdWired); }
+void ResumeFieldReturn() {
+    auto *machine = TabMachine();
+    hold.Set(false);
+    if (!machine || !parked.Get()) return;
+    auto *tab = Tab(Manager());
+    if (At<std::uint32_t>(tab, 32) != BsMenuTab_WaitUpdate_addr || At<std::uint32_t>(tab, 36)) {
+        parked.Set(false); return;
+    }
+    // 止めた時と同じ切り替え。入口が部屋の条件を見て地図・部屋の画面・通知を出す。
+    CALL(BsMenuTab_ChangeState)(machine, BsMenuTab_MapSyncTabsInUpdate_addr, 0);
+    parked.Set(false);
+}
+void SettleParkedField() {
+    if (parked.Get()) Flags() &= ~std::uint32_t(MenuFlags_CloseRequested);
+}
+void HideParkedField() {
+    auto *mgr = Manager();
+    if (!mgr || !parked.Get()) return;
+    if (At<void *>(mgr, 484)) Global<g_BsMenuMapCommand_t>(g_BsMenuMapCommand_addr) = 0;
+    if (At<void *>(mgr, 488)) Global<g_BsMenuSubscreenCommand_t>(g_BsMenuSubscreenCommand_addr) = 0;
 }
 BottomScreenSnapshot ReadBottomScreen() {
     BottomScreenImage s;
@@ -44,6 +101,7 @@ BottomScreenSnapshot ReadBottomScreen() {
         s.tab_command = Global<g_BsMenuTabCommand_t>(g_BsMenuTabCommand_addr);
         s.map_command = Global<g_BsMenuMapCommand_t>(g_BsMenuMapCommand_addr);
         s.other_command = Global<g_BsMenuSubscreenCommand_t>(g_BsMenuSubscreenCommand_addr);
+        s.held = parked.Get();
     }
     return DecodeBottomScreen(s);
 }
