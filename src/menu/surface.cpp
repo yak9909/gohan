@@ -74,22 +74,9 @@ std::string DisplayText(std::string_view text) {
     return std::string(DisplayText(text, storage));
 }
 
-std::string_view DisplayText(std::string_view text, std::string &storage) {
-    bool replaced = false;
-    const auto &from = core::design::ca2::Text::Replace::From;
-    const auto &to = core::design::ca2::Text::Replace::To;
-    for (std::size_t n = 0; n < from.size(); ++n) {
-        const std::size_t len = std::strlen(from[n]);
-        if (!len) continue;
-        for (std::size_t at = 0; (at = text.find(from[n], at)) != std::string_view::npos;) {
-            if (!replaced) { storage.assign(text); replaced = true; }
-            storage.replace(at, len, to[n]);
-            text = storage;
-            at += std::strlen(to[n]);
-        }
-    }
-    return text;
-}
+// 美咲の字で読めない言葉を仮名に替えていたが、ゲームの書体で描くので替えない（2026-12-10）。
+// 表示の前に通す口として残す。
+std::string_view DisplayText(std::string_view text, std::string &) { return text; }
 
 std::string_view Trim(const Surface &surface, std::string_view text, int max_width, char *buffer,
                       std::size_t capacity, bool numeric) {

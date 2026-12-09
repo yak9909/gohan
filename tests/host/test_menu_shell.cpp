@@ -91,7 +91,7 @@ void DialogAndHold() {
     Rig r(kMenuItems, kMenuItemCount); assert(r.engine.BindAll(sample::kBindings, sample::kBindingCount)); Enter(r);
     assert(r.engine.SetValue(Idx(MenuId::SampleFlag), 1));
     r.Hold(key::X); r.Advance(100); auto s = r.Draw(); Budget(s);
-    assert(s.HasText("全適用") && s.HasText("はなすと取消"));
+    assert(s.HasText("全適用") && s.HasText("離すと取消"));
     bool early = false;
     for (const auto &c : s.commands) early |= c.kind == Command::Fill && c.color == ca::Color::Hold::Early;
     assert(early);
@@ -151,13 +151,9 @@ void Notification() {
 }
 void TrimRules() {
     RecordingSurface s; char b[96];
-    assert(DisplayText("選ぶ / GOHAN の操作 / 離す") == "えらぶ / GOHAN のボタン / はなす");
-    assert(Trim(s, "GOHAN の操作", 128, b, sizeof(b)) == "GOHAN のボタン");
-    char translated[4][kLineBytes];
-    const int translatedCount = Wrap(s, "GOHAN の操作", 24, translated, 4, nullptr);
-    std::string joined;
-    for (int n = 0; n < translatedCount; ++n) joined += translated[n];
-    assert(joined == "GOHAN のボタン");
+    // 言葉の置き換えは廃止した（ゲームの書体で描くため）。
+    assert(DisplayText("選ぶ / GOHAN の操作 / 離す") == "選ぶ / GOHAN の操作 / 離す");
+    assert(Trim(s, "GOHAN の操作", 128, b, sizeof(b)) == "GOHAN の操作");
     assert(Trim(s, "長い名前（余分", 48, b, sizeof(b)) == "長い名前…");
     char lines[2][kLineBytes]; bool truncated = false;
     assert(Wrap(s, "長い名前を折り返す本文です", 32, lines, 2, &truncated) == 2 && truncated);
@@ -633,7 +629,7 @@ void DialogExitHints() {
         for (u32 elapsed = 0; elapsed <= timing::kSelectionMoveMs + timing::kDialogMs; ++elapsed) {
             r.Frame(elapsed ? 1 : 0);
             const auto s = r.Draw(); Budget(s);
-            const auto *hint = s.FindText("えらぶ");
+            const auto *hint = s.FindText("選ぶ");
             const auto *title = s.FindText("確認");
             const auto footer = [&](const char *word) {
                 return std::any_of(s.commands.begin(), s.commands.end(), [&](const Command &c) {

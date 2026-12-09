@@ -64,7 +64,7 @@ def test_product_atlas_has_no_main_font():
     """製品用は名前の字をゲームの書体で描くので、主の表は空白 1 字（字形は空）だけ。数字の表は代役と同じ。"""
     atlas, widths, main, numeric = font.build(ROOT)
     _, _, _, standin_numeric = font.build(ROOT, standin=True)
-    assert len(atlas) == 32768
+    assert len(atlas) == 2048  # 256×16 の A4（1 段）
     assert main == [(0x20, 0)] and widths[0:3] == [0, 0, 4]
     assert [code for code, _ in numeric] == [code for code, _ in standin_numeric]
     assert len(widths) == 3 * (1 + len(numeric) + 1)

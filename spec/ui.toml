@@ -217,7 +217,8 @@ screen = [400, 240]
 "selection.luminance" = [0.62, 1.0]
 "selection.color" = [0xFF468C3E, 0xFF84CC66]
 
-# D.4: 書体と表記。描画と幅の測定に同じ置換を使う。
+# D.4: 書体と表記。名前の字は製品ではゲームの書体で描く。font.main・glyph.override・font.add.main は
+# PC のプレビューと試験の代役（美咲ゴシック第2）だけに使う。
 "font.main.name" = "美咲ゴシック第2"
 "font.main.metrics" = [8, 8, 4]
 "font.number.name" = "PixelMplus"
@@ -227,9 +228,6 @@ screen = [400, 240]
 "font.add.main" = "±棒発省"
 "font.add.numeric" = "/"
 "font.exclude" = "▲▼"
-"text.replace.from" = ["選ぶ", "GOHAN の操作", "離す"]
-"text.replace.to" = ["えらぶ", "GOHAN のボタン", "はなす"]
-"text.keep" = "効数機枠"
 "text.title" = "GOHAN"
 "text.path_separator" = " > "
 "text.hotkey_label" = "ホットキー"
@@ -239,7 +237,7 @@ screen = [400, 240]
 "text.key_disable" = "SELECT 長押し: 無効"
 "text.dialog_title" = "確認"
 "text.changed_suffix" = "変更"
-"text.hold_cancel" = "はなすと取消"
+"text.hold_cancel" = "離すと取消"
 "text.state.disabled" = "無効: 今は使えません"
 "text.state.pending" = "適用で反映"
 "text.state.wait" = "待機: ホットキーで切り替えます"
