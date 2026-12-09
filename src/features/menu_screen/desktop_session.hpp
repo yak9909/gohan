@@ -28,15 +28,16 @@ class DesktopSession {
     bool open_requested_ = false;
     bool touch_armed_ = false; // 開いた時に触れていた指は、一度離すまで使わない
     std::uint16_t prev_held_ = 0;
+    std::uint16_t ignored_held_ = 0; // 開いた時に押されていたボタン。離すまで押し続けの操作に使わない
     menu::desktop::Desktop desktop_;
     menu::desktop::Pointer pointer_;
     menu::desktop::Snapshot kept_{};
     bool has_kept_ = false;
-    // 滑らかなスクロール: 窓ごとの表示の位置（画素）。十字で決めた行の位置へ毎フレーム近づける。
-    struct Smooth { std::uint16_t id = 0; float px = 0; };
-    Smooth smooth_[menu::desktop::kWindowCapacity]{};
-    float ScrollPx(std::uint16_t id) const;
-    void StepScroll();
+    // 連続のスクロール: 十字の上下を押している間、時間に比例して画素単位で動かす（窓の scroll は画素）。
+    int scroll_dir_ = 0;
+    std::uint32_t scroll_start_ = 0, last_now_ = 0;
+    float scroll_frac_ = 0;
+    void StepScroll(std::uint32_t now, int dir, std::uint16_t target, const menu::Engine &engine);
     void Open(const menu::Engine &engine, std::uint16_t held);
     void Close();
     void Click(const menu::desktop::PointerEvent &event, const menu::Engine &engine);

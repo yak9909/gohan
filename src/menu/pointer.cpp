@@ -9,6 +9,7 @@ void Pointer::Reset(int x, int y) {
     touching_ = false;
     moved_ = 0;
     r_prev_ = l_prev_ = false;
+    tapped_ = touch_held_ = false;
     pressed_ = false;
     press_ = {};
     grab_ = {};
@@ -60,6 +61,12 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
         last_y_ = input.touch_y;
         moved_ = 0;
         touch_start_ = input.now;
+        // タップの直後に置いた指は、左ボタンを押したままと同じ（つかむ・ドラッグ）。R の間は作らない。
+        if (tapped_ && input.now - last_tap_ <= kDoubleTapMilliseconds && !input.r && !pressed_ && !grab_.id) {
+            touch_held_ = true;
+            Press(desktop);
+        }
+        tapped_ = false;
     } else if (input.touching) {
         const int dx = input.touch_x - last_x_, dy = input.touch_y - last_y_;
         last_x_ = input.touch_x;
@@ -69,12 +76,20 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
         y_ = std::clamp(y_ + static_cast<float>(dy) * kCursorGain, 0.0f, static_cast<float>(kScreenHeight - 1));
     } else if (touching_) {
         touching_ = false;
-        // タップ＝R の押して離す。R を押している間・押下中・つかみ中は作らない（二重の決定を防ぐ）。
-        const bool tap = input.now - touch_start_ <= kTapMilliseconds && moved_ <= kTapSlop &&
-                         !input.r && !pressed_ && !grab_.id;
-        if (tap) {
-            Press(desktop);
-            n += Release(desktop, out + n);
+        if (touch_held_) {
+            // ダブルタップ長押しの指を離した: R を離したのと同じ（短ければダブルクリックの 2 回目になる）。
+            touch_held_ = false;
+            if (!input.r) n += Release(desktop, out + n);
+        } else {
+            // タップ＝R の押して離す。R を押している間・押下中・つかみ中は作らない（二重の決定を防ぐ）。
+            const bool tap = input.now - touch_start_ <= kTapMilliseconds && moved_ <= kTapSlop &&
+                             !input.r && !pressed_ && !grab_.id;
+            if (tap) {
+                Press(desktop);
+                n += Release(desktop, out + n);
+                tapped_ = true;
+                last_tap_ = input.now;
+            }
         }
     }
     // 2. つかんでいる窓を、つかんだ時からのカーソルの移動量で動かす（指を離しても R の間は続く）。

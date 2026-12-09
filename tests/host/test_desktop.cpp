@@ -108,16 +108,16 @@ static void TestGeometry() {
 static void TestPointer() {
     Rig g;
     g.p.Reset(200, 120);
-    // 置いた瞬間は動かない・差分の 1.25 倍だけ動く
+    // 置いた瞬間は動かない・差分の倍率だけ動く
     g.Step({0, true, 50, 50, false, false});
     CHECK(g.p.X() == 200 && g.p.Y() == 120);
     g.Step({0, true, 58, 54, false, false});
-    CHECK(g.p.X() == 216 && g.p.Y() == 128); // 差分 ×2
+    CHECK(g.p.X() == 200 + static_cast<int>(8 * kCursorGain) && g.p.Y() == 120 + static_cast<int>(4 * kCursorGain));
     g.now += 300;
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0); // 長い接触はタップにしない
     // 指を置き直しても飛ばない
     g.Step({0, true, 300, 10, false, false});
-    CHECK(g.p.X() == 216 && g.p.Y() == 128);
+    CHECK(g.p.X() == 200 + static_cast<int>(8 * kCursorGain) && g.p.Y() == 120 + static_cast<int>(4 * kCursorGain));
     g.Step({0, true, 300, 10, false, false});
     g.now += 300;
     g.Step({0, false, 0, 0, false, false});
@@ -158,9 +158,10 @@ static void TestPointer() {
     g.MoveTo(r.x + 40, r.y + 8);
     g.Step({0, false, 0, 0, true, false});
     CHECK(g.p.Grabbing());
-    g.MoveBy(10, 5, true); // カーソルは 20, 10 動く
-    g.MoveBy(5, 0, true);  // さらに 10
-    CHECK(g.d.Find(id)->rect.x == r.x + 30 && g.d.Find(id)->rect.y == r.y + 10);
+    g.MoveBy(10, 5, true); // カーソルは 10, 5 の倍率分動く
+    g.MoveBy(5, 0, true);  // さらに 5 の倍率分
+    CHECK(g.d.Find(id)->rect.x == r.x + static_cast<int>(15 * kCursorGain) &&
+          g.d.Find(id)->rect.y == r.y + static_cast<int>(5 * kCursorGain));
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && !g.p.Grabbing()); // つかみの確定はクリックにしない
 
     // 右の端をつかんで大きさ変更、ホバーは端
@@ -179,6 +180,34 @@ static void TestPointer() {
     const Rect ra = g.d.Find(id)->rect;
     g.MoveTo(ra.x + 20, ra.y + 50);
     CHECK(g.ClickR() == 1 && g.ev[0].hit.id == id && g.d.FrontId() == id);
+}
+
+// ダブルタップ長押し: 2 回目の指は R を押したままと同じ（題をつかんで動かし、離すと確定）。
+static void TestDoubleTapHold() {
+    Rig g;
+    const u16 id = g.d.Open(kRoot, kRootRect);
+    const Rect r = g.d.Find(id)->rect;
+    g.MoveTo(r.x + 40, r.y + 8);
+    g.Step({0, true, 50, 50, false, false});
+    g.Step({0, false, 0, 0, false, false}); // タップ（題なのでクリックは出ない）
+    g.Step({0, true, 50, 50, false, false});
+    CHECK(g.p.Grabbing());
+    g.Step({0, true, 60, 55, false, false}); // カーソルは 10, 5 の倍率分動く
+    CHECK(g.d.Find(id)->rect.x == r.x + static_cast<int>(10 * kCursorGain) &&
+          g.d.Find(id)->rect.y == r.y + static_cast<int>(5 * kCursorGain));
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && !g.p.Grabbing());
+    // 間が空いた 2 回目はただの接触（タップ）
+    g.MoveTo(r.x + 60, r.y + 60);
+    g.Step({0, true, 50, 50, false, false});
+    g.Step({0, false, 0, 0, false, false});
+    g.now += kDoubleTapMilliseconds + 50;
+    g.Step({0, true, 50, 50, false, false});
+    CHECK(!g.p.Grabbing());
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
+    // 中身でのダブルタップは、2 回目の指を離した時にもう一度クリック
+    g.Step({0, true, 50, 50, false, false});
+    CHECK(!g.p.Grabbing());
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
 }
 
 static void TestKeep() {
@@ -235,6 +264,7 @@ int main() {
     TestWindows();
     TestGeometry();
     TestPointer();
+    TestDoubleTapHold();
     TestKeep();
     std::printf(failures ? "test_desktop: %d failures\n" : "test_desktop: ok\n", failures);
     return failures ? 1 : 0;
