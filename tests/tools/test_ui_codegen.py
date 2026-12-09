@@ -93,6 +93,7 @@ def part_color_keys(name):
         'check.off': ['color.switch.off_edge', 'color.paper.inner'],
         'check.on': ['color.switch.on_edge', 'color.switch.on', 'color.switch.knob'],
         'check.on.sel': ['color.switch.on', 'color.switch.knob'],
+        'check.on.blue': ['color.desktop.check_edge', 'color.desktop.check', 'color.switch.knob'],
     }
     if name in fixed:
         return fixed[name]
