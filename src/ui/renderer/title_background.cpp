@@ -3,6 +3,7 @@
 #include "ui/renderer/selection_frames.hpp"
 #include "ui/renderer/stopwatch.hpp"
 #include "game/lyt/selection_frame_cache.hpp"
+#include "core/signal.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -14,7 +15,8 @@ static_assert(v::Titlebg::Window::ImageSize[0] % 8 == 0 && v::Titlebg::Window::I
 static_assert(v::Titlebg::Selection::ImageSize[0] % 8 == 0 && v::Titlebg::Selection::ImageSize[1] % 8 == 0);
 game::titlebg::Sources sources;
 game::titlebg::Status backgroundStatus;
-bool prepared = false;
+// 準備は別のスレッドで走る。完成までの欄はこの知らせの後でだけ読む。
+core::Signal prepared;
 // 帯の150コマは導入時に一度だけ合成し、プラグイン側のメモリ（.bss、150,150 B）に持つ。
 // ゲームの描画用ヒープには置かない。毎フレームはその時のコマを小さな面へコピーするだけ。
 game::lyt::detail::SelectionFrameCache frames;
@@ -59,7 +61,7 @@ game::lyt::TextureResource images[] = {
 };
 }
 void PrepareTitleBackground() {
-    if (prepared) return;
+    if (prepared.Get()) return;
     backgroundStatus = game::titlebg::LoadSelf(sources);
     game::titlebg::BakeWindowL4(backgroundStatus.ready ? &sources : nullptr, WindowWidth, WindowHeight, window);
     if (!backgroundStatus.ready) images[2].opacity = 0;
@@ -83,8 +85,9 @@ void PrepareTitleBackground() {
             luminance[n * 4 + 1] = luminance[n * 4 + 2] = luminance[n * 4 + 3] = sources.luminance[y * 16 + x];
         }
     }
-    prepared = true;
+    prepared.Set();
 }
+bool TitleBackgroundPrepared() { return prepared.Get(); }
 namespace detail {
 const std::uint8_t *SelectionFrame(unsigned phase) { return frames.Frame(phase); }
 void StoreSelection(unsigned slot, const std::uint8_t *packed) {
@@ -96,6 +99,7 @@ const game::titlebg::Sources *TitleBackgroundSources() { return backgroundStatus
 const game::lyt::TextureResource &TitleBackgroundImage(unsigned index) { return images[index]; }
 const char *TitleBackgroundStatusText() {
     static char text[768];
+    if (!prepared.Get()) return "背景: 準備中";
     const auto &s = backgroundStatus;
     std::snprintf(text, sizeof(text), "背景: %s\n更新: %s / Result=%08lX\n本体: %s / Result=%08lX\n%s",
                   s.ready ? (s.fromUpdate ? "更新から取得" : "本体から取得") : "代わりの色",

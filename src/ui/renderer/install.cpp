@@ -6,6 +6,9 @@
 #include "game/frame_timing.hpp"
 #include "ui/renderer/drawing_mailbox.hpp"
 #include <cstdio>
+#ifdef __3DS__
+#include <3ds.h>
+#endif
 
 namespace gohan::ui::renderer {
 namespace {
@@ -30,6 +33,19 @@ Status state = Status::Stopped;
 // 取り外しの排出が終わったあとの状態。
 Status afterStop = Status::Stopped;
 std::uint32_t animationFrame = 0;
+// 背景の準備が済んだのを見たか。済むまでは導入せず、済んだフレームで要求があれば導入する。
+bool backgroundSeen = false;
+
+#ifdef __3DS__
+// 背景の準備（ROM の読み込みと数秒の合成）は、ゲームのどのスレッドより低い優先度で、
+// ゲームと同じコアの空き時間に行う。CTRPF のメインのスレッド（0x19）で行うと、
+// 起動直後のロード中にゲームのスレッドを押しのけ、コマ落ちと止まりが出る。
+constexpr int PreparePriority = 0x3F;
+constexpr std::size_t PrepareStack = 0x8000;
+// 終了の時、準備のスレッドを待つ上限（ナノ秒）。
+constexpr u64 PrepareJoinNs = 2000000000ull;
+Thread prepareThread = nullptr;
+#endif
 
 Status Convert(game::lyt::InstallResult result) {
     using game::lyt::InstallResult;
@@ -66,6 +82,10 @@ void FrameStep() {
             changed = true;
         }
     }
+    if (!backgroundSeen && TitleBackgroundPrepared()) {
+        backgroundSeen = true;
+        changed = true;
+    }
     // 排出中は毎フレーム呼ぶ。済んだら、まだ誰かが求めていて失敗でなければ導入し直す。
     if (state == Status::Stopping && game::lyt::DetachRenderer()) {
         state = afterStop;
@@ -77,6 +97,8 @@ void FrameStep() {
                 BeginStop(Status::Stopped);
             else
                 state = Status::Stopped;
+        } else if (!backgroundSeen) {
+            state = Status::Waiting;
         } else if (state != Status::Ready) {
             state = Convert(game::lyt::InstallRenderer(Fonts(), &backgroundAllocation));
         }
@@ -101,14 +123,20 @@ void FrameStep() {
 }
 
 bool Wire() {
-    // ゲーム再開後のプラグインのメインスレッドで一度だけ準備する。
-    // 合成中はゲームを停止せず、完成後に毎フレームの読み手を登録する。
-    PrepareTitleBackground();
+    // 毎フレームの処理を先に登録する。導入は背景の準備が済むまで待つ（FrameStep）。
     const auto change = core::frame::Global().Add(FrameStep, 100);
     if (change.result != core::frame::Result::Queued &&
         change.result != core::frame::Result::Unchanged)
         return false;
     published.TryPublish(Status::Waiting);
+#ifdef __3DS__
+    // 優先度は低いが、作れなかった時は従来どおりこのスレッドで準備する。
+    prepareThread = threadCreate([](void *) { PrepareTitleBackground(); }, nullptr, PrepareStack,
+                                 PreparePriority, -2, false);
+    if (!prepareThread) PrepareTitleBackground();
+#else
+    PrepareTitleBackground();
+#endif
     return true;
 }
 
@@ -130,6 +158,13 @@ void Shutdown() {
     }
     core::frame::Global().Remove(FrameStep);
     published.TryPublish(Status::Stopped);
+#ifdef __3DS__
+    // 準備の途中なら上限まで待つ。終わらなければ、使っている領域ごと残す（解放しない）。
+    if (prepareThread && R_SUCCEEDED(threadJoin(prepareThread, PrepareJoinNs))) {
+        threadFree(prepareThread);
+        prepareThread = nullptr;
+    }
+#endif
 }
 const core::Feature feature{"ui.renderer", Wire, Shutdown, core::ShutdownStage::GameHooks};
 } // namespace
