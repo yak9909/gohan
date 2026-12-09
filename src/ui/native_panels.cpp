@@ -37,7 +37,9 @@ bool Wire() {
     if (wired) return true;
     if (!bottom_screen_lease::ConfigureCleanup(0, CleanCatalog) ||
         !bottom_screen_lease::ConfigureCleanup(1, CleanLabels) ||
-        !bottom_screen_lease::ConfigureCleanup(2, CleanLease)) return false;
+        !bottom_screen_lease::ConfigureCleanup(2, CleanLease) ||
+        // 3 はデスクトップ型メニュー（features 側が空の下画面を確定してから返却を通知する）。
+        !bottom_screen_lease::ConfigureCleanup(3, CleanLease)) return false;
     if (!game::CatalogContent::Wire()) return false;
     if (!bottom_screen_lease::Wire()) { game::CatalogContent::Shutdown(); return false; }
     if (core::input_block::Global().Acquire("native catalog", input_owner) != core::input_block::Result::Ok) {

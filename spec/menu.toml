@@ -450,6 +450,14 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+[[item.item]]
+id = "dev.desktop"
+label = "デスクトップを試す"
+desc = "一覧を閉じた後に、窓とカーソルの試しの画面を開きます。下画面をなぞってカーソルを動かします。SELECT で閉じます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 # 設定画面（START で開く）。一覧の根とは別の列に生成する。構成は docs/design/menu-item-actions.md の 5 節。
 [[settings]]
 id      = "settings"
