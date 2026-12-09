@@ -62,8 +62,11 @@ int TextHeight(unsigned scale = 1, Font font = Font::Main);
 void SetGameFontPreview(bool enabled);
 bool GameFontPreview();
 const game::lyt::FontResource &Fonts();
-// プラグインのスレッドで、フック登録より前に一度だけ呼ぶ。Fonts() 自体は I/O しない。
+// 窓の地と帯の150コマを用意する（ROM の読み込みと合成。実機で数秒かかる）。
+// 実機では描画の部品が、ゲームより低い優先度の専用のスレッドで一度だけ呼ぶ。Fonts() 自体は I/O しない。
 void PrepareTitleBackground();
+// PrepareTitleBackground が済んだか。済むまで描画の部品を導入しない。
+bool TitleBackgroundPrepared();
 // 不変のアトラスからコマ番号に対応する参照範囲を選ぶ。合成・転送は行わない。
 void StepTitleAnimation(std::uint32_t frame, Drawing &drawing);
 const game::titlebg::Sources *TitleBackgroundSources();
