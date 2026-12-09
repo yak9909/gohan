@@ -173,10 +173,15 @@ void FrameStep() {
     if (ctrpf_resumed) shell.IgnoreHeld(pad.buttons);
     const bool menu_was_active = engine.Visible() || shell.Modal();
     // デスクトップが開いている間（開く途中・閉じる途中も）は、SELECT とボタンを一覧に渡さない。
-    const bool desktop_used = desktop.Step(now, pad, toggle, menu_was_active, engine);
+    // ただし入力の枠・確認（デスクトップの操作で開いた物）が出ている間は、ボタンをその枠に渡す（R＝決定、L＝取消）。
+    const bool desktop_modal = desktop.Active() && shell.Modal();
+    const bool desktop_used = desktop.Step(now, pad, toggle, menu_was_active, desktop_modal, engine);
     if (desktop_used || desktop.Active()) {
         toggle = false;
-        in.held = 0;
+        in.held = desktop_modal ? static_cast<menu::u16>(DesktopSession::ModalButtons(
+                                      static_cast<std::uint16_t>(pad.buttons & ~ui::input::button::Select),
+                                      engine.Ui().kind == menu::UiKind::Key))
+                                : 0;
     }
     // 閉じた SELECT が押されたままでも、次のフレームで一覧を開かない（離すまで使わない）。
     if (desktop_used) shell.IgnoreHeld(pad.buttons);

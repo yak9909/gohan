@@ -18,8 +18,11 @@ class DesktopSession {
     bool Active() const { return active_; }
     // 1 フレーム。select は開閉の頼み（SELECT の押下はここでも pad から見る）。menu_busy は一覧・確認が開いている
     // （その間は開かない）。戻り値は SELECT を使ったか（一覧に渡さず、押されたままのボタンも無視させる）。
-    bool Step(std::uint32_t now, const ui::input::Snapshot &pad, bool select, bool menu_busy,
+    // modal: 入力の枠・確認が出ている（その間はボタンを枠に渡し、カーソルは止める）。
+    bool Step(std::uint32_t now, const ui::input::Snapshot &pad, bool select, bool menu_busy, bool modal,
               menu::Engine &engine);
+    // 入力の枠・確認に渡すボタン。R を決定（A）、L を取消（B）として足す（割り当ての記録中はそのまま）。
+    static std::uint16_t ModalButtons(std::uint16_t buttons, bool capturing);
     // 上画面に描く（Begin 済みの Canvas を渡す）。開いていない時は何も描かない。
     void DrawTop(ui::renderer::Canvas &canvas, const menu::Engine &engine) const;
     core::input_block::Claim Demand() const;
@@ -44,5 +47,19 @@ class DesktopSession {
     void Open(const menu::Engine &engine, std::uint16_t held);
     void Close();
     void Click(const menu::desktop::PointerEvent &event, menu::Engine &engine, std::uint32_t now);
+    // 右クリックのメニュー（開いた時の {窓, 項目} が対象）と、説明の吹き出し。
+    mutable menu::desktop::ContextMenu context_{};
+    mutable bool context_placed_ = false;
+    int context_x_ = 0, context_y_ = 0;
+    bool context_fresh_ = false; // 開いたフレーム（そのフレームの X・Y は使わない）
+    void RunContext(const menu::desktop::ContextEntry &entry, menu::Engine &engine, std::uint32_t now);
+    std::uint16_t tip_window_ = 0, tip_item_ = 0xFFFF;
+    std::uint32_t tip_since_ = 0;
+    int tip_x_ = -1, tip_y_ = -1;
+    bool tip_pinned_ = false; // 「説明」で出した（カーソルが動くまで出す）
+    bool modal_ = false;
+    void StepTooltip(std::uint32_t now, const menu::Engine &engine);
+    const char *Tooltip(std::uint32_t now, const menu::Engine &engine) const;
+    std::uint32_t now_ = 0;
 };
 } // namespace gohan::features::menu_screen

@@ -1,4 +1,5 @@
 #pragma once
+#include "menu/desktop_context.hpp"
 #include "menu/desktop_layout.hpp"
 #include "menu/engine.hpp"
 #include "menu/surface.hpp"
@@ -13,6 +14,9 @@ struct PaintInput {
     const char *root_name = "GOHAN";
     int cursor_x = 0, cursor_y = 0;
     Hit hover{};
+    const ContextMenu *context = nullptr; // 開いていれば窓の上に描き、対象の行を白 α30 で残す
+    const char *tooltip = nullptr;        // 説明の吹き出し（カーソルの近く）
+    bool modal = false;                   // 入力の枠・確認が出ている（ホバーの光を消す）
 };
 // 背面の窓から順に描き、タスクバー、カーソルの順に重ねる。taskbar にボタンの位置を書く。
 void Paint(Surface &surface, const PaintInput &input, TaskbarLayout &taskbar);

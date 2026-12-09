@@ -3194,6 +3194,32 @@
       ]
     },
     {
+      "name": "desktop-context",
+      "label": "デスクトップ / 項目の右クリック（見本 d3）",
+      "contains": [
+        "切り替え",
+        "適用",
+        "お気に入りに追加",
+        "説明"
+      ]
+    },
+    {
+      "name": "desktop-context-folder",
+      "label": "デスクトップ / フォルダの右クリック（見本 d3b）",
+      "contains": [
+        "開く",
+        "別ウィンドウで開く",
+        "説明"
+      ]
+    },
+    {
+      "name": "desktop-tooltip",
+      "label": "デスクトップ / 説明の吹き出し",
+      "contains": [
+        "壁や木"
+      ]
+    },
+    {
       "name": "bar-new",
       "label": "下の帯 / 案（R 操作・START 設定）",
       "contains": [
