@@ -9,4 +9,6 @@ bool InputTakeCtrpfResumed() {
     CTRPluginFramework::Fake::ctrpfResumed = false;
     return resumed;
 }
+// スライドパッドは倒していない（デスクトップのカーソルは動かない）。
+InputSnapshot ReadInputSnapshot() { return {}; }
 } // namespace gohan::game

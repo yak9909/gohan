@@ -173,7 +173,13 @@ void FrameStep() {
     menu::Notice notice;
     if (menu::TakeNotice(notice)) shell.Notify(notice, input::NowMs());
     if (!running.Get()) return;
-    const input::Snapshot pad = input::Read();
+    input::Snapshot pad = input::Read();
+    {
+        // スライドパッドはゲームの入力の取り込みから（デスクトップのカーソルに使う）。
+        const auto game_input = game::ReadInputSnapshot();
+        pad.slide_x = game_input.slide_x;
+        pad.slide_y = game_input.slide_y;
+    }
     menu::Input in;
     in.held = pad.buttons;
     bool toggle = false;

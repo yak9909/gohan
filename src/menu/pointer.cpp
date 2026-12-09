@@ -22,6 +22,8 @@ void Pointer::Reset(int x, int y) {
     moved_ = 0;
     r_prev_ = l_prev_ = false;
     tapped_ = touch_held_ = false;
+    sliding_ = false;
+    slide_speed_ = 0;
     pressed_ = false;
     press_ = {};
     grab_ = {};
@@ -135,9 +137,14 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
     } else if (touching_) {
         touching_ = false;
         if (touch_held_) {
-            // ダブルタップ長押しの指を離した: R を離したのと同じ（短ければダブルクリックの 2 回目になる）。
+            // ダブルタップの 2 回目の指を離した: つかみ・押下を終えるだけで、クリックにはしない
+            // （1 回目のタップで開いたフォルダの中の物を、勢いで開かない。2026-12-10 利用者の指示）。
             touch_held_ = false;
-            if (!input.r) n += Release(desktop, out + n);
+            if (!input.r) {
+                if (grab_.id || pressed_) edges_.up = true;
+                grab_ = {};
+                pressed_ = false;
+            }
         } else {
             // タップ＝R の押して離す。R を押している間・押下中・つかみ中は作らない（二重の決定を防ぐ）。
             const bool tap = input.now - touch_start_ <= kTapMilliseconds && moved_ <= kTapSlop &&
@@ -150,6 +157,23 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
                 last_tap_ = input.now;
             }
         }
+    }
+    // 1b. スライドパッド: 遊びの外の傾きの 2 乗に比例した速さで動かす（指と同時でも足す）。
+    {
+        const float mag = std::sqrt(input.slide_x * input.slide_x + input.slide_y * input.slide_y);
+        if (mag > kSlideDeadZone) {
+            const u32 elapsed = sliding_ ? std::min<u32>(100, input.now - slide_now_) : 0;
+            const float t = std::min(1.0f, (mag - kSlideDeadZone) / (1.0f - kSlideDeadZone));
+            const float pixels = kSlidePixelsPerSecond * t * t * static_cast<float>(elapsed) / 1000.0f;
+            x_ = std::clamp(x_ + input.slide_x / mag * pixels, 0.0f, static_cast<float>(kScreenWidth - 1));
+            y_ = std::clamp(y_ - input.slide_y / mag * pixels, 0.0f, static_cast<float>(kScreenHeight - 1));
+            slide_speed_ = kSlidePixelsPerSecond * t * t / (kCursorGain * kPixelsPerMm);
+            sliding_ = true;
+        } else {
+            slide_speed_ = 0;
+            sliding_ = false;
+        }
+        slide_now_ = input.now;
     }
     // 2. つかんでいる窓を、つかんだ時からのカーソルの移動量で動かす（指を離しても R の間は続く）。
     if (grab_.id) {
@@ -182,6 +206,9 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
 Hit Pointer::Hover(const Desktop &desktop) const {
     if (grab_.id)
         return {grab_.id, grab_.part, grab_.edges};
+    // 右クリックのメニューが出ている間は、裏の窓（端・中身）に乗った表示にしない。
+    if (overlay_)
+        return {};
     return desktop.HitTest(X(), Y());
 }
 } // namespace gohan::menu::desktop

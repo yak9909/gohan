@@ -24,12 +24,13 @@ class GrainClock {
   public:
     // 粒の長さ（等速で鳴らした時、ms）。
     static constexpr float GrainMs = 300.0f;
-    static constexpr float QuietMmPerSecond = 4.0f;  // これより遅いと鳴らさない
+    static constexpr float QuietMmPerSecond = 12.0f; // ならした速さがこれより遅いと鳴らさない（手ブレ程度は鳴らさない）
     static constexpr float HardMmPerSecond = 70.0f;  // これより速いと硬い音
     Grain Step(float mm_per_second, std::uint32_t now_ms);
 
   private:
     std::uint32_t next_ = 0;
+    float smooth_ = 0.0f; // ならした速さ
     bool running_ = false;
     unsigned channel_ = 0;
 };

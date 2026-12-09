@@ -67,6 +67,12 @@ class Engine {
     // ---- 入力と時刻 ----
     void Open(u32 now); // 同じ起動中の位置を再利用し、使えない位置だけ補正する。
     bool RequestClose(u32 now); // 適用待ちがあれば確認ダイアログを出して false
+    // 一覧の外の画面（デスクトップ）が項目を出している間。決定・確認・入力の枠をその画面から使える（一覧は開かない）。
+    // 開く時にゲームの値を読む。閉じる時は適用待ちがあれば確認を出して false（確認で適用すると閉じる）。
+    void OpenHosted(u32 now);
+    bool CloseHosted(u32 now);
+    bool Hosted() const { return hosted_; }
+    u16 SettingsRoot() const { return settings_.root; }
     // 旧一覧の入力解釈と、状態の更新。新しい画面は LegacyInput を呼ばず Update だけを呼ぶ。
     // held は閉時の Hold 機能に使う。Update 自体は押下・反復・長押し・ホットキー発火を解釈しない。
     void LegacyInput(u32 now, u16 held);
@@ -267,6 +273,7 @@ class Engine {
     bool settings_position_saved_ = false;
 
     bool visible_ = false;
+    bool hosted_ = false; // 一覧の外の画面が開いている（OpenHosted）
     std::size_t depth_ = 0;
     u16 stack_[timing::kMaxDepth]{};
     u16 selection_[timing::kMaxDepth]{};

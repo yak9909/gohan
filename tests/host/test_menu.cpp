@@ -238,6 +238,24 @@ void TestStateHotkeyRules() {
     h->Release();
 }
 
+// 一覧の外の画面（デスクトップ）: 開いている間だけ決定が効き、閉じる時は適用待ちの確認を通す。
+void TestHosted() {
+    auto h = Make();
+    Engine &e = h->engine;
+    const u16 wall = Idx(MenuId::Wall);
+    e.Activate(wall, h->now); // 一覧もデスクトップも開いていない
+    assert(e.State(wall).value == 0);
+    e.OpenHosted(h->now);
+    assert(e.Hosted() && !e.Visible());
+    e.Activate(wall, h->now);
+    assert(e.State(wall).value == 1 && e.Dirty(wall));
+    assert(!e.CloseHosted(h->now) && e.Dialog() == DialogKind::Close && e.Hosted());
+    e.Confirm(true, h->now);
+    assert(!e.Hosted() && e.State(wall).applied == 1 && !e.Dirty(wall));
+    e.OpenHosted(h->now);
+    assert(e.CloseHosted(h->now) && !e.Hosted()); // 適用待ちが無ければすぐ閉じる
+}
+
 void TestStateOffAndHotkeyOnlyChange() {
     auto h = Make();
     Engine &e = h->engine;
@@ -1468,6 +1486,7 @@ int main() {
     TestActionRequestsAndRevision();
     TestFavoriteCapacity();
     TestStateHotkeyRules();
+    TestHosted();
     TestStateOffAndHotkeyOnlyChange();
     TestHotkeyOnlyChangeKeepsEffect();
     TestStateWithoutHotkey();

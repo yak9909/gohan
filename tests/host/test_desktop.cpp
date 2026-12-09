@@ -213,6 +213,11 @@ static void TestLayout() {
     CHECK(ItemAt(w, true, w.rect.x + 5 + 2, c.y + kIconsTop + kIconCell + 5) == kIconColumns);
     CHECK(ItemAt(w, true, w.rect.x + 5 + 2, c.y + 1) == -1);
     CHECK(MaxScroll(w, true, 7) == 0);
+    // 項目の並ぶ範囲: 行の間の隙間は中、最後の行より下・最初の行より上は外
+    CHECK(InItemArea(w, false, 100, c.y + kRowsTop + kRowHeight, 3) && ItemAt(w, false, 100, c.y + kRowsTop + kRowHeight) == -1);
+    CHECK(!InItemArea(w, false, 100, c.y + kRowsTop + kRowPitch * 3, 3) && !InItemArea(w, false, 100, c.y, 3));
+    CHECK(InItemArea(w, true, w.rect.x + 5 + 2, c.y + kIconsTop + kIconCell - 1, 7));  // アイコンの間
+    CHECK(!InItemArea(w, true, w.rect.x + 5 + cw * 3 + 2, c.y + kIconsTop + kIconCell + 5, 7)); // 8 個目は無い
     // 戻るボタンは住所の行の左端
     CHECK(BackAt(w, w.rect.x + 6, w.rect.y + 2 + kTitleHeight + 7) && !BackAt(w, w.rect.x + 40, w.rect.y + 2 + kTitleHeight + 7));
     TaskbarLayout bar;
@@ -239,18 +244,24 @@ static void TestScissor() {
 // 擦る音の粒: 遅いと鳴らさない。鳴らし始めは今すぐ、以後は粒の半分ごとに 2 つのチャンネルを交互。速いほど大きく高い。
 static void TestGrains() {
     using gohan::ui::sfx::GrainClock;
+    using gohan::ui::sfx::Grain;
     GrainClock clock;
-    CHECK(!clock.Step(1.0f, 1000).play);
-    const auto a = clock.Step(20.0f, 1000);
+    // 手ブレ: 一瞬だけ速さが出ても、ならすと小さいので鳴らさない
+    CHECK(!clock.Step(30.0f, 900).play);
+    CHECK(!clock.Step(0.5f, 916).play && !clock.Step(1.0f, 932).play);
+    // 続けて動かすと鳴る
+    Grain a;
+    for (u32 t = 1000; t < 1100 && !a.play; t += 16) a = clock.Step(30.0f, t);
     CHECK(a.play && !a.hard && a.channel == 0);
-    CHECK(!clock.Step(20.0f, 1010).play); // 半分の時間までは次を鳴らさない
+    CHECK(!clock.Step(30.0f, 1110).play); // 半分の時間までは次を鳴らさない
     const u32 half = static_cast<u32>(GrainClock::GrainMs / a.speed / 2.0f);
-    const auto b = clock.Step(20.0f, 1000 + half);
+    Grain b;
+    for (u32 t = 1110; t < 1110 + half * 2 && !b.play; t += 16) b = clock.Step(30.0f, t);
     CHECK(b.play && b.channel == 1);
-    const auto fast = clock.Step(150.0f, 1000 + half * 3);
+    Grain fast;
+    for (u32 t = 2000; t < 3000 && !(fast.play && fast.hard); t += 16) fast = clock.Step(200.0f, t);
     CHECK(fast.play && fast.hard && fast.volume > a.volume && fast.speed > a.speed);
     CHECK(!clock.Step(0.0f, 5000).play);
-    CHECK(clock.Step(20.0f, 5001).play); // 止まった後の動き始めはすぐ鳴らす
 }
 
 // 加速: 揺れの幅の中は動かない。小さい（遅い）動きは小さく、大きい（速い）動きは大きく動く。
@@ -291,6 +302,27 @@ static void TestAcceleration() {
     }
     const int crawl = g.p.X() - 100;
     CHECK(crawl > 0 && crawl < slow);
+    // スライドパッド: 遊びの中は動かない。右に倒すと右へ、上に倒すと上へ。倒すほど速い
+    g.now += 300;
+    g.Step({0, false, 0, 0, false, false});
+    g.p.Reset(200, 120);
+    PointerInput still{}; still.slide_x = 0.1f;
+    for (int i = 0; i < 5; ++i) g.Step(still);
+    CHECK(g.p.X() == 200 && g.p.Speed() == 0.0f);
+    PointerInput right{}; right.slide_x = 1.0f;
+    for (int i = 0; i < 10; ++i) g.Step(right);
+    const int full = g.p.X() - 200;
+    CHECK(full > 20 && g.p.Speed() > 0.0f);
+    g.Step({});
+    g.p.Reset(200, 120);
+    PointerInput half{}; half.slide_x = 0.5f; half.slide_y = 0.0f;
+    for (int i = 0; i < 10; ++i) g.Step(half);
+    CHECK(g.p.X() - 200 > 0 && g.p.X() - 200 < full);
+    g.Step({});
+    g.p.Reset(200, 120);
+    PointerInput up{}; up.slide_y = 1.0f;
+    for (int i = 0; i < 10; ++i) g.Step(up);
+    CHECK(g.p.Y() < 120 && g.p.X() == 200);
 }
 
 // ダブルタップ長押し: 2 回目の指は R を押したままと同じ（題をつかんで動かし、離すと確定）。
@@ -316,10 +348,10 @@ static void TestDoubleTapHold() {
     g.Step({0, true, 50, 50, false, false});
     CHECK(!g.p.Grabbing());
     CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
-    // 中身でのダブルタップは、2 回目の指を離した時にもう一度クリック
+    // 中身でのダブルタップは、2 回目の指を離してもクリックにしない（1 回目で開いた中の物を勢いで開かない）
     g.Step({0, true, 50, 50, false, false});
     CHECK(!g.p.Grabbing());
-    CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && g.p.LastEdges().up);
     // クリックは押した物と同じ物の上で離した時だけ。物は呼び出し側が答える（ここでは 20 画素ごとの行と、場所の番号）。
     static int place = 0;
     g.p.SetTargetResolver([](void *, const Hit &hit, int, int y) -> u32 {

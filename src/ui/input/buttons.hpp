@@ -24,6 +24,7 @@ struct Snapshot {
     std::uint16_t buttons = 0;
     bool touching = false;
     int x = 0, y = 0; // 下画面の画素。touching が偽の時は 0
+    float slide_x = 0, slide_y = 0; // スライドパッド（-1〜1、上が正）。Read は埋めない（使う側がゲームの入力から入れる）
 };
 
 // 押されているボタンの水準とタッチの位置を読む。CTRPF が更新した最新の値を、更新せずに読む。

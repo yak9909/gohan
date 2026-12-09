@@ -9,8 +9,11 @@
 #endif
 
 namespace gohan::ui::sfx {
-Grain GrainClock::Step(float v, std::uint32_t now) {
+Grain GrainClock::Step(float raw, std::uint32_t now) {
     Grain g;
+    // 速さをならして使う（同じ所を押し続けた時の手ブレの、一瞬の小さな動きでは鳴らさない）。
+    smooth_ = raw <= 0.0f ? 0.0f : smooth_ + (raw - smooth_) * 0.35f;
+    const float v = smooth_;
     if (v < QuietMmPerSecond) {
         running_ = false;
         return g;
@@ -20,7 +23,8 @@ Grain GrainClock::Step(float v, std::uint32_t now) {
     const float t = std::min(1.0f, (v - QuietMmPerSecond) / 120.0f);
     g.play = true;
     g.hard = v >= HardMmPerSecond;
-    g.volume = 0.25f + 0.55f * std::pow(t, 0.6f); // 速いほど大きい
+    // 普段は小さく、激しく動かした時だけ少し大きくする（2026-12-10 利用者の指示で下げた）。
+    g.volume = 0.05f + 0.25f * std::pow(t, 1.6f);
     g.speed = 0.85f + 0.4f * t;                   // 速いほど高い（明るい）
     g.channel = channel_;
     channel_ ^= 1u;

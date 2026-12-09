@@ -47,7 +47,8 @@ class DesktopSession {
     void StepScroll(std::uint32_t now, int dir, std::uint16_t target, const menu::Engine &engine);
     // タスクバーのボタンの位置（描いた時に書き、次のフレームのクリックで使う）。
     mutable menu::desktop::TaskbarLayout taskbar_{};
-    void Open(const menu::Engine &engine, std::uint16_t held);
+    void Open(menu::Engine &engine, std::uint16_t held, std::uint32_t now);
+    bool closing_ = false; // SELECT で閉じようとして、適用待ちの確認を待っている
     void Close();
     void Click(const menu::desktop::PointerEvent &event, menu::Engine &engine, std::uint32_t now);
     // 右クリックのメニュー（開いた時の {窓, 項目} が対象）と、説明の吹き出し。

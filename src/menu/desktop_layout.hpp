@@ -21,6 +21,8 @@ int MaxScroll(const Window &window, bool icons, int count);
 int IconColumnWidth(const Rect &window);
 // (x, y) にある項目の番号（並びの通し）。無ければ -1（数の上限は呼び出し側で確かめる）。
 int ItemAt(const Window &window, bool icons, int x, int y);
+// (x, y) が項目の並ぶ範囲（最初の項目から最後の項目まで。項目の間の隙間を含む）の中か。
+bool InItemArea(const Window &window, bool icons, int x, int y, int count);
 // 住所の行の戻るボタン。
 bool BackAt(const Window &window, int x, int y);
 

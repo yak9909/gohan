@@ -187,7 +187,7 @@ void PaintWindow(Surface &s, const PaintInput &in, const Window &w) {
     s.Text(r.x + 20, ay + 3, Trim(s, path, r.width - 2 - 14 - 4 - 10, trimmed, sizeof(trimmed)), kSub);
     // 中身
     u16 items[kChildren];
-    const int count = static_cast<int>(e.Children(EngineFolder(w.place.folder, in.root), items, kChildren));
+    const int count = static_cast<int>(FolderChildren(e, w.place.folder, in.root, items, kChildren));
     const bool icons = IsIcons(w, in.root);
     // 光らせる行: 右クリックのメニューが開いていればその対象、それ以外はカーソルの下。
     int hover = -1;
@@ -311,6 +311,13 @@ void PaintTooltip(Surface &s, const char *text, int x, int y) {
 }
 } // namespace
 
+std::size_t FolderChildren(const Engine &e, u16 place, u16 root, u16 *out, std::size_t capacity) {
+    std::size_t n = e.Children(EngineFolder(place, root), out, capacity);
+    const u16 settings = e.SettingsRoot();
+    if (place == root && e.HasSettings() && n < capacity && !e.Hidden(settings)) out[n++] = settings;
+    return n;
+}
+
 void Paint(Surface &s, const PaintInput &in, TaskbarLayout &taskbar) {
     for (unsigned i = 0; i < in.desktop->Count(); ++i) PaintWindow(s, in, in.desktop->At(i));
     PaintTaskbar(s, in, taskbar);
@@ -326,11 +333,11 @@ void Paint(Surface &s, const PaintInput &in, TaskbarLayout &taskbar) {
         if (h && v) {
             const bool main = (e & EdgeLeft && e & EdgeTop) || (e & EdgeRight && e & EdgeBottom);
             cursor = main ? "cursor.nwse" : "cursor.nesw";
-            hx = hy = 6;
+            hx = hy = 4;
         } else if (h) {
-            cursor = "cursor.ew"; hx = 7; hy = 4;
+            cursor = "cursor.ew"; hx = 5; hy = 3;
         } else {
-            cursor = "cursor.ns"; hx = 4; hy = 7;
+            cursor = "cursor.ns"; hx = 3; hy = 5;
         }
     }
     s.Sprite(in.cursor_x - hx, in.cursor_y - hy, cursor, 0xFFFFFFFFu);

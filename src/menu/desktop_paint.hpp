@@ -18,6 +18,8 @@ struct PaintInput {
     const char *tooltip = nullptr;        // 説明の吹き出し（カーソルの近く）
     bool modal = false;                   // 入力の枠・確認が出ている（ホバーの光を消す）
 };
+// 窓の場所の中身（out に capacity 個まで、返り値は数）。root には一覧の根の項目の後ろに「設定」のフォルダを足す。
+std::size_t FolderChildren(const Engine &engine, u16 place, u16 root, u16 *out, std::size_t capacity);
 // 背面の窓から順に描き、タスクバー、カーソルの順に重ねる。taskbar にボタンの位置を書く。
 void Paint(Surface &surface, const PaintInput &input, TaskbarLayout &taskbar);
 } // namespace gohan::menu::desktop
