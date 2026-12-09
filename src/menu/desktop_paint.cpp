@@ -316,9 +316,23 @@ void Paint(Surface &s, const PaintInput &in, TaskbarLayout &taskbar) {
     PaintTaskbar(s, in, taskbar);
     if (in.context && in.context->open) PaintContext(s, in, *in.context);
     else if (in.tooltip && *in.tooltip) PaintTooltip(s, in.tooltip, in.cursor_x, in.cursor_y);
-    // カーソル（段 6 でゲームの手に替える）。端の上では青。
-    const u32 ink = in.hover.part == Part::Edge ? kAccent : kSelText;
-    FillRect(s, in.cursor_x - 1, in.cursor_y - 1, 7, 7, 0xFF000000u);
-    FillRect(s, in.cursor_x, in.cursor_y, 5, 5, ink);
+    // カーソル（Windows XP 風の形を自作した部品。2026-12-10 利用者の指定）。矢印は先が位置、
+    // 端の上では向きに合わせた両向き矢印で、中心が位置（ui_shapes.py の CURSOR_HOTSPOTS と同じ値）。
+    const char *cursor = "cursor.arrow";
+    int hx = 0, hy = 0;
+    if (in.hover.part == Part::Edge) {
+        const auto e = in.hover.edges;
+        const bool h = e & (EdgeLeft | EdgeRight), v = e & (EdgeTop | EdgeBottom);
+        if (h && v) {
+            const bool main = (e & EdgeLeft && e & EdgeTop) || (e & EdgeRight && e & EdgeBottom);
+            cursor = main ? "cursor.nwse" : "cursor.nesw";
+            hx = hy = 6;
+        } else if (h) {
+            cursor = "cursor.ew"; hx = 7; hy = 4;
+        } else {
+            cursor = "cursor.ns"; hx = 4; hy = 7;
+        }
+    }
+    s.Sprite(in.cursor_x - hx, in.cursor_y - hy, cursor, 0xFFFFFFFFu);
 }
 } // namespace gohan::menu::desktop

@@ -129,7 +129,8 @@ def main() -> int:
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_game_font.cpp', 'src/game/game_font.cpp'], 'test_game_font')
-    run(['tests/host/test_desktop.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp', 'src/menu/desktop_layout.cpp'],
+    run(['tests/host/test_desktop.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp', 'src/menu/desktop_layout.cpp',
+         'src/ui/sfx/sfx.cpp'],
         'test_desktop', ('src', 'build/gen'))
     for dev in (False, True):
         run(['tests/host/test_frame_timing.cpp', 'src/core/format.cpp'],
@@ -235,7 +236,8 @@ def main() -> int:
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',
                  'src/features/menu_screen/persist_policy.cpp', 'src/menu/persist_status.cpp',
                  'src/features/menu_screen/desktop_session.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp',
-                 'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp', 'src/menu/desktop_context.cpp']
+                 'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp', 'src/menu/desktop_context.cpp',
+                 'src/ui/sfx/sfx.cpp']
     run(['tests/host/test_menu_screen.cpp', *game_menu],
         'test_menu_screen', ('tests/host/fakes', 'src', 'build/gen', 'build/host/gen-sample'))
     # 次の起動の戻しと保存の時機: 起動の状態（空・壊れた欄・正しい欄）と、保存の流れを、別の起動で試す。

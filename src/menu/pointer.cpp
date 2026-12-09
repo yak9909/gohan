@@ -33,6 +33,7 @@ void Pointer::Warp(int x, int y) {
 }
 
 void Pointer::Press(Desktop &desktop) {
+    edges_.down = true;
     if (overlay_) { // メニューの上: 窓には作用しない
         pressed_ = true;
         press_ = {};
@@ -60,6 +61,7 @@ u32 Pointer::Resolve(const Hit &hit) const {
 }
 
 unsigned Pointer::Release(Desktop &desktop, PointerEvent *out) {
+    if (grab_.id || pressed_) edges_.up = true; // 音のための離した印（クリックにならなくても鳴らす）
     if (grab_.id) { // 移動・大きさ変更の確定。クリックは出さない
         grab_ = {};
         return 0;
@@ -86,9 +88,11 @@ unsigned Pointer::Release(Desktop &desktop, PointerEvent *out) {
 
 unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent *out) {
     unsigned n = 0;
+    edges_ = {};
     // 1. 下画面の接触: 置いた所は基準にするだけ。続く差分だけカーソルを動かす。
     if (input.touching && !touching_) {
         touching_ = true;
+        edges_.touch = true;
         last_x_ = input.touch_x;
         last_y_ = input.touch_y;
         moved_ = 0;
@@ -139,6 +143,7 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
             const bool tap = input.now - touch_start_ <= kTapMilliseconds && moved_ <= kTapSlop &&
                              !input.r && !pressed_ && !grab_.id;
             if (tap) {
+                edges_.tap = true;
                 Press(desktop);
                 n += Release(desktop, out + n);
                 tapped_ = true;
@@ -163,6 +168,7 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
         n += Release(desktop, out + n);
     r_prev_ = input.r;
     // 4. L（右ボタン）: 押した瞬間の対象で右クリック。
+    if (input.l != l_prev_) (input.l ? edges_.down : edges_.up) = true; // 右ボタンも押す・離すの音
     if (input.l && !l_prev_ && n < kMaxEvents) {
         const Hit hit = overlay_ ? Hit{} : desktop.HitTest(X(), Y());
         if (hit.id)

@@ -21,8 +21,11 @@ class DesktopSession {
     // modal: 入力の枠・確認が出ている（その間はボタンを枠に渡し、カーソルは止める）。
     bool Step(std::uint32_t now, const ui::input::Snapshot &pad, bool select, bool menu_busy, bool modal,
               menu::Engine &engine);
-    // 入力の枠・確認に渡すボタン。R を決定（A）、L を取消（B）として足す（割り当ての記録中はそのまま）。
-    static std::uint16_t ModalButtons(std::uint16_t buttons, bool capturing);
+    // 入力の枠・確認に渡すボタン。左クリックのボタンを決定（A）、右クリックのボタンを取消（B）として足す
+    // （割り当ての記録中はそのまま）。
+    std::uint16_t ModalButtons(std::uint16_t buttons, bool capturing) const;
+    // 左・右クリックに使うボタン（設定の複数選択。ボタンのビット）。0 なら既定（R・L）。
+    void SetClickButtons(std::uint16_t left, std::uint16_t right);
     // 上画面に描く（Begin 済みの Canvas を渡す）。開いていない時は何も描かない。
     void DrawTop(ui::renderer::Canvas &canvas, const menu::Engine &engine) const;
     core::input_block::Claim Demand() const;
@@ -58,6 +61,11 @@ class DesktopSession {
     int tip_x_ = -1, tip_y_ = -1;
     bool tip_pinned_ = false; // 「説明」で出した（カーソルが動くまで出す）
     bool modal_ = false;
+    std::uint16_t left_buttons_ = ui::input::button::R, right_buttons_ = ui::input::button::L;
+    // 効果音: タップの「離す」を鳴らす時刻（0 は無し）、ホイールの刻みのたまり。
+    std::uint32_t tap_up_at_ = 0;
+    int wheel_px_ = 0;
+    bool wheel_started_ = false;
     void StepTooltip(std::uint32_t now, const menu::Engine &engine);
     const char *Tooltip(std::uint32_t now, const menu::Engine &engine) const;
     std::uint32_t now_ = 0;

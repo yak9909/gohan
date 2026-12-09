@@ -1,7 +1,9 @@
 #include "features/menu_screen/desktop_session.hpp"
 #include "features/menu_screen/canvas_surface.hpp"
 #include "menu/desktop_paint.hpp"
+#include "ui/sfx/sfx.hpp"
 #include <algorithm>
+#include <cstdlib>
 
 namespace gohan::features::menu_screen {
 namespace {
@@ -19,6 +21,9 @@ constexpr menu::u32 kTaskTarget = 1u << 31; // タスクバーの物の印（窓
 // 十字のスクロールの速さ（画素/ミリ秒）。押し始めは遅く、kScrollRampMs かけて速くする。
 constexpr float kScrollSlow = 0.08f, kScrollFast = 0.32f;
 constexpr std::uint32_t kScrollRampMs = 600, kScrollMaxStepMs = 100;
+// ホイールの 1 刻みの画素（行の送り 16 の半分ほど）と、タップの「離す」音を「押す」音から遅らせる時間。
+constexpr int kWheelTickPx = 9;
+constexpr std::uint32_t kTapUpDelayMs = 55;
 
 const menu::Engine *folder_engine = nullptr; // Restore の検査だけが使う
 bool FolderOk(u16 place) {
@@ -68,6 +73,8 @@ void DesktopSession::StepScroll(std::uint32_t now, int dir, u16 target, const me
         scroll_dir_ = dir;
         scroll_start_ = now;
         scroll_frac_ = dir ? 1.0f : 0.0f; // 押した瞬間から 1 画素動かす
+        wheel_started_ = false;
+        wheel_px_ = 0;
     }
     const desk::Window *w = dir ? desktop_.Find(target) : nullptr;
     if (!w) return;
@@ -79,6 +86,13 @@ void DesktopSession::StepScroll(std::uint32_t now, int dir, u16 target, const me
     const auto count = static_cast<int>(engine.Children(EngineFolder(w->place.folder), items, kChildren));
     const int limit = desk::MaxScroll(*w, w->place.folder == kRootFolder, count);
     const int top = std::clamp(static_cast<int>(w->place.scroll) + dir * step, 0, limit);
+    // ホイールの音: 押し始めに 1 回、以後は kWheelTickPx 画素動くごとに 1 刻み（端で止まったら鳴らさない）。
+    if (dir && !wheel_started_) { wheel_px_ = kWheelTickPx; wheel_started_ = true; }
+    wheel_px_ += std::abs(top - static_cast<int>(w->place.scroll));
+    while (wheel_px_ >= kWheelTickPx) {
+        ui::sfx::Play(ui::sfx::Sound::Wheel, 0.7f);
+        wheel_px_ -= kWheelTickPx;
+    }
     desktop_.SetScroll(w->id, static_cast<u16>(top));
 }
 
@@ -169,13 +183,20 @@ void DesktopSession::Click(const desk::PointerEvent &event, menu::Engine &engine
     else engine.Activate(item, now);
 }
 
-std::uint16_t DesktopSession::ModalButtons(std::uint16_t buttons, bool capturing) {
+std::uint16_t DesktopSession::ModalButtons(std::uint16_t buttons, bool capturing) const {
     if (capturing) return buttons;
     namespace b = ui::input::button;
-    std::uint16_t out = static_cast<std::uint16_t>(buttons & ~(b::R | b::L));
-    if (buttons & b::R) out |= b::A;
-    if (buttons & b::L) out |= b::B;
+    // 左クリックのボタンは決定（A）、右クリックのボタンは取消（B）として渡す。
+    std::uint16_t out = static_cast<std::uint16_t>(buttons & ~(left_buttons_ | right_buttons_));
+    if (buttons & left_buttons_) out |= b::A;
+    if (buttons & right_buttons_ & ~left_buttons_) out |= b::B;
     return out;
+}
+
+void DesktopSession::SetClickButtons(std::uint16_t left, std::uint16_t right) {
+    // 何も選ばれていなければ既定（R・L）。左と同じボタンは左クリック。
+    left_buttons_ = left ? left : ui::input::button::R;
+    right_buttons_ = static_cast<std::uint16_t>((right ? right : ui::input::button::L) & ~left_buttons_);
 }
 
 // カーソルを止めて kTipDelayMs で、下の項目の説明を出す。動く・スクロール・メニューで消す。
@@ -226,9 +247,10 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
         tip_pinned_ = false;
         ignored_held_ = static_cast<u16>(pad.buttons);
         touch_armed_ = false;
+        ui::sfx::Slide(0, now);
         return false;
     }
-    if (select || (pressed & ui::input::button::Select)) { Close(); return true; }
+    if (select || (pressed & ui::input::button::Select)) { ui::sfx::Slide(0, now); Close(); return true; }
     if (!pad.touching) touch_armed_ = true;
     pointer_.SetOverlay(context_.open);
     menu::desktop::PointerInput in;
@@ -236,14 +258,28 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     in.touching = touch_armed_ && pad.touching;
     in.touch_x = pad.x;
     in.touch_y = pad.y;
-    in.r = (pad.buttons & ui::input::button::R) != 0;
-    in.l = (pad.buttons & ui::input::button::L) != 0;
+    // 左・右クリックのボタン（設定で選ぶ）。開いた時から押されていたら離すまで使わない（入力の枠を閉じた直後など）。
+    const u16 clicks = static_cast<u16>(pad.buttons & ~ignored_held_);
+    in.r = (clicks & left_buttons_) != 0;
+    in.l = (clicks & right_buttons_) != 0;
     menu::desktop::PointerEvent events[menu::desktop::Pointer::kMaxEvents];
-    // R・L は開いた時から押されていたら離すまで使わない（入力の枠を R で閉じた直後など）。
-    if (ignored_held_ & ui::input::button::R) in.r = false;
-    if (ignored_held_ & ui::input::button::L) in.l = false;
     const unsigned n = pointer_.Step(in, desktop_, events);
     for (unsigned i = 0; i < n; ++i) Click(events[i], engine, now);
+    // マウスの音: 指を置く・ボタンを押す・離す（タップは押して少し後に離す）・擦る（指の速さで変わる）。
+    const auto edges = pointer_.LastEdges();
+    if (edges.touch && !edges.down) ui::sfx::Play(ui::sfx::Sound::Place, 0.45f);
+    if (edges.tap) {
+        ui::sfx::Play(ui::sfx::Sound::ClickDown);
+        tap_up_at_ = now + kTapUpDelayMs;
+    } else {
+        if (edges.down) ui::sfx::Play(ui::sfx::Sound::ClickDown);
+        if (edges.up) ui::sfx::Play(ui::sfx::Sound::ClickUp);
+    }
+    if (tap_up_at_ && static_cast<std::int32_t>(now - tap_up_at_) >= 0) {
+        ui::sfx::Play(ui::sfx::Sound::ClickUp);
+        tap_up_at_ = 0;
+    }
+    ui::sfx::Slide(pointer_.Speed(), now);
     // 右クリックのメニューの近道（開いた後の新しい押下だけ）: X は適用、Y はホットキー。
     if (context_.open && !context_fresh_ && (pressed & (ui::input::button::X | ui::input::button::Y))) {
         const char *hint = (pressed & ui::input::button::X) ? "X" : "Y";

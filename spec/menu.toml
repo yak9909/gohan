@@ -515,3 +515,28 @@ options = ["A", "B", "X", "Y", "Start"]
 default = ["Start"]
 display = "buttons"
 apply   = "immediate"
+
+# デスクトップ（開発版の窓の画面）の操作。左クリック・右クリックに使うボタンをチェックの一覧で選ぶ（複数可）。
+[[settings.item]]
+id      = "settings.desktop"
+label   = "デスクトップ"
+desc    = "デスクトップ（窓の画面）の操作を決めます。"
+control = "folder"
+
+[[settings.item.item]]
+id      = "settings.desktop.left_click"
+label   = "左クリックのボタン"
+desc    = "デスクトップで左クリック（決定・つかむ）に使うボタンです。複数選べます。何も選ばないと R になります。"
+control = "multiselect"
+options = ["R", "L", "ZR", "ZL", "A", "B", "X", "Y"]
+default = ["R"]
+apply   = "immediate"
+
+[[settings.item.item]]
+id      = "settings.desktop.right_click"
+label   = "右クリックのボタン"
+desc    = "デスクトップで右クリック（メニュー）に使うボタンです。複数選べます。何も選ばないと L になります。左クリックと同じボタンは左クリックになります。"
+control = "multiselect"
+options = ["R", "L", "ZR", "ZL", "A", "B", "X", "Y"]
+default = ["L"]
+apply   = "immediate"

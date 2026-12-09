@@ -1,6 +1,7 @@
 // デスクトップ型メニューの窓の状態（menu/desktop_state）とカーソル（menu/pointer）の試験。
 #include "menu/desktop_state.hpp"
 #include "game/lyt/scissor_pane.hpp"
+#include "ui/sfx/sfx.hpp"
 #include "menu/desktop_layout.hpp"
 #include "menu/pointer.hpp"
 #include <cstdio>
@@ -235,6 +236,23 @@ static void TestScissor() {
     CHECK(out.mode == 3 && out.position == 0 && out.end == 0);
 }
 
+// 擦る音の粒: 遅いと鳴らさない。鳴らし始めは今すぐ、以後は粒の半分ごとに 2 つのチャンネルを交互。速いほど大きく高い。
+static void TestGrains() {
+    using gohan::ui::sfx::GrainClock;
+    GrainClock clock;
+    CHECK(!clock.Step(1.0f, 1000).play);
+    const auto a = clock.Step(20.0f, 1000);
+    CHECK(a.play && !a.hard && a.channel == 0);
+    CHECK(!clock.Step(20.0f, 1010).play); // 半分の時間までは次を鳴らさない
+    const u32 half = static_cast<u32>(GrainClock::GrainMs / a.speed / 2.0f);
+    const auto b = clock.Step(20.0f, 1000 + half);
+    CHECK(b.play && b.channel == 1);
+    const auto fast = clock.Step(150.0f, 1000 + half * 3);
+    CHECK(fast.play && fast.hard && fast.volume > a.volume && fast.speed > a.speed);
+    CHECK(!clock.Step(0.0f, 5000).play);
+    CHECK(clock.Step(20.0f, 5001).play); // 止まった後の動き始めはすぐ鳴らす
+}
+
 // 加速: 揺れの幅の中は動かない。小さい（遅い）動きは小さく、大きい（速い）動きは大きく動く。
 static void TestAcceleration() {
     const auto near = [](float a, float b) { return a - b < 1e-4f && b - a < 1e-4f; };
@@ -400,6 +418,7 @@ int main() {
     TestPointer();
     TestLayout();
     TestScissor();
+    TestGrains();
     TestAcceleration();
     TestDoubleTapHold();
     TestKeep();

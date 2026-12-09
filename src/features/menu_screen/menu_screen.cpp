@@ -154,6 +154,18 @@ void PublishDemand() {
     demand_mutex.Unlock();
 }
 
+// 設定の「左・右クリックのボタン」（複数選択。選択肢の順は spec の options と同じ）をボタンのビットにする。
+std::uint16_t DesktopClickButtons(menu::MenuId id) {
+    namespace b = ui::input::button;
+    constexpr std::uint16_t kOptions[] = {b::R, b::L, b::ZR, b::ZL, b::A, b::B, b::X, b::Y};
+    menu::s32 mask = 0;
+    if (!engine.ReadSetting(static_cast<menu::u16>(id), mask)) return 0;
+    std::uint16_t buttons = 0;
+    for (unsigned i = 0; i < sizeof(kOptions) / sizeof(kOptions[0]); ++i)
+        if (mask & (1 << i)) buttons = static_cast<std::uint16_t>(buttons | kOptions[i]);
+    return buttons;
+}
+
 core::Request<bool> toggle_request;
 core::Mailbox<bool> active_box;
 
@@ -175,10 +187,12 @@ void FrameStep() {
     // デスクトップが開いている間（開く途中・閉じる途中も）は、SELECT とボタンを一覧に渡さない。
     // ただし入力の枠・確認（デスクトップの操作で開いた物）が出ている間は、ボタンをその枠に渡す（R＝決定、L＝取消）。
     const bool desktop_modal = desktop.Active() && shell.Modal();
+    desktop.SetClickButtons(DesktopClickButtons(menu::MenuId::SettingsDesktopLeftClick),
+                            DesktopClickButtons(menu::MenuId::SettingsDesktopRightClick));
     const bool desktop_used = desktop.Step(now, pad, toggle, menu_was_active, desktop_modal, engine);
     if (desktop_used || desktop.Active()) {
         toggle = false;
-        in.held = desktop_modal ? static_cast<menu::u16>(DesktopSession::ModalButtons(
+        in.held = desktop_modal ? static_cast<menu::u16>(desktop.ModalButtons(
                                       static_cast<std::uint16_t>(pad.buttons & ~ui::input::button::Select),
                                       engine.Ui().kind == menu::UiKind::Key))
                                 : 0;

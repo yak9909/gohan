@@ -65,6 +65,13 @@ $(FONT_HEADER): $(FONT_CODEGEN) $(FONT_INPUTS) tools/gohan_tools/codegen/glyph_o
 $(UI_HEADERS) &: spec/ui.toml $(UI_CODEGEN) $(FONT_CODEGEN)
 	$(PYTHON) tools/gohan_tools/codegen/ui.py --spec spec/ui.toml --out $(GEN)
 
+# マウスの効果音（assets/sfx の WAV → BCWAV の配列）。
+SFX_HEADER := $(GEN)/sfx_data.hpp
+$(SFX_HEADER): tools/gohan_tools/codegen/sfx.py $(wildcard assets/sfx/*.wav)
+	@mkdir -p $(GEN)
+	$(PYTHON) tools/gohan_tools/codegen/sfx.py --source assets/sfx --output $@
+$(OBJDIR)/src/ui/sfx/sfx.o: $(SFX_HEADER)
+
 $(OBJDIR)/src/ui/renderer/font_resource.o: $(FONT_HEADER)
 $(OBJDIR)/src/ui/renderer/font_resource.o: $(UI_HEADERS)
 

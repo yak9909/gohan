@@ -157,6 +157,10 @@ screen = [400, 240]
 # デスクトップのチェックの箱（ON）。check.on と同じ形で、色だけ強調の青（縁は緑の時と同じ比で暗く）。
 "color.desktop.check" = 0xFF189FFE
 "color.desktop.check_edge" = 0xFF117ABE
+# デスクトップのカーソル（Windows XP 風の形を自作）: 黒の縁・白・右下の影。
+"color.desktop.cursor.edge" = 0xFF000000
+"color.desktop.cursor.fill" = 0xFFFFFFFF
+"color.desktop.cursor.shadow" = 0x5A000000
 "color.switch.wait" = 0xFF4A86C8
 "color.switch.wait_edge" = 0xFF2F619C
 "color.switch.run" = 0xFF25B06A
