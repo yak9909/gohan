@@ -154,6 +154,9 @@ screen = [400, 240]
 "color.switch.on_edge" = 0xFF2C7A3A
 "color.switch.off" = 0xFFAAA597
 "color.switch.off_edge" = 0xFF878273
+# デスクトップのチェックの箱（ON）。check.on と同じ形で、色だけ強調の青（縁は緑の時と同じ比で暗く）。
+"color.desktop.check" = 0xFF189FFE
+"color.desktop.check_edge" = 0xFF117ABE
 "color.switch.wait" = 0xFF4A86C8
 "color.switch.wait_edge" = 0xFF2F619C
 "color.switch.run" = 0xFF25B06A

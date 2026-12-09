@@ -147,6 +147,7 @@ def sprites(v):
     add('check.off', check(color('switch.off_edge'), color('paper.inner')))
     add('check.on', check(color('switch.on_edge'), color('switch.on'), white))
     add('check.on.sel', check(white, white, color('switch.on')))
+    add('check.on.blue', check(color('desktop.check_edge'), color('desktop.check'), white))
     add('check.ring', check(white, clear))
     add('check.solid', check(white, white))
     # START の印（D.12.7）。帯と紙の 2 組。字は 3×5 を x + 2 から 4 画素ごと、y + 3。
