@@ -60,8 +60,28 @@ def test_tile_boundaries_and_layout():
     assert len({font.pixel_offset(x, y) for y in range(256) for x in range(256)}) == 65536
 
 
-def test_adopted_fonts_are_reproducible(tmp_path):
+def test_product_atlas_has_no_main_font():
+    """製品用は名前の字をゲームの書体で描くので、主の表は空白 1 字（字形は空）だけ。数字の表は代役と同じ。"""
     atlas, widths, main, numeric = font.build(ROOT)
+    _, _, _, standin_numeric = font.build(ROOT, standin=True)
+    assert len(atlas) == 32768
+    assert main == [(0x20, 0)] and widths[0:3] == [0, 0, 4]
+    assert [code for code, _ in numeric] == [code for code, _ in standin_numeric]
+    assert len(widths) == 3 * (1 + len(numeric) + 1)
+    slash = dict(numeric)[ord('/')]
+    assert widths[slash * 3 + 2] == 5
+
+
+def test_generate_writes_product_and_standin(tmp_path):
+    out = tmp_path / 'font_atlas.hpp'
+    font.generate(ROOT, out)
+    product, standin = out.read_text(encoding='utf-8'), (tmp_path / 'font_atlas_standin.hpp').read_text(encoding='utf-8')
+    assert '製品用' in product and '代役' in standin
+    assert 'MainMap' in product and 'MainMap' in standin and 'MisakiMap' not in product + standin
+
+
+def test_adopted_fonts_are_reproducible(tmp_path):
+    atlas, widths, main, numeric = font.build(ROOT, standin=True)
     assert (len(atlas), len(widths), len(main), len(numeric)) == (32768, 2118, 677, 28)
     # CA2 の 23 字の上書きと追加の字を含む、採用した出力。
     # A4 を元の LA4 へ戻した全65,536画素のハッシュを比較する。
@@ -82,7 +102,7 @@ def test_adopted_fonts_are_reproducible(tmp_path):
 
 def test_ca2_overrides_are_in_the_atlas():
     from glyph_overrides import OVERRIDES, pixels
-    atlas, widths, main, numeric = font.build(ROOT)
+    atlas, widths, main, numeric = font.build(ROOT, standin=True)
     mapping = dict(main)
     assert len(OVERRIDES) == 23
     for char in OVERRIDES:
