@@ -49,6 +49,8 @@ bool WireHidden() {
     if (!VerifyNative(iconCheck)) return false;
     PausedGame pause;
     hiddenReady = hidden.Wire() == Result::Ok;
+    // 自前表示のアイコンのフックもここで（ゲームのスレッドからはかけない）。失敗しても表示・非表示は使える。
+    if (hiddenReady) WireHiddenIcons();
     return hiddenReady;
 }
 Result SetHidden(HiddenMode value) {
