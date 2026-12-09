@@ -3,6 +3,7 @@
 #include "game/town_buildings.hpp"
 #include "menu_ids.hpp"
 #include "world/frame_order.hpp"
+#include "world/highlight.hpp"
 #include <CTRPluginFramework.hpp>
 #include <string>
 
@@ -13,6 +14,14 @@ using CTRPluginFramework::OSD;
 
 int selected = -1;     // 選んだ建物のスロット
 bool watching = false; // 移動の置き直しを毎フレーム見ている
+bool lit = false;      // 「選んだ建物を光らせる」が ON。ON の間は選ぶたび・動かした後に光らせ直す
+
+void LightSelected() {
+    town::Slot slots[town::Slots];
+    if (!lit || selected < 0 || !town::ReadSlots(slots) || !town::rules::IsBuilding(slots[selected].id)) return;
+    const auto &s = slots[selected];
+    world::Highlight::Select(s.id, s.x, s.y);
+}
 
 const char *ResultText(town::Result r) {
     switch (r) {
@@ -60,6 +69,7 @@ void Watch() {
     const auto o = town::Step();
     if (o.pending) return;
     Report("選んだ建物を足元へ", o);
+    if (o.result == town::Result::Ok && !o.reloaded) LightSelected();
     core::frame::Global().Remove(Watch);
     watching = false;
 }
@@ -87,8 +97,15 @@ menu::Result PickNearest() {
     const auto &s = slots[selected];
     OSD::Notify("選んだ建物: " + std::string(town::NameOf(s.id)) + "（番号 " + std::to_string(s.id) + "・マス " +
                 std::to_string(s.x) + "," + std::to_string(s.y) + "）");
+    LightSelected();
     return menu::Result::Ok;
 }
+menu::Result SetLit(bool on) {
+    lit = on;
+    if (on) LightSelected(); else world::Highlight::Clear();
+    return menu::Result::Ok;
+}
+bool IsLit() { return lit; }
 menu::Result RemoveSelected() {
     const auto o = town::Remove(selected < 0 ? town::Slots : unsigned(selected));
     if (o.result == town::Result::Ok) selected = -1;
@@ -97,7 +114,10 @@ menu::Result RemoveSelected() {
 menu::Result MoveSelected() {
     unsigned x, y;
     if (!town::PlayerTile(x, y)) return Settle("選んだ建物を足元へ", {town::Result::NoPlayer});
-    return Settle("選んだ建物を足元へ", town::Move(selected < 0 ? town::Slots : unsigned(selected), x, y));
+    const auto o = town::Move(selected < 0 ? town::Slots : unsigned(selected), x, y);
+    const auto r = Settle("選んだ建物を足元へ", o);
+    if (o.result == town::Result::Ok && !o.pending && !o.reloaded) LightSelected();
+    return r;
 }
 menu::Result RebuildCollision() { return Settle("当たり判定を作り直す", town::Rebuild()); }
 menu::Result ShowCapacity() {
@@ -116,6 +136,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevWorksNearest, menu::Trigger{.run = PickNearest}),
     GOHAN_ITEM(menu::MenuId::DevWorksRemove, menu::Trigger{.run = RemoveSelected}),
     GOHAN_ITEM(menu::MenuId::DevWorksMove, menu::Trigger{.run = MoveSelected}),
+    GOHAN_ITEM(menu::MenuId::DevWorksHighlight, menu::Patch{.set = SetLit, .is_active = IsLit}),
     GOHAN_ITEM(menu::MenuId::DevWorksRebuild, menu::Trigger{.run = RebuildCollision}),
     GOHAN_ITEM(menu::MenuId::DevWorksCapacity, menu::Trigger{.run = ShowCapacity}),
 };
@@ -125,6 +146,8 @@ bool Wire() { return true; }
 void Shutdown() {
     if (watching) core::frame::Global().Remove(Watch);
     watching = false;
+    world::Highlight::Clear();
+    lit = false;
 }
 const core::Feature feature{"public_works", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace

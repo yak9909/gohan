@@ -18,6 +18,8 @@ struct AcnlPlayerInventoryFinanceF010;
 struct AcnlUiPoint2;
 struct AcnlUiPoint2I;
 struct SeadControllerBasePrefix;
+struct RoomCameraPmf8;
+struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
 struct CameraViewPrefix;
 struct DropData;
@@ -276,6 +278,50 @@ enum AcnlPointerFlags : std::uint32_t
   AcnlPointerFlags_ClearPosition = 0x8,
 };
 static_assert(sizeof(AcnlPointerFlags) == 4);
+
+#pragma pack(push, 2)
+struct RoomCameraPmf8
+{
+  unsigned int functionOrOffset;
+  signed int thisAdjustmentTag;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlRoomCameraPrefix
+{
+  void *vtable;
+  float base[3];
+  float offset[3];
+  std::uint16_t polar;
+  std::uint16_t yaw;
+  float distance;
+  float target[3];
+  float eye[3];
+  std::uint8_t gap_3C[182];
+  std::uint8_t mode;
+  std::uint8_t requestedMode;
+  std::uint8_t gap_F4[32];
+  float targetBase[3];
+  float targetOffset[3];
+  std::uint16_t targetPolar;
+  std::uint16_t targetYaw;
+  float targetDistance;
+  std::uint8_t gap_134[1];
+  std::int8_t interpolationId;
+  std::uint8_t gap_136[6];
+  const std::uint8_t *profileIds;
+  RoomCameraPmf8 yawSetter;
+  RoomCameraPmf8 verticalSetter;
+  std::uint8_t gap_150[4];
+  float transitionFrame;
+  std::uint8_t gap_158[80];
+  std::uint8_t yawIndex;
+  std::uint8_t verticalIndex;
+  std::uint8_t gap_1AA[16];
+  std::uint8_t inputBlocked;
+};
+#pragma pack(pop)
 
 #pragma pack(push, 1)
 
@@ -1618,6 +1664,12 @@ inline constexpr std::uintptr_t FieldAttr_WaterKind_addr = 0x005CD544;
 // プロトタイプ未設定
 inline constexpr std::uintptr_t Field_TileToWorld_addr = 0x006A6364;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t gfx_MaterialActivator_Activate_addr = 0x0049C08C;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t nwgfx_SimpleMaterialActivator_Activate_addr = 0x004A17B8;
+
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
 inline constexpr std::uintptr_t MenuFlow_IsCurrentKind_addr = 0x00316E7C;
 
@@ -1977,6 +2029,9 @@ inline constexpr std::uintptr_t g_SeadControllerMgr_addr = 0x0096F2EC;
 
 using g_BaseMgr_t = void *;
 inline constexpr std::uintptr_t g_BaseMgr_addr = 0x0096F2A4;
+
+using vc_CAMERA1_t = AcnlRoomCameraPrefix *;
+inline constexpr std::uintptr_t vc_CAMERA1_addr = 0x0094A880;
 
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 

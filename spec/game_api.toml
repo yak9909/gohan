@@ -41,6 +41,8 @@ functions = [
     "Building_GetProfile", "Building_GetVillageFilter", "Building_IsBridge", "Actor_SpawnByProfile",
     "Actor_RequestDestroy", "vc_RELOADFUNC", "MapBase_PlaceBuildingIcons", "LytPaneHolder_SetVisible",
     "MapIcon_Update", "Field_GetAttrAt", "FieldAttr_WaterKind", "Field_TileToWorld",
+    # 選んだ建物を光らせる（材質の書き出し関数の差し替え）。
+    "gfx_MaterialActivator_Activate", "nwgfx_SimpleMaterialActivator_Activate",
     "MenuFlow_IsCurrentKind", "MenuFlow_SignalKind7Complete", "MenuFlow_SignalKind13Complete",
     "nwlyt_ArcResourceAccessor_RegisterFont", "nwlyt_ArcResourceAccessor_GetTexture", "nwlyt_ArcResourceAccessor_Attach",
     "Font_GetNameString", "Font_GetLoadedFont",
@@ -88,7 +90,7 @@ globals = [
     "g_UiLayoutAllocator", "g_UiResourceAllocator", "g_UiResourceLoadAlignment", "g_GraphicMemoryMgr", "g_FontMgr",
     "vc_DATAPOINTER", "g_BsTimeBelWindow", "g_TouchState", "g_SeadControllerMgr",
     # P4b 公共事業
-    "g_BaseMgr",
+    "g_BaseMgr", "vc_CAMERA1",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",

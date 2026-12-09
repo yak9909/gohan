@@ -492,6 +492,14 @@ behavior = "trigger"
 dev = true
 
 [[item.item.item]]
+id = "dev.works.highlight"
+label = "選んだ建物を光らせる"
+desc = "選んだ建物に青を合成し、透明度を揺らします。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item.item]]
 id = "dev.works.rebuild"
 label = "当たり判定を作り直す"
 desc = "建物表は変えずに、当たり判定と占有だけを作り直します。"
