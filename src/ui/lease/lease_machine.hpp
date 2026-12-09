@@ -19,6 +19,7 @@ struct LeaseProbe {
 class LeaseMachine {
   public:
     static constexpr unsigned MinFrames = 2;
+    static constexpr unsigned ParkLimit = 120; // 止めてから片付くまで待つ上限（約 2 秒）
     LeaseCommand Step(const LeaseProbe &p) {
         const bool want = !stopping_ && p.owners && !p.chat_over;
         bool moved = false;
@@ -35,11 +36,13 @@ class LeaseMachine {
         if (frames_ < MinFrames) ++frames_;
         // 差し込みはフィールドへ戻る切り替えを止める。欲しい間だけ立て、戻す命令の前に下ろす。
         holding_ = want && !moved;
-        if (!p.parked) parked_hide_ = false;
+        if (!p.parked) { parked_hide_ = false; parked_frames_ = 0; }
         if (p.parked) {
             // 止めた。欲しいままなら地図を出し入れせずにそのまま貸す。要らなければ（部屋の変化・終了を含む）
             // 止めた切り替えをやり直す。返却を待つのは Hidden からの時だけ（まだ貸していなければ資源は無い）。
-            if (holding_) {
+            // 片付かないまま ParkLimit フレーム経ったら、やり直して従来の手順（戻してから退場）に任せる。
+            const bool stuck = holding_ && stage_ != LeaseStage::Hidden && ++parked_frames_ > ParkLimit;
+            if (holding_ && !stuck) {
                 if (stage_ != LeaseStage::Hidden) {
                     closing_ = restoring_ = false; requested_ = true; restored_ = false;
                     if (!p.parked_clear) {
@@ -53,7 +56,9 @@ class LeaseMachine {
                 return LeaseCommand::None;
             }
             if (stage_ == LeaseStage::Hidden && !p.resources_returned && !moved) return LeaseCommand::None;
-            closing_ = false; hidden_ = requested_ = false; restoring_ = true; restored_ = false;
+            // 出した退場の命令が残ったまま入場させると、入場した地図をすぐ下げてしまう。
+            if (parked_hide_ && !p.commands_consumed) return LeaseCommand::None;
+            closing_ = false; parked_frames_ = 0; hidden_ = requested_ = false; restoring_ = true; restored_ = false;
             Enter(LeaseStage::Restoring); return LeaseCommand::Resume;
         }
         switch (stage_) {
@@ -107,7 +112,7 @@ class LeaseMachine {
   private:
     void Enter(LeaseStage s) { stage_ = s; frames_ = 0; }
     LeaseStage stage_ = LeaseStage::Shown;
-    unsigned frames_ = 0;
+    unsigned frames_ = 0, parked_frames_ = 0;
     std::uint32_t room_ = 0;
     bool room_seen_ = false, closing_ = false, requested_ = false, hidden_ = false;
     bool restoring_ = false, restored_ = true, stopping_ = false, holding_ = false, parked_hide_ = false;

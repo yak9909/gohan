@@ -210,6 +210,19 @@ static void TestLease() {
         assert(stop2.Step(p) == LeaseCommand::Resume && !stop2.Drained());
         p.parked = p.parked_clear = false; p.restore_done = true;
         stop2.Step(p); stop2.Step(p); assert(stop2.Drained()); // 最低 2 フレーム
+        // 止めたが片付かない時は、上限のフレームでやり直して従来の手順に任せる。
+        ui::LeaseMachine stuck; p = Idle(); p.field_ready = false; p.parked = true; p.map_present = true;
+        assert(stuck.Step(p) == LeaseCommand::HideParked);
+        unsigned n = 1;
+        while (stuck.Step(p) == LeaseCommand::None) { ++n; assert(n <= ui::LeaseMachine::ParkLimit + 1); }
+        assert(n == ui::LeaseMachine::ParkLimit && stuck.Restoring());
+        // 退場の命令を出した直後に要らなくなったら、命令が消費されるまでやり直さない。
+        ui::LeaseMachine late; p = Idle(); p.field_ready = false; p.parked = true; p.map_present = true;
+        assert(late.Step(p) == LeaseCommand::HideParked);
+        p.owners = 0; p.commands_consumed = false;
+        assert(late.Step(p) == LeaseCommand::None);
+        p.commands_consumed = true;
+        assert(late.Step(p) == LeaseCommand::Resume);
         // 閉じる要求の途中で持ち主が消えた時は、印を下ろすのでゲームは普通に戻る。
         ui::LeaseMachine close2; p = Idle(); p.field_ready = false; p.menu_close_ready = true;
         assert(close2.Step(p) == LeaseCommand::CloseMenu && close2.Holding());

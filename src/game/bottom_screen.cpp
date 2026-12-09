@@ -52,12 +52,14 @@ void HoldFieldReturn(bool on) { hold.Set(on && holdWired); }
 void ResumeFieldReturn() {
     auto *machine = TabMachine();
     hold.Set(false);
-    if (!machine || !parked.Get()) return;
+    // タブが消えていれば（部屋の切り替え等）ゲームが作り直す。止めた印は残さない。
+    if (!machine || !parked.Get()) { parked.Set(false); return; }
     auto *tab = Tab(Manager());
     if (At<std::uint32_t>(tab, 32) != BsMenuTab_WaitUpdate_addr || At<std::uint32_t>(tab, 36)) {
         parked.Set(false); return;
     }
     // 止めた時と同じ切り替え。入口が部屋の条件を見て地図・部屋の画面・通知を出す。
+    // 入口は命令のバイト・通知・ビットを書くだけで、地図などは後のゲームの更新が作るので、毎フレームの接続から呼んでよい。
     CALL(BsMenuTab_ChangeState)(machine, BsMenuTab_MapSyncTabsInUpdate_addr, 0);
     parked.Set(false);
 }
