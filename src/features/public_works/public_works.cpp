@@ -5,6 +5,8 @@
 #include "world/frame_order.hpp"
 #include "world/highlight.hpp"
 #include "world/preview.hpp"
+#include "features/public_works/texts.hpp"
+#include "features/public_works/works_editor.hpp"
 #include <CTRPluginFramework.hpp>
 #include <string>
 
@@ -22,37 +24,6 @@ void LightSelected() {
     if (!lit || selected < 0 || !town::ReadSlots(slots) || !town::rules::IsBuilding(slots[selected].id)) return;
     const auto &s = slots[selected];
     world::Highlight::Select(s.id, s.x, s.y);
-}
-
-const char *ResultText(town::Result r) {
-    switch (r) {
-    case town::Result::Ok: return "完了";
-    case town::Result::NotInVillage: return "村の屋外ではありません";
-    case town::Result::NoSaveData: return "建物表が読めません";
-    case town::Result::NoPlayer: return "プレイヤーが取れません";
-    case town::Result::InvalidId: return "その番号の建物はありません";
-    case town::Result::NoFreeSlot: return "建物の空きがありません";
-    case town::Result::NoSelection: return "建物を選んでいません";
-    case town::Result::EmptySlot: return "選んだスロットに建物がありません";
-    case town::Result::NoFreeStand: return "マイデザインの看板の空きがありません";
-    case town::Result::TooManyKinds: return "公共事業の種類が多すぎます（ゲームが読み込める上限）";
-    case town::Result::NoHeapRoom: return "建物用の空きメモリが足りません。";
-    case town::Result::MapLimit: return "地図のアイコンがゲームで作れる上限を超えます";
-    case town::Result::Busy: return "前の処理が終わっていません";
-    }
-    return "?";
-}
-const char *WhyText(town::ReloadWhy why) {
-    switch (why) {
-    case town::ReloadWhy::None: return "-";
-    case town::ReloadWhy::NoManager: return "建物の管理役が取れない";
-    case town::ReloadWhy::Special: return "その場で作れない特殊な建物";
-    case town::ReloadWhy::SharedPoolFull: return "共有の資源枠に空きがない";
-    case town::ReloadWhy::ParentHeapLow: return "建物用の親ヒープの空きが少ない";
-    case town::ReloadWhy::SpawnFailed: return "生成に失敗";
-    case town::ReloadWhy::ActorNotFound: return "消す実体が見つからない";
-    }
-    return "?";
 }
 
 void Report(const char *title, const town::Outcome &o) {
@@ -141,7 +112,10 @@ menu::Result ShowCapacity() {
     return menu::Result::Ok;
 }
 
+#endif
 const menu::Bound bindings[] = {
+    GOHAN_ITEM(menu::MenuId::TownWorksEditor, menu::Mode{.open = editor::Open, .step = editor::Step, .close = editor::Close}),
+#ifdef GOHAN_DEV
     GOHAN_ITEM(menu::MenuId::DevWorksPlace, menu::Trigger{.run_with = PlaceHere}),
     GOHAN_ITEM(menu::MenuId::DevWorksNearest, menu::Trigger{.run = PickNearest}),
     GOHAN_ITEM(menu::MenuId::DevWorksRemove, menu::Trigger{.run = RemoveSelected}),
@@ -150,11 +124,12 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevWorksPreview, menu::Trigger{.run_with = TryPreview}),
     GOHAN_ITEM(menu::MenuId::DevWorksRebuild, menu::Trigger{.run = RebuildCollision}),
     GOHAN_ITEM(menu::MenuId::DevWorksCapacity, menu::Trigger{.run = ShowCapacity}),
-};
 #endif
+};
 
-bool Wire() { return true; }
+bool Wire() { return editor::Wire(); }
 void Shutdown() {
+    editor::Shutdown();
     if (watching) core::frame::Global().Remove(Watch);
     watching = false;
     world::Highlight::Clear();
@@ -164,11 +139,5 @@ const core::Feature feature{"public_works", Wire, Shutdown, core::ShutdownStage:
 } // namespace
 
 const core::Feature &Feature() { return feature; }
-std::span<const menu::Bound> Bindings() {
-#ifdef GOHAN_DEV
-    return bindings;
-#else
-    return {};
-#endif
-}
+std::span<const menu::Bound> Bindings() { return bindings; }
 } // namespace gohan::features::public_works

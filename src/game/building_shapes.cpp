@@ -1,0 +1,94 @@
+#include "game/building_shapes.hpp"
+#include "core/jobs.hpp"
+#include "game/generated/api.hpp"
+#include "game/memory.hpp"
+#include "game/romfs.hpp"
+#include <cstdio>
+#include <cstring>
+#include <new>
+#include <vector>
+
+namespace gohan::game::shapes {
+namespace {
+using namespace generated;
+constexpr unsigned MaxShapes = 64;
+struct Entry { std::uint16_t id; bool ready, loading; Shape shape; };
+std::vector<Entry> entries;
+const Shape single = [] { Shape s; s.count = 1; return s; }();
+
+// 花を植えられない = 属性コードごとの表が 0（0xFF 以上は 0 番を引く）。表はゲームのメモリから読む。
+bool Blocks(std::uint8_t code) {
+    const auto *table = reinterpret_cast<const volatile std::uint8_t *>(g_FieldAttrCanPlantFlower_addr);
+    return table[code >= 0xFF ? 0 : code] == 0;
+}
+Entry *Find(std::uint16_t id) {
+    for (auto &e : entries) if (e.id == id) return &e;
+    return nullptr;
+}
+Entry &Make(std::uint16_t id) {
+    // 呼び手が形の参照を持つ間に動かないよう、先に上限まで取っておく。
+    if (entries.capacity() < MaxShapes) entries.reserve(MaxShapes);
+    if (entries.size() >= MaxShapes) {
+        for (auto it = entries.begin(); it != entries.end(); ++it)
+            if (!it->loading) { entries.erase(it); break; }
+    }
+    entries.push_back({id, false, false, single});
+    return entries.back();
+}
+struct Load { std::uint16_t id; char path[96]; std::uint8_t data[FootprintBytes]; bool ok; };
+
+// 名前の無い建物（家）は、村にある実物の位置でゲームの足元データを写す（読み込み済み）。
+bool FromGame(std::uint16_t id, Shape &out) {
+    town::Slot slots[town::Slots];
+    if (!town::ReadSlots(slots)) return false;
+    for (const auto &s : slots) {
+        if (s.id != id) continue;
+        const auto *fp = reinterpret_cast<const std::uint8_t *(*)(unsigned, unsigned, unsigned)>(Building_GetFootprint_addr)(s.x, s.y, id);
+        if (!fp || !memory::Readable(reinterpret_cast<std::uintptr_t>(fp), FootprintBytes)) return false;
+        FromFootprint(fp, Blocks, out);
+        return true;
+    }
+    return false;
+}
+void Start(Entry &e) {
+    const char *name = town::NameOf(e.id);
+    if (!*name) {
+        Shape s;
+        if (FromGame(e.id, s)) e.shape = s;
+        e.ready = true;
+        return;
+    }
+    auto *job = new (std::nothrow) Load{e.id, {}, {}, false};
+    if (!job) { e.ready = true; return; }
+    std::snprintf(job->path, sizeof(job->path), "Strc/data/%s.bin", name);
+    e.loading = core::jobs::Submit({job,
+        [](void *p) {
+            auto *j = static_cast<Load *>(p);
+            const auto buffer = romfs::ReadAll(j->path, FootprintBytes);
+            j->ok = buffer.data && buffer.size == FootprintBytes;
+            if (j->ok) std::memcpy(j->data, buffer.data.get(), FootprintBytes);
+        },
+        [](void *p) {
+            auto *j = static_cast<Load *>(p);
+            if (auto *e = Find(j->id)) {
+                if (j->ok) FromFootprint(j->data, Blocks, e->shape);
+                e->ready = true;
+                e->loading = false;
+            }
+            delete j;
+        },
+        [](void *p) { delete static_cast<Load *>(p); }});
+    if (!e.loading) { delete job; e.ready = true; }
+}
+} // namespace
+
+const Shape &ShapeOf(std::uint16_t id) {
+    auto *e = Find(id);
+    if (!e) { e = &Make(id); Start(*e); }
+    return e->shape;
+}
+void Preload(std::uint16_t id) { ShapeOf(id); }
+void Forget() {
+    for (auto it = entries.begin(); it != entries.end();) it = it->loading ? it + 1 : entries.erase(it);
+}
+} // namespace gohan::game::shapes

@@ -220,7 +220,8 @@ unsigned Native::Materials(A *out, unsigned capacity) {
 }
 bool Native::PositionMatrix(const std::array<float, 3> &position, instance::Matrix &m) {
     auto p = position;
-    p[1] = Call<float(const float *, U)>(Field_GetGroundHeightAtWorld_addr)(p.data(), 0);
+    // 高さが NaN なら地面の高さ（橋の上などは呼び手が高さを決める）。
+    if (p[1] != p[1]) p[1] = Call<float(const float *, U)>(Field_GetGroundHeightAtWorld_addr)(p.data(), 0);
     auto out = p; std::uint16_t angle = 0;
     const U room = Read(g_CurrentRoomId_addr, 1) ? *reinterpret_cast<const unsigned char *>(g_CurrentRoomId_addr) : 255;
     if (Word(g_RoomFlagTable_addr + room * 4) & 2)

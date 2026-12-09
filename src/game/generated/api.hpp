@@ -1670,6 +1670,9 @@ inline constexpr std::uintptr_t gfx_MaterialActivator_Activate_addr = 0x0049C08C
 // プロトタイプ未設定
 inline constexpr std::uintptr_t nwgfx_SimpleMaterialActivator_Activate_addr = 0x004A17B8;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_GetFootprint_addr = 0x001B1720;
+
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
 inline constexpr std::uintptr_t MenuFlow_IsCurrentKind_addr = 0x00316E7C;
 

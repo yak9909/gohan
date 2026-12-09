@@ -30,7 +30,7 @@ void Toggle(CTRPluginFramework::MenuEntry *) {
     positions.resize(9);
     unsigned n = 0;
     for (int row = -1; row <= 1; ++row) for (int col = -1; col <= 1; ++col)
-        positions[n++] = {x + col * 32, p[1], z + row * 32};
+        positions[n++] = {x + col * 32, std::nanf(""), z + row * 32}; // 高さは地面
     shown = Declare();
     if (!shown) Cursor::Release(&owner);
 }

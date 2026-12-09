@@ -129,6 +129,8 @@ def main() -> int:
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_town_rules.cpp', 'src/game/town_buildings_rules.cpp'], 'test_town_rules')
+    run(['tests/host/test_building_shapes.cpp', 'src/game/building_shapes_rules.cpp', 'src/game/town_buildings_rules.cpp'],
+        'test_building_shapes')
     run(['tests/host/test_game_font.cpp', 'src/game/game_font.cpp'], 'test_game_font')
     run(['tests/host/test_desktop.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp', 'src/menu/desktop_layout.cpp',
          'src/ui/sfx/sfx.cpp'],

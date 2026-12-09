@@ -1,12 +1,15 @@
 #include "ui/lists/catalog_list.hpp"
 #include <algorithm>
 namespace gohan::ui::lists {
-bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras) {
+bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bool confirm_with_a) {
     core::LockGuard lock(mutex_);
     if (stopping_ || rows.empty() || rows.size() > 512) return false;
     model_.Set(std::move(rows)); label_ = std::move(label); extras_ = extras; wanted_ = true; decision_ = -1;
+    confirm_with_a_ = confirm_with_a;
     return true;
 }
+int CatalogList::Selected() { core::LockGuard lock(mutex_); return selected_; }
+void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; }
 void CatalogList::Close() { core::LockGuard lock(mutex_); wanted_ = false; }
 void CatalogList::Stop() { core::LockGuard lock(mutex_); wanted_ = false; stopping_ = true; panel_.Stop(); }
 bool CatalogList::Drained() { core::LockGuard lock(mutex_); return panel_.Drained(); }
@@ -30,13 +33,15 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
     if (!input_enabled) { touch_ = {}; repeat_ = {}; }
     touch_.Step(x, y, input_enabled && touching && wanted_ && !changed && !stopping_);
     content_.Input(touch_);
+    if (panel_.Visible() && wanted_ && !changed && select_ >= 0) { content_.Select(select_); select_ = -1; }
     if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_) {
         const int move = repeat_.Step(dirs, now, content_.VisibleRows());
         if (move) content_.Select(std::max(0, content_.Selected()) + move);
-        if (confirm && !confirm_) decision_ = content_.Selected();
+        if (confirm_with_a_ && confirm && !confirm_) decision_ = content_.Selected();
         const int picked = content_.TakeDecision(); if (picked >= 0) decision_ = picked;
     } else repeat_.Step(0, now, 6);
     confirm_ = confirm;
+    selected_ = panel_.Visible() && wanted_ && !changed ? content_.Selected() : -1;
     panel_.Step(lease);
     if (!input_enabled) content_.TakeDecision();
     if (!wanted_ && panel_.Drained()) { model_.Close(); generation_ = 0; label_.clear(); }

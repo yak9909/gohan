@@ -361,6 +361,14 @@ desc = "あなたは勝手に空を見上げて呆けることはありません
 control = "toggle"
 behavior = "state"
 
+[[item.item]]
+id = "town.works_editor"
+label = "公共事業エディター"
+desc = "好きな場所に建造物を建てましょう。カメラだけを動かして置く・動かす・消すができ、プレイヤーは動けません。スライドパッドでカーソル、L/R でモード、十字で建物、X でカーソルの建物をコピー、A で実行、B または再実行で閉じます。"
+control = "action"
+behavior = "mode"
+group = "editor"
+
 [[item]]
 id = "game"
 label = "ゲーム"

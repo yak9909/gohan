@@ -43,6 +43,8 @@ functions = [
     "MapIcon_Update", "Field_GetAttrAt", "FieldAttr_WaterKind", "Field_TileToWorld",
     # 選んだ建物を光らせる（材質の書き出し関数の差し替え）。
     "gfx_MaterialActivator_Activate", "nwgfx_SimpleMaterialActivator_Activate",
+    # 名前の無い建物（家）の足元データを村の実物から写す。
+    "Building_GetFootprint",
     "MenuFlow_IsCurrentKind", "MenuFlow_SignalKind7Complete", "MenuFlow_SignalKind13Complete",
     "nwlyt_ArcResourceAccessor_RegisterFont", "nwlyt_ArcResourceAccessor_GetTexture", "nwlyt_ArcResourceAccessor_Attach",
     "Font_GetNameString", "Font_GetLoadedFont",
