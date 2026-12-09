@@ -754,6 +754,10 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
         const u16 id = d.Open(kRoot, {52, 14, 250, 196});
         d.Navigate(id, kPlayer);
         cx = 52 + 250 - 1; cy = 100;
+    } else if (name.rfind("desktop-input-", 0) == 0) {
+        const u16 id = d.Open(kRoot, desk::kFolderRect);
+        d.Navigate(id, kPlayer);
+        cx = 200; cy = 150;
     } else if (name == "desktop-context" || name == "desktop-context-folder" || name == "desktop-tooltip") {
         const u16 id = d.Open(kRoot, desk::kFolderRect);
         d.Navigate(id, kPlayer);
@@ -779,7 +783,34 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
         in.cursor_x += 30; in.cursor_y += 20; // カーソルはメニューの 2 行目の上
     }
     if (name == "desktop-tooltip") in.tooltip = defs[kWall].desc;
+    // 入力の窓: デスクトップから決定した時と同じく、エンジンの要求から出す。
+    desk::InputDialog dialog;
+    if (name.rfind("desktop-input-", 0) == 0) {
+        engine.OpenHosted(0);
+        if (name == "desktop-input-number" || name == "desktop-input-keypad") engine.Activate(kSpeed, 0);
+        else if (name == "desktop-input-list") engine.Activate(kWeather, 0);
+        else if (name == "desktop-input-check") engine.Activate(kButtons, 0);
+        else if (name == "desktop-input-confirm") { engine.Activate(kWall, 0); engine.CloseHosted(0); }
+        dialog.Sync(engine);
+        if (!dialog.Active()) return false;
+        if (name == "desktop-input-keypad") {
+            const auto &r = dialog.Bounds();
+            dialog.Click(engine, r.x + 20, r.y + 16 + 4 + 5, 0); // 入力欄をクリック → 下画面の数字のキー
+            dialog.Click(engine, r.x + 0, r.y + 0, 0);           // 窓の角（何も無い所）は何もしない
+            if (!dialog.BottomKeypad()) return false;
+        }
+        in.dialog = &dialog;
+    }
     desk::Paint(surface, in, taskbar);
+    if (dialog.BottomKeypad()) {
+        canvas.Begin(lyt::Screen::Bottom);
+        gohan::features::menu_screen::CanvasSurface bottom(canvas, lyt::Screen::Bottom);
+        dialog.PaintBottom(bottom);
+        if (bottom.dropped() || bottom.truncated()) {
+            std::cerr << name << ": 下画面で描けなかった指示 " << bottom.dropped() << '\n';
+            return false;
+        }
+    }
     if (surface.dropped() || surface.truncated()) {
         const auto &top = canvas.Data().screens[0];
         std::cerr << name << ": 描けなかった指示 " << surface.dropped() << "、切った文字 " << surface.truncated()

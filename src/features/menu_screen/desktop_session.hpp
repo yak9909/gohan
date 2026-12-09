@@ -1,5 +1,6 @@
 #pragma once
 #include "core/input_block.hpp"
+#include "menu/desktop_dialog.hpp"
 #include "menu/desktop_paint.hpp"
 #include "menu/desktop_state.hpp"
 #include "menu/engine.hpp"
@@ -28,6 +29,9 @@ class DesktopSession {
     void SetClickButtons(std::uint16_t left, std::uint16_t right);
     // 上画面に描く（Begin 済みの Canvas を渡す）。開いていない時は何も描かない。
     void DrawTop(ui::renderer::Canvas &canvas, const menu::Engine &engine) const;
+    // 下画面: 数値の入力欄をクリックした時の数字のキー。出していない時は描かない（BottomVisible が偽）。
+    bool BottomVisible() const { return active_ && dialog_.BottomKeypad(); }
+    void DrawBottom(ui::renderer::Canvas &canvas) const;
     core::input_block::Claim Demand() const;
 
   private:
@@ -51,6 +55,8 @@ class DesktopSession {
     bool closing_ = false; // SELECT で閉じようとして、適用待ちの確認を待っている
     void Close();
     void Click(const menu::desktop::PointerEvent &event, menu::Engine &engine, std::uint32_t now);
+    // 入力の窓（数値・選ぶ・複数選択・確認）。エンジンの要求に合わせて出す。
+    menu::desktop::InputDialog dialog_{};
     // 右クリックのメニュー（開いた時の {窓, 項目} が対象）と、説明の吹き出し。
     mutable menu::desktop::ContextMenu context_{};
     mutable bool context_placed_ = false;

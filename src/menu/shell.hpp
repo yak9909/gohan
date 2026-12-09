@@ -36,8 +36,10 @@ class Shell {
     const Panel &panel() const { return panel_; }
     const NoticeQueue &notices() const { return notices_; }
     bool Modal() const {
-        return engine_.Dialog() != DialogKind::None || entry_.Active() || list_.Open() || reorder_.Open();
+        return (!defer_ && engine_.Dialog() != DialogKind::None) || entry_.Active() || list_.Open() || reorder_.Open();
     }
+    // 別の画面（デスクトップ）が自分の入力の窓で答える間は、確認と入力の枠（ボタンの割り当てを除く）を出さない。
+    void SetDeferUi(bool on) { defer_ = on; }
 
   private:
     static void OnNotice(void *self, const Notice &notice);
@@ -56,5 +58,6 @@ class Shell {
     u16 prev_held_ = 0;
     u16 ignored_ = 0; // 離すまで入力に使わないボタン
     bool was_modal_ = false;
+    bool defer_ = false;
 };
 } // namespace gohan::menu

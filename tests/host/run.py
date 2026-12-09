@@ -178,7 +178,8 @@ def main() -> int:
               'src/menu/action_list.cpp', 'src/menu/reorder.cpp', 'src/menu/shell.cpp']
     for name, spec, tests in (
             ('test', 'tests/host/fixtures/menu_test.toml',
-             (('tests/host/test_menu.cpp', []), ('tests/host/test_menu_entry.cpp', screen))),
+             (('tests/host/test_menu.cpp', ['src/menu/desktop_dialog.cpp', 'src/menu/surface.cpp']),
+              ('tests/host/test_menu_entry.cpp', screen))),
             ('sample', 'spec/menu.toml',
              (('tests/host/test_menu_sample.cpp', ['src/menu/sample_items.cpp']),
               ('tests/host/test_menu_shell.cpp', ['src/menu/sample_items.cpp', *screen]),
@@ -237,7 +238,7 @@ def main() -> int:
                  'src/features/menu_screen/persist_policy.cpp', 'src/menu/persist_status.cpp',
                  'src/features/menu_screen/desktop_session.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp',
                  'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp', 'src/menu/desktop_context.cpp',
-                 'src/ui/sfx/sfx.cpp']
+                 'src/ui/sfx/sfx.cpp', 'src/menu/desktop_dialog.cpp']
     run(['tests/host/test_menu_screen.cpp', *game_menu],
         'test_menu_screen', ('tests/host/fakes', 'src', 'build/gen', 'build/host/gen-sample'))
     # 次の起動の戻しと保存の時機: 起動の状態（空・壊れた欄・正しい欄）と、保存の流れを、別の起動で試す。
