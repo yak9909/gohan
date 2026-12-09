@@ -6,7 +6,18 @@
 // 生の座標と時刻を受ける純粋な状態機械。窓の移動・大きさ変更はここで Desktop に反映し、
 // クリック・右クリック・閉じるは出来事として返す（項目の決定は呼び出し側）。
 namespace gohan::menu::desktop {
-inline constexpr float kCursorGain = 3.0f;     // 下画面の移動量 → 上画面（2026-12-09 利用者: 1.25→2→3 と上げた）
+// 下画面の移動量 → 上画面の倍率。指の速さで変える（小さい動きは小さく、大きい動きは大きく）。
+// 形は libinput のタッチパッドの加速（減速・等倍・曲線で加速の 3 段）。しきい値は 3DS の下画面
+// （幅約 61mm、約 5.2 画素/mm）の小ささに合わせて縮めた。
+inline constexpr float kCursorGain = 2.5f;        // 等倍の区間の倍率（上画面の画素 / 下画面の画素）
+inline constexpr float kPixelsPerMm = 5.2f;
+inline constexpr float kSlowMmPerSecond = 5.0f;   // これより遅いと減速（0 で kSlowestFactor）
+inline constexpr float kSlowestFactor = 0.3f;
+inline constexpr float kFastMmPerSecond = 40.0f;  // これより速いと加速
+inline constexpr float kFastestFactor = 2.0f;     // しきい値の 4 倍の速さで最大
+// 指の揺れを捨てる幅（下画面の画素）。この幅の中の動きは無視し、越えた分だけ動かす（libinput のヒステリシス）。
+inline constexpr float kJitterPixels = 1.5f;
+float AccelerationFactor(float mm_per_second);
 inline constexpr u32 kTapMilliseconds = 200;
 // タップの後、この間に置いた指は「押したまま」（R を押している間と同じ）。離すと R を離したのと同じ。
 inline constexpr u32 kDoubleTapMilliseconds = 300;
@@ -51,6 +62,9 @@ class Pointer {
     float x_ = 200, y_ = 120;
     bool touching_ = false;
     int last_x_ = 0, last_y_ = 0, moved_ = 0;
+    float center_x_ = 0, center_y_ = 0; // 揺れを捨てた指の位置（下画面）
+    float velocity_ = 0;                // 前のフレームの指の速さ（mm/s）
+    u32 last_now_ = 0;
     u32 touch_start_ = 0;
     u32 last_tap_ = 0;
     bool tapped_ = false;     // 直前の接触がタップだった（last_tap_ が有効）
