@@ -152,6 +152,14 @@ void CloseBottomMenu() {
 void CloseBottomChat() {
     CloseBottomChat(Global<g_MenuInputResult_t>(g_MenuInputResult_addr), Flags());
 }
+void CloseBottomKeyboard() {
+    auto *keyboard = Global<g_BsSkb_t>(g_BsSkb_addr);
+    if (!keyboard || At<std::uint32_t>(keyboard, 176) != BsSkb_Wait_Calc_addr) return;
+    if (auto *vtable = At<void *>(keyboard, 0))
+        if (auto request = At<void (*)(void *)>(vtable, 68)) request(keyboard);
+}
+void RequestBottomScreenClose() { Flags() |= MenuFlags_CloseRequested; }
+void ClearBottomScreenClose() { Flags() &= ~std::uint32_t(MenuFlags_CloseRequested); }
 void BottomScreenWait(unsigned ms) { svcSleepThread(std::int64_t(ms) * 1000000); }
 #undef CALL
 } // namespace gohan::game

@@ -189,6 +189,36 @@ static void TestLease() {
         p.owners = 0;
         assert(park.Step(p) == LeaseCommand::Restore && !park.Holding()); // 戻す時はタブ命令 2
     }
+    // ほかの画面（ソパカのコメント入力）: キーボードを閉じる → 画面が残れば 0x20 → 消えたら自分の 0x20 を下ろす。
+    {
+        ui::LeaseMachine other; p = Idle(); p.field_ready = false; p.menu_open = true;
+        p.other_close_ready = true; p.keyboard_open = true;
+        assert(other.Step(p) == LeaseCommand::CloseKeyboard);
+        p.other_close_ready = false;
+        assert(other.Step(p) == LeaseCommand::None); // キーボードが消えるのを待つ
+        p.keyboard_open = false;
+        assert(other.Step(p) == LeaseCommand::CloseScreen);
+        p.close_requested = true;
+        assert(other.Step(p) == LeaseCommand::None); // 画面が消えるのを待つ
+        p.screen_gone = true; p.menu_open = false;
+        assert(other.Step(p) == LeaseCommand::ClearClose);
+        p.close_requested = false;
+        assert(other.Step(p) == LeaseCommand::None); // 以後は従来どおり field_ready を待つ
+        p.field_ready = true;
+        assert(other.Step(p) == LeaseCommand::HideMap);
+        // カタログ: キーボードは無く、0x20 だけ。画面が自分で 0x20 を下ろせば下ろさない。
+        ui::LeaseMachine cat; p = Idle(); p.field_ready = false; p.menu_open = true; p.other_close_ready = true;
+        assert(cat.Step(p) == LeaseCommand::CloseScreen);
+        p.other_close_ready = false; p.close_requested = false; p.screen_gone = true; p.menu_open = false;
+        assert(cat.Step(p) == LeaseCommand::None);
+        // 閉じない画面は上限で諦め、立てた 0x20 は下ろす。
+        ui::LeaseMachine stuck2; p = Idle(); p.field_ready = false; p.menu_open = true; p.other_close_ready = true;
+        assert(stuck2.Step(p) == LeaseCommand::CloseScreen);
+        p.other_close_ready = false; p.close_requested = true;
+        LeaseCommand c = LeaseCommand::None; unsigned n = 0;
+        while ((c = stuck2.Step(p)) == LeaseCommand::None) assert(++n <= 400);
+        assert(c == LeaseCommand::ClearClose);
+    }
     // 欲しくなった後にゲームが自分でフィールドへ戻ろうとしても（持ち物を自分で閉じた等）、止めて貸す。
     {
         ui::LeaseMachine again2; p = Idle(); p.field_ready = false;
@@ -389,6 +419,25 @@ static void TestLeaseBoundaries() {
         }
         const auto p = game::DecodeBottomScreen(bad);
         assert(p.parked && !p.parked_ready);
+    }
+    // ほかの画面を閉じてよいか: ソパカ（タブ選択・キーボード入力待ち）とカタログ（ゲームの待機）。
+    {
+        game::BottomScreenImage o;
+        o.manager = o.tab = o.input_enabled = true;
+        o.calc = BsMenuTab_TabSelectUpdate_addr; o.screen_list_empty = false; o.flags = 0x8D8;
+        o.keyboard = 7; o.keyboard_calc = BsSkb_Wait_Calc_addr;
+        auto d = game::DecodeBottomScreen(o);
+        assert(d.other_close_ready && d.keyboard_open && !d.screen_gone && !d.menu_close_ready);
+        auto busy = o; busy.keyboard_calc = 0; assert(!game::DecodeBottomScreen(busy).other_close_ready);
+        auto moving = o; moving.moving = 0x8000; assert(!game::DecodeBottomScreen(moving).other_close_ready);
+        auto closing = o; closing.flags |= MenuFlags_CloseRequested; assert(!game::DecodeBottomScreen(closing).other_close_ready);
+        auto chat = o; chat.chat = true; assert(!game::DecodeBottomScreen(chat).other_close_ready);
+        auto cat = o; cat.keyboard = 0; cat.calc = BsMenuTab_WaitUpdate_addr; cat.flags = 0x84;
+        d = game::DecodeBottomScreen(cat);
+        assert(d.other_close_ready && !d.keyboard_open);
+        auto gone = cat; gone.screen_list_empty = true; gone.flags = 0xA4;
+        d = game::DecodeBottomScreen(gone);
+        assert(d.screen_gone && d.close_requested && !d.other_close_ready);
     }
     w.calc_adjustor = 4; assert(!game::DecodeBottomScreen(w).parked);
     w.calc_adjustor = 0; w.calc = BsMenuTab_TabSelectUpdate_addr; assert(!game::DecodeBottomScreen(w).parked);
