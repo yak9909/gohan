@@ -60,7 +60,7 @@ python tools/preview.py --parts --out D:/gohan-preview/title-background
 `menu-keep-disabled` は無効になった量から次の使える行へ寄せます。
 `dialog-action-exit` は実行とキャンセルの A、`dialog-cancel` は B、`dialog-apply-exit` は適用して閉じる場合、
 `dialog-apply-stay` は全適用後もメニューを残す場合です。どれも答えの保持中・退場途中・退場後を撮り、
-退場中の「えらぶ」がメニューの「戻る」「キー」や変更数へ切り替わらないことを確かめます。
+退場中の「選ぶ」がメニューの「戻る」「キー」や変更数へ切り替わらないことを確かめます。
 
 別の台本は `--script tools/preview/example.json` で読み込めます。
 

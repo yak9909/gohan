@@ -172,57 +172,47 @@ static void TestLease() {
     ui::LeaseMachine chat; p = Idle(); p.chat_over = true;
     assert(chat.Step(p) == LeaseCommand::None && chat.Drained());
 
-    // 差し込み: チャットを閉じた後のフィールドへの切り替えを止め、地図を出さずにそのまま貸す。
+    // 差し込み: チャット・メニューを閉じた後のフィールドへの切り替えを止め、地図を出さずに貸す。
     {
         ui::LeaseMachine park; p = Idle(); p.field_ready = false; p.chat_close_ready = true;
         assert(park.Step(p) == LeaseCommand::CloseChat && park.Holding());
-        p.chat_close_ready = false; p.parked = true; p.map_present = true; // 地図が残っていた
-        assert(park.Step(p) == LeaseCommand::HideParked);
-        assert(park.Step(p) == LeaseCommand::None && park.Stage() == LeaseStage::Shown); // 一度だけ
-        p.map_present = false; p.parked_clear = true;
-        assert(park.Step(p) == LeaseCommand::SettleParked && park.Hidden() && park.Holding());
-        assert(park.Step(p) == LeaseCommand::None && park.Hidden()); // 下ろすのは一度だけ
-        p.owners = 0; p.resources_returned = false;
-        assert(park.Step(p) == LeaseCommand::None && !park.Holding() && !park.Drained()); // 返却待ち
-        p.resources_returned = true;
-        assert(park.Step(p) == LeaseCommand::Resume && park.Restoring());
-        p.parked = p.parked_clear = false;
-        assert(park.Step(p) == LeaseCommand::None && !park.Drained());
-        p.restore_done = true; park.Step(p); assert(park.Drained());
+        p.chat_close_ready = false; p.parked = true; // まだメニュー・チャットが残っている
+        assert(park.Step(p) == LeaseCommand::None && park.Stage() == LeaseStage::Shown);
+        p.parked_ready = true; // 消えた（上の段のタブは出ていてよい）
+        assert(park.Step(p) == LeaseCommand::SettleParked && park.Stage() == LeaseStage::Shown);
+        // 後始末でタブ選択へ移った後は従来の手順: 静止を待ち、残ったタブを退場させて貸す。
+        p.parked = p.parked_ready = false; p.map_present = false; p.field_ready = false;
+        assert(park.Step(p) == LeaseCommand::None); // まだ静止していない
+        p.field_ready = true;
+        assert(park.Step(p) == LeaseCommand::HideTab && park.Stage() == LeaseStage::Exiting);
+        p.hide_done = true; park.Step(p); park.Step(p); assert(park.Hidden() && park.Holding());
+        p.owners = 0;
+        assert(park.Step(p) == LeaseCommand::Restore && !park.Holding()); // 戻す時はタブ命令 2
     }
-    // 戻している途中に再び欲しくなり、ゲームの切り替えがまた止まったらそのまま貸す。
+    // 欲しくなった後にゲームが自分でフィールドへ戻ろうとしても（持ち物を自分で閉じた等）、止めて貸す。
     {
         ui::LeaseMachine again2; p = Idle(); p.field_ready = false;
         again2.Step(p); // 欲しい（印は立つ）
         p.owners = 0; again2.Step(p); assert(!again2.Holding());
-        p.owners = 1; p.parked = p.parked_clear = true;
-        assert(again2.Step(p) == LeaseCommand::SettleParked && again2.Hidden());
+        p.owners = 1; p.parked = p.parked_ready = true;
+        assert(again2.Step(p) == LeaseCommand::SettleParked && again2.Stage() == LeaseStage::Shown);
     }
-    // 止めている間に部屋が変わる・終了する時は、止めた切り替えを戻す（地図もタブも無いまま残さない）。
+    // 止めている間に部屋が変わる・終了する・持ち主が消える時は、止めた切り替えを戻す（地図もタブも無いまま残さない）。
     {
-        ui::LeaseMachine moved2; p = Idle(); p.field_ready = false; p.parked = p.parked_clear = true;
-        moved2.Step(p); assert(moved2.Hidden());
-        ++p.room;
+        ui::LeaseMachine moved2; p = Idle(); p.field_ready = false; p.parked = true;
+        moved2.Step(p); ++p.room;
         assert(moved2.Step(p) == LeaseCommand::Resume && !moved2.Holding());
-        ui::LeaseMachine stop2; p = Idle(); p.field_ready = false; p.parked = p.parked_clear = true;
-        stop2.Step(p); assert(stop2.Hidden());
+        ui::LeaseMachine stop2; p = Idle(); p.field_ready = false; p.parked = true;
+        stop2.Step(p);
         stop2.Shutdown(); p.owners = 0;
         assert(stop2.Step(p) == LeaseCommand::Resume && !stop2.Drained());
-        p.parked = p.parked_clear = false; p.restore_done = true;
+        p.parked = false; p.restore_done = true;
         stop2.Step(p); stop2.Step(p); assert(stop2.Drained()); // 最低 2 フレーム
-        // 止めたが片付かない時は、上限のフレームでやり直して従来の手順に任せる。
-        ui::LeaseMachine stuck; p = Idle(); p.field_ready = false; p.parked = true; p.map_present = true;
-        assert(stuck.Step(p) == LeaseCommand::HideParked);
-        unsigned n = 1;
-        while (stuck.Step(p) == LeaseCommand::None) { ++n; assert(n <= ui::LeaseMachine::ParkLimit + 1); }
+        // メニュー・チャットが消えない時は、上限のフレームでやり直して従来の手順に任せる。
+        ui::LeaseMachine stuck; p = Idle(); p.field_ready = false; p.parked = true;
+        unsigned n = 0;
+        while (stuck.Step(p) == LeaseCommand::None) { ++n; assert(n <= ui::LeaseMachine::ParkLimit); }
         assert(n == ui::LeaseMachine::ParkLimit && stuck.Restoring());
-        // 退場の命令を出した直後に要らなくなったら、命令が消費されるまでやり直さない。
-        ui::LeaseMachine late; p = Idle(); p.field_ready = false; p.parked = true; p.map_present = true;
-        assert(late.Step(p) == LeaseCommand::HideParked);
-        p.owners = 0; p.commands_consumed = false;
-        assert(late.Step(p) == LeaseCommand::None);
-        p.commands_consumed = true;
-        assert(late.Step(p) == LeaseCommand::Resume);
         // 閉じる要求の途中で持ち主が消えた時は、印を下ろすのでゲームは普通に戻る。
         ui::LeaseMachine close2; p = Idle(); p.field_ready = false; p.menu_close_ready = true;
         assert(close2.Step(p) == LeaseCommand::CloseMenu && close2.Holding());
@@ -377,21 +367,28 @@ static void TestLeaseBoundaries() {
     assert(!game::DecodeBottomScreen(w).parked);
     w.held = true;
     auto parked = game::DecodeBottomScreen(w);
-    assert(parked.parked && parked.parked_clear && !parked.field_ready);
-    // メニューアウト・メニューの終わりの経路では 0x20 が立ったまま止まる。
-    w.flags = MenuFlags_CloseRequested; assert(game::DecodeBottomScreen(w).parked_clear); w.flags = 0;
-    for (unsigned condition = 0; condition < 6; ++condition) {
+    assert(parked.parked && parked.parked_ready && !parked.field_ready);
+    // メニューアウト・メニューの終わりの経路では 0x20 が立ったまま止まる。上の段のタブ・地図は後始末で引っ込める。
+    for (unsigned condition = 0; condition < 4; ++condition) {
+        auto ok = w;
+        switch (condition) {
+        case 0: ok.flags = MenuFlags_CloseRequested; break;
+        case 1: ok.shown = 0x1F; break;
+        case 2: ok.map = true; break;
+        case 3: ok.other = true; break;
+        }
+        assert(game::DecodeBottomScreen(ok).parked_ready);
+    }
+    for (unsigned condition = 0; condition < 4; ++condition) {
         auto bad = w;
         switch (condition) {
-        case 0: bad.map = true; break;
-        case 1: bad.other = true; break;
-        case 2: bad.shown = 0x40; break;
-        case 3: bad.screen_list_empty = false; break;
-        case 4: bad.chat = true; break;
-        case 5: bad.flags = MenuFlags_EnterStarted; break;
+        case 0: bad.screen_list_empty = false; break;
+        case 1: bad.chat = true; break;
+        case 2: bad.keyboard = 1; break;
+        case 3: bad.flags = MenuFlags_EnterStarted; break;
         }
         const auto p = game::DecodeBottomScreen(bad);
-        assert(p.parked && !p.parked_clear);
+        assert(p.parked && !p.parked_ready);
     }
     w.calc_adjustor = 4; assert(!game::DecodeBottomScreen(w).parked);
     w.calc_adjustor = 0; w.calc = BsMenuTab_TabSelectUpdate_addr; assert(!game::DecodeBottomScreen(w).parked);

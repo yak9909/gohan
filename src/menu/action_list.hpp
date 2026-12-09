@@ -4,7 +4,7 @@
 #include "menu/surface.hpp"
 
 // R の操作のリスト（docs/design/menu-item-actions.md の 2.3、docs/design/menu-ui.md の D.12.1）。入力の枠（Entry）と同じく Shell が持つ。
-// エンジンの UiKind::Actions の要求を受けて開く。上下でえらぶ、A・Y で実行して閉じる、B・R で取り消して閉じる。
+// エンジンの UiKind::Actions の要求を受けて開く。上下で選ぶ、A・Y で実行して閉じる、B・R で取り消して閉じる。
 // 開閉は 160 ms の動き。閉じる途中に R で開けば、今の位相から開き直す。
 namespace gohan::menu {
 class ActionList {

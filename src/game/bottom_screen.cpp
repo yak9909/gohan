@@ -64,13 +64,22 @@ void ResumeFieldReturn() {
     parked.Set(false);
 }
 void SettleParkedField() {
-    if (parked.Get()) Flags() &= ~std::uint32_t(MenuFlags_CloseRequested);
-}
-void HideParkedField() {
     auto *mgr = Manager();
-    if (!mgr || !parked.Get()) return;
-    if (At<void *>(mgr, 484)) Global<g_BsMenuMapCommand_t>(g_BsMenuMapCommand_addr) = 0;
-    if (At<void *>(mgr, 488)) Global<g_BsMenuSubscreenCommand_t>(g_BsMenuSubscreenCommand_addr) = 0;
+    auto *tab = Tab(mgr);
+    if (!tab || !parked.Get() || At<std::uint32_t>(tab, 32) != BsMenuTab_WaitUpdate_addr || At<std::uint32_t>(tab, 36)) {
+        parked.Set(false); return;
+    }
+    // 止めた先で入るはずだった状態 7（タブの入場の完了）の後始末を、入場だけ抜いて行う。
+    At<std::uint8_t>(tab, 4493) = 1;
+    At<std::uint8_t>(tab, 4881) = 1;
+    if (CALL(MenuFlow_IsCurrentKind)(7, false)) CALL(MenuFlow_SignalKind7Complete)();
+    else if (CALL(MenuFlow_IsCurrentKind)(13, false)) CALL(MenuFlow_SignalKind13Complete)();
+    Flags() &= ~std::uint32_t(MenuFlags_CloseRequested);
+    At<std::uint8_t>(tab, 6422) = 1;
+    At<std::int8_t>(tab, 6427) = -1;
+    // 印はここで下りる。メニューの経路では上の段のタブが出たまま残るが、退場の命令はここでは出さない
+    // （タブが静止してから、貸し出しの従来の手順が出す）。
+    CALL(BsMenuTab_ChangeState)(TabMachine(), BsMenuTab_TabSelectUpdate_addr, 0);
 }
 BottomScreenSnapshot ReadBottomScreen() {
     BottomScreenImage s;
@@ -117,7 +126,29 @@ void HideBottomScreen() {
         At<void *>(mgr, 484) != nullptr, At<void *>(mgr, 488) != nullptr});
 }
 void RestoreBottomScreen() { Global<g_BsMenuTabCommand_t>(g_BsMenuTabCommand_addr) = 2; }
-void CloseBottomMenu() { Global<g_BsMenuTabCommand_t>(g_BsMenuTabCommand_addr) = 3; }
+void CloseBottomMenu() {
+    // 命令 3 の入口は「選んでいるタブの番号」（+6427）のボタンだけを外す。持ち物を X で開いた時などは
+    // 番号が -1 のままで、選択が残ったボタンを次に押すと閉じる音が鳴る。番号に関わらず選択が残ったボタンを
+    // ゲームの外し方（タブ選択の時の手順）で外してから命令を出す。
+    constexpr unsigned Buttons = 1948, Stride = 388, Count = 11, Selected = 384;
+    constexpr std::uint32_t SoundSelectedOn = 0x010003F2; // 開いていないタブを押した時の音
+    if (auto *tab = Tab(Manager())) {
+        const auto chosen = At<std::int8_t>(tab, 6427);
+        for (unsigned i = 0; i < Count; ++i) {
+            auto *button = static_cast<std::uint8_t *>(tab) + Buttons + Stride * i;
+            if (static_cast<int>(i) != chosen && !At<std::uint8_t>(button, Selected)) continue;
+            At<std::uint8_t>(button, 217) = 1;
+            At<std::uint32_t>(button, 204) = SoundSelectedOn;
+            At<std::uint8_t>(button, 218) = 1;
+            At<std::uint8_t>(button, Selected) = 0;
+            At<std::uint8_t>(button, Selected + 1) = 0;
+            // 見た目を選択の欄に合わせる（ボタンの仮想表 +28）。
+            if (auto *vtable = At<void *>(button, 0))
+                if (auto apply = At<void (*)(void *, int)>(vtable, 28)) apply(button, 0);
+        }
+    }
+    Global<g_BsMenuTabCommand_t>(g_BsMenuTabCommand_addr) = 3;
+}
 void CloseBottomChat() {
     CloseBottomChat(Global<g_MenuInputResult_t>(g_MenuInputResult_addr), Flags());
 }

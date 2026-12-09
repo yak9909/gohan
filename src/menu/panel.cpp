@@ -521,20 +521,20 @@ void Panel::DrawFooter(Surface &s, const Engine &e, int dx, bool dialog) {
     const auto kind = e.Ui().kind;
     char fine[24], coarse[24];
     if (dialog) {
-        hint(key::Left | key::Right, "えらぶ"); hint(key::A, "決定"); hint(key::B, "取消");
+        hint(key::Left | key::Right, "選ぶ"); hint(key::A, "決定"); hint(key::B, "取消");
     } else if (kind == UiKind::Key) {
-        hint(key::A, "押してはなすと決定");
+        hint(key::A, "押して離すと決定");
     } else if (kind == UiKind::Actions) {
         // R の操作のリスト（D.12.5）。n変更は出さない。
-        hint(key::Up | key::Down, "えらぶ"); hint(key::A, "決定"); hint(key::B, "閉じる");
+        hint(key::Up | key::Down, "選ぶ"); hint(key::A, "決定"); hint(key::B, "閉じる");
     } else if (kind == UiKind::Reorder) {
         // お気に入りの並べ替え（D.12.5）。n変更は出さない。
         hint(key::Up | key::Down, "動かす"); hint(key::A, "決定"); hint(key::B, "取消");
     } else if (kind == UiKind::CheckList && e.Def(e.Ui().item).apply == ApplyKind::Immediate) {
         // 押し切るボタンの枠（apply = immediate）: A の切り替えはその場で効く。決定と取消は無い（D.12.5、K4）。
-        hint(key::Up | key::Down, "えらぶ"); hint(key::A, "切替"); hint(key::B, "閉じる");
+        hint(key::Up | key::Down, "選ぶ"); hint(key::A, "切替"); hint(key::B, "閉じる");
     } else if (kind == UiKind::List || kind == UiKind::CheckList) {
-        hint(key::Up | key::Down, "えらぶ"); hint(key::A, kind == UiKind::CheckList ? "切替" : "決定");
+        hint(key::Up | key::Down, "選ぶ"); hint(key::A, kind == UiKind::CheckList ? "切替" : "決定");
         if (kind == UiKind::CheckList) hint(key::X, "決定");
         hint(key::B, "取消");
     } else if (e.InSettingsRows()) {

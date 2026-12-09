@@ -83,6 +83,10 @@ def pixel_offset(x: int, y: int, width: int = 256) -> int:
     return ((y // 8) * (width // 8) + x // 8) * 64 + morton(x & 7, y & 7)
 
 
+def sheet_height(standin: bool) -> int:
+    return 256 if standin else 16
+
+
 def build(root: Path, standin: bool = False) -> tuple[bytes, list[int], list[tuple[int, int]], list[tuple[int, int]]]:
     """standin=False は製品用: 名前の字はゲームの書体で描くので、数字の書体だけを入れる。
     主の表は描画の部品の都合で空にできないため、空白 1 字（字形は空）だけを置く。
@@ -120,9 +124,11 @@ def build(root: Path, standin: bool = False) -> tuple[bytes, list[int], list[tup
         maps.append(sorted(mapping))
     cells.append([[255] * 7 for _ in range(8)])
     widths.extend((0, 7, 7))
-    if len(cells) > 32 * 28:
+    # 製品用は数字だけなので 1 段（256×16）、代役は美咲を含むので 256×256。
+    height = sheet_height(standin)
+    if len(cells) > 32 * ((height - 1) // 9):
         raise ValueError('アトラスの容量を超えています')
-    atlas = bytearray(256 * 256 // 2)
+    atlas = bytearray(256 * height // 2)
     for index, pixels in enumerate(cells):
         x0, y0 = (index % 32) * 8 + 1, (index // 32) * 9 + 1
         for y, row in enumerate(pixels):
@@ -146,7 +152,7 @@ def write(root: Path, output: Path, standin: bool) -> None:
              + ('PC のプレビューと試験の代役（美咲ゴシック第2 を含む）。' if standin else '製品用（数字の書体だけ）。'),
              '#pragma once',
              '#include <cstdint>', '', 'namespace gohan::ui::renderer::font_data {',
-             'inline constexpr unsigned SheetWidth = 256, SheetHeight = 256;',
+             f'inline constexpr unsigned SheetWidth = 256, SheetHeight = {sheet_height(standin)};',
              'inline constexpr unsigned CellWidth = 7, CellHeight = 8, Columns = 32;',
              f'inline constexpr unsigned SolidIndex = {len(widths) // 3 - 1};']
     def array(typ: str, name: str, values) -> None:

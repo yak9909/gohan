@@ -101,7 +101,7 @@ void OpenAndDraw() {
     assert(s.HasText("見本のフラグ") && Slice(s, "band3", 236 + 3) != nullptr);
     // 説明の窓は描かない。下の帯は R のリストの案内（n変更は出さない）。
     assert(Slice(s, "window", 236) == nullptr);
-    assert(s.HasText("えらぶ") && s.HasText("決定") && s.HasText("閉じる"));
+    assert(s.HasText("選ぶ") && s.HasText("決定") && s.HasText("閉じる"));
     assert(!s.HasText("戻る") && !s.HasText("1変更") && !s.HasText("0変更"));
     // 窓の位置と高さ: 選んだ行（y 28）の y − 3。高さは 22 + 14 × 4 + 6。
     const Command *window = ListWindow(s);

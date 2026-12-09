@@ -710,7 +710,7 @@ void ButtonCheckListIcons() {
     }
     assert(a && a->bounds.x == x && a->bounds.y == top);
     assert(start && start->bounds.x == x && start->bounds.y == top + 4 * ca::Entry::List::Pitch);
-    // apply = immediate の枠の下の帯は 上下 えらぶ・A 切替・B 閉じる（決定と取消は無い。K4）。
+    // apply = immediate の枠の下の帯は 上下 選ぶ・A 切替・B 閉じる（決定と取消は無い。K4）。
     assert(!s.HasText("Start") && !s.HasText("A") && s.HasText("切替") && s.HasText("閉じる") && !s.HasText("決定") && !s.HasText("取消") && s.dropped == 0);
 }
 

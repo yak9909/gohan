@@ -35,7 +35,6 @@ void FrameStep() {
     case LeaseCommand::CloseChat: game::CloseBottomChat(); break;
     case LeaseCommand::Restore: game::HoldFieldReturn(false); game::RestoreBottomScreen(); break;
     case LeaseCommand::Resume: game::ResumeFieldReturn(); break;
-    case LeaseCommand::HideParked: game::HideParkedField(); break;
     case LeaseCommand::SettleParked: game::SettleParkedField(); break;
     case LeaseCommand::None: break;
     }

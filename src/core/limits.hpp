@@ -54,7 +54,13 @@ inline constexpr auto RendererSlotChars = [] {
     return result;
 }();
 // 全画像を導入時に一括確保し、開閉で借り直さない。
+#ifdef __3DS__
+// 製品の字形は数字の書体だけ（256×16 の A4）。名前の字はゲームの書体を借りる。
+inline constexpr std::size_t RendererFontTextureBytes = 2048;
+#else
+// PC のプレビューと試験の代役（美咲入り、256×256 の A4）。
 inline constexpr std::size_t RendererFontTextureBytes = 32768;
+#endif
 inline constexpr std::size_t RendererUiTextureBytes = 33280;
 inline constexpr std::size_t RendererWindowTextureBytes = 32768;
 inline constexpr unsigned RendererSelectionSurfaces = 10;
@@ -71,7 +77,7 @@ inline constexpr unsigned RendererGameAllocationSlack = 1024;
 inline constexpr unsigned RendererIconCacheBytes = 32768;
 inline constexpr unsigned RendererResidentHeapLimit = 153088;
 inline constexpr unsigned RendererGameHeapLimit = RendererResidentHeapLimit;
-static_assert(RendererTextureBytes == 119296);
+static_assert(RendererTextureBytes == 119296 - 32768 + RendererFontTextureBytes);
 static_assert(RendererTextureBytes + RendererIconCacheBytes + RendererGameAllocationSlack <= RendererResidentHeapLimit);
 static_assert(RendererSelectionSurfaces >= RendererSelectionIdlePresents + 2);
 inline constexpr unsigned RendererHeapSampleFrames = 30;
