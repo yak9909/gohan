@@ -7,6 +7,7 @@
 #include "core/request.hpp"
 #include "core/signal.hpp"
 #include "features/menu_screen/canvas_surface.hpp"
+#include "features/menu_screen/desktop_session.hpp"
 #include "features/menu_screen/persist_image.hpp"
 #include "features/menu_screen/persist_policy.hpp"
 #include "game/input_hook.hpp"
@@ -45,11 +46,15 @@ menu::Shell shell(engine, {400});
 renderer::Canvas canvas;
 bool enable_requested = false;
 bool drawn = false;
+// デスクトップ型メニュー（段 3、開発版の入口から開く）。下画面はタッチパッド。
+DesktopSession desktop;
+renderer::Canvas bottom_canvas;
+bool bottom_drawn = false;
 namespace block = core::input_block;
 core::SpinMutex demand_mutex;
 core::Signal running;
 bool demanding = false;
-block::Owner menu_owner, settings_owner;
+block::Owner menu_owner, settings_owner, desktop_owner;
 // 押し切るボタン（DeferKeys）の値を、遮断の部品のビットとしてそのまま使う。
 static_assert(menu::key::ZL == block::part::ZL && menu::key::L == block::part::L && menu::key::R == block::part::R &&
               menu::key::ZR == block::part::ZR && menu::key::Up == block::part::Up && menu::key::Down == block::part::Down &&
@@ -142,7 +147,9 @@ void PublishDemand() {
     if (running.Get()) {
         if (menu_owner.slot == 0xFF) block::Global().Acquire("menu", menu_owner);
         if (settings_owner.slot == 0xFF) block::Global().Acquire("settings", settings_owner);
+        if (desktop_owner.slot == 0xFF) block::Global().Acquire("desktop", desktop_owner);
         if (menu_owner.slot != 0xFF) block::Global().Set(menu_owner, shell.InputDemand());
+        if (desktop_owner.slot != 0xFF) block::Global().Set(desktop_owner, desktop.Demand());
         // 押し切るボタンは設定の値（既定は START だけ）。ボタンのビットは入力と同じ並びなので、そのまま渡す。
         if (settings_owner.slot != 0xFF) block::Global().Set(settings_owner, {0, static_cast<block::Mask>(engine.DeferKeys())});
     }
@@ -167,6 +174,12 @@ void FrameStep() {
     const bool ctrpf_resumed = game::InputTakeCtrpfResumed();
     if (ctrpf_resumed) shell.IgnoreHeld(pad.buttons);
     const bool menu_was_active = engine.Visible() || shell.Modal();
+    // デスクトップが開いている間（開く途中・閉じる途中も）は、SELECT とボタンを一覧に渡さない。
+    const bool desktop_used = desktop.Step(now, pad, toggle, menu_was_active, engine);
+    if (desktop_used || desktop.Active()) {
+        toggle = false;
+        in.held = 0;
+    }
     shell.Step(now, in, toggle);
     // 閉じるフレームもメニューに譲る。押されたままの入力は一覧側で離すまで使わない。
     ui::native_panels::PanelInput().Block(ctrpf_resumed || menu_was_active || engine.Visible() || shell.Modal());
@@ -183,17 +196,25 @@ void FrameStep() {
     // 字形・UI・窓・帯をまとめて常駐させ、閉じている間も保持する。
     // 競合した時は次のフレームで頼み直す。
     if (!enable_requested) enable_requested = renderer::SetEnabled(renderer::Client::Menu, true);
-    const bool need = shell.NeedsDraw(now);
+    const bool need = shell.NeedsDraw(now) || desktop.Active();
     if (need || drawn) {
         // 自分の画面だけを描いて確定する（もう一方の画面を使う別の呼び出し元に触れない）。
         canvas.Begin(kScreen);
         if (need) {
+            desktop.DrawTop(canvas, engine); // 窓は通知・一覧の下
             CanvasSurface surface(canvas, kScreen);
             shell.Draw(surface, now);
         }
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
         if (renderer::Commit(canvas, kScreen)) drawn = need;
     }
+    // 下画面: 借りている間はタッチパッド。閉じる時は空の画面を確定してから資源を返す。
+    if (desktop.WantsBottom() || bottom_drawn) {
+        bottom_canvas.Begin(renderer::Screen::Bottom);
+        if (desktop.WantsBottom()) desktop.DrawBottom(bottom_canvas);
+        if (renderer::Commit(bottom_canvas, renderer::Screen::Bottom)) bottom_drawn = desktop.WantsBottom();
+    }
+    if (!bottom_drawn) desktop.BottomCleared();
     SaveStep(now);
     PublishDemand();
 }
@@ -266,6 +287,7 @@ void Shutdown() {
         // 全体の終了では入力フックは既に停止済み。終了後に新たな Set はしない。
         if (menu_owner.slot != 0xFF) block::Global().Release(menu_owner);
         if (settings_owner.slot != 0xFF) block::Global().Release(settings_owner);
+        if (desktop_owner.slot != 0xFF) block::Global().Release(desktop_owner);
         demand_mutex.Unlock();
     }
     core::frame::Global().Remove(FrameStep);
@@ -282,6 +304,8 @@ const core::Feature &Feature() { return feature; }
 bool BindItems(const menu::Bound *bindings, std::size_t count) { return engine.BindAll(bindings, count); }
 
 bool RequestToggle() { return toggle_request.TrySubmit(true); }
+// 開発版の入口（ゲームの描画スレッド、エンジンの実行の中から）。一覧を閉じた後に開く。
+void RequestDesktopForDev() { desktop.RequestOpen(); }
 
 void StopSavingForExit() {
     if (exit_tried.Get()) return;
