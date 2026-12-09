@@ -29,7 +29,11 @@ struct PointerInput {
     bool touching = false;
     int touch_x = 0, touch_y = 0; // 下画面の座標
     bool r = false, l = false;    // 押している間 true
+    float slide_x = 0, slide_y = 0; // スライドパッド（-1〜1、上が正）
 };
+// スライドパッドでカーソルを動かす速さ。遊びより小さい傾きは無視し、傾きの 2 乗で速くする。
+inline constexpr float kSlideDeadZone = 0.15f;
+inline constexpr float kSlidePixelsPerSecond = 280.0f; // 倒しきった時（上画面の画素/秒）
 
 enum class EventKind : std::uint8_t { None, Click, RightClick, Close };
 struct PointerEvent {
@@ -58,8 +62,8 @@ class Pointer {
     // tap はタップ（押すと離すが同じフレーム）、touch は下画面に指を置いた。
     struct Edges { bool down = false, up = false, tap = false, touch = false; };
     Edges LastEdges() const { return edges_; }
-    // 指の速さ（mm/s）。触れていなければ 0。
-    float Speed() const { return touching_ ? velocity_ : 0.0f; }
+    // カーソルを動かす速さ（下画面の指の mm/s。スライドパッドの時は同じ動きになる指の速さに直す）。止まっていれば 0。
+    float Speed() const { return (touching_ ? velocity_ : 0.0f) + slide_speed_; }
     // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
     Hit Hover(const Desktop &desktop) const;
 
@@ -77,6 +81,9 @@ class Pointer {
     float center_x_ = 0, center_y_ = 0; // 揺れを捨てた指の位置（下画面）
     float velocity_ = 0;                // 前のフレームの指の速さ（mm/s）
     u32 last_now_ = 0;
+    float slide_speed_ = 0;             // スライドパッドの速さ（指の mm/s に直した値）
+    u32 slide_now_ = 0;
+    bool sliding_ = false;
     u32 touch_start_ = 0;
     u32 last_tap_ = 0;
     bool tapped_ = false;     // 直前の接触がタップだった（last_tap_ が有効）

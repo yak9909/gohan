@@ -82,23 +82,19 @@ LETTER = {  # ボタンの字（5x7。美咲の半角は 3 画素幅で丸の中
 # デスクトップのカーソル（Windows XP 風の形を自作。画像は写していない）。K は黒の縁、W は白、S は右下の影。
 # 矢印の先（左上の画素）が位置。両向き矢印は中心が位置（CURSOR_HOTSPOTS）。
 CURSOR_ARROW = [
-    'K..........',
-    'KK.........',
-    'KWK........',
-    'KWWK.......',
-    'KWWWK......',
-    'KWWWWK.....',
-    'KWWWWWK....',
-    'KWWWWWWK...',
-    'KWWWWWWWK..',
-    'KWWWWWWWWK.',
-    'KWWWWWKKKKK',
-    'KWWKWWK....',
-    'KWK.KWWK...',
-    'KK..KWWK...',
-    'K....KWWK..',
-    '.....KWWK..',
-    '......KK...',
+    'K.......',
+    'KK......',
+    'KWK.....',
+    'KWWK....',
+    'KWWWK...',
+    'KWWWWK..',
+    'KWWWWWK.',
+    'KWWWWWWK',
+    'KWWWKKKK',
+    'KWKWK...',
+    'KK.KWK..',
+    'K..KWK..',
+    '....KK..',
 ]
 
 
@@ -127,11 +123,11 @@ def _double_arrow(length, head):
 
 
 def _cursor_shapes():
-    white, w, h = _double_arrow(15, 3)
+    white, w, h = _double_arrow(11, 2)
     ew = _outlined(white, w, h)
     ns = [''.join(ew[y][x] for y in range(len(ew))) for x in range(len(ew[0]))]
     # 斜め（左上↘右下）: 対角線の芯と、両端の直角三角形の頭。
-    size, head = 13, 4
+    size, head = 9, 3
     diag = {(i, i) for i in range(1, size - 1)}
     for x in range(1, 1 + head + 1):
         for y in range(1, 1 + head + 1):
@@ -163,4 +159,4 @@ def with_shadow(rows):
 
 CURSORS = {name: with_shadow(rows) for name, rows in _cursor_shapes().items()}
 # 位置に当たる画素（絵の左上から）。
-CURSOR_HOTSPOTS = {'cursor.arrow': (0, 0), 'cursor.ew': (7, 4), 'cursor.ns': (4, 7), 'cursor.nwse': (6, 6), 'cursor.nesw': (6, 6)}
+CURSOR_HOTSPOTS = {'cursor.arrow': (0, 0), 'cursor.ew': (5, 3), 'cursor.ns': (3, 5), 'cursor.nwse': (4, 4), 'cursor.nesw': (4, 4)}

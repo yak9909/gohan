@@ -281,10 +281,31 @@ bool Engine::RequestClose(u32 now) {
     return true;
 }
 
+void Engine::OpenHosted(u32 now) {
+    (void)now;
+    hosted_ = true;
+    ui_ = UiRequest{};
+    hold_active_ = false;
+    ReadGameValues(); // 一覧を開く時と同じく、開いたその時に 1 回だけ読む
+}
+
+bool Engine::CloseHosted(u32 now) {
+    (void)now;
+    if (dialog_ != DialogKind::None) return false;
+    ui_ = UiRequest{};
+    if (DirtyCount() > 0) {
+        OpenDialog(DialogKind::Close, kNoItem); // 一覧を閉じる時と同じ確認。適用すると Hide で閉じる
+        return false;
+    }
+    hosted_ = false;
+    return true;
+}
+
 // メニューを閉じる。設定画面の中で閉じた時は、次に開く時に一覧の元の位置から始める（11 節の決定 F）。
 void Engine::Hide(u32 now) {
     if (in_settings_) LeaveSettings(now);
     visible_ = false;
+    hosted_ = false;
 }
 
 bool Engine::Select(u16 item) {
@@ -308,7 +329,7 @@ void Engine::Back(u32 now) {
 }
 
 void Engine::Activate(u16 item, u32 now) {
-    if (!visible_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None) return;
+    if ((!visible_ && !hosted_) || dialog_ != DialogKind::None || ui_.kind != UiKind::None) return;
     if (item != kFavoritesFolder && (!Has(item) || Hidden(item))) return;
     const ItemDef &d = Def(item);
     if (d.control == Control::Folder) {

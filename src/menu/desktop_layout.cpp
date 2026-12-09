@@ -33,6 +33,20 @@ int ItemAt(const Window &w, bool icons, int x, int y) {
     return ry < 0 || ry % kRowPitch >= kRowHeight ? -1 : ry / kRowPitch;
 }
 
+bool InItemArea(const Window &w, bool icons, int x, int y, int count) {
+    const Rect c = ContentRect(w.rect);
+    if (count <= 0 || !c.Contains(x, y)) return false;
+    const int dy = y - c.y + w.place.scroll;
+    if (icons) {
+        const int left = w.rect.x + 1 + 4, cw = IconColumnWidth(w.rect);
+        if (x < left || cw <= 0 || dy < kIconsTop) return false;
+        const int col = (x - left) / cw, row = (dy - kIconsTop) / kIconCell;
+        return col < kIconColumns && row * kIconColumns + col < count;
+    }
+    const int ry = dy - kRowsTop;
+    return ry >= 0 && ry < (count - 1) * kRowPitch + kRowHeight;
+}
+
 bool BackAt(const Window &w, int x, int y) {
     const int ay = w.rect.y + 2 + kTitleHeight;
     return y >= ay && y < ay + kAddressHeight && x >= w.rect.x + 1 && x < w.rect.x + 15;

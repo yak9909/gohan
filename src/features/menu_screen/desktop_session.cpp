@@ -14,9 +14,9 @@ using menu::u16;
 
 // root の窓の場所（エンジンの根は kNoItem なので、窓の状態では別の値で表す）。
 constexpr u16 kRootFolder = 0xFFFE;
-u16 EngineFolder(u16 place) { return place == kRootFolder ? menu::kNoItem : place; }
 constexpr std::size_t kChildren = 64;
 constexpr menu::u32 kTaskTarget = 1u << 31; // タスクバーの物の印（窓の中の物と重ならない）
+constexpr menu::u32 kGapTarget = 0xFFEu;     // 窓の中の項目の間の隙間（項目の番号 + 1 は 0xFFE に届かない）
 
 // 十字のスクロールの速さ（画素/ミリ秒）。押し始めは遅く、kScrollRampMs かけて速くする。
 constexpr float kScrollSlow = 0.08f, kScrollFast = 0.32f;
@@ -24,6 +24,7 @@ constexpr std::uint32_t kScrollRampMs = 600, kScrollMaxStepMs = 100;
 // ホイールの 1 刻みの画素（行の送り 16 の半分ほど）と、タップの「離す」音を「押す」音から遅らせる時間。
 constexpr int kWheelTickPx = 9;
 constexpr std::uint32_t kTapUpDelayMs = 55;
+constexpr std::uint32_t kTipDelayMs = 500; // 説明の吹き出しが出るまでカーソルを止める時間
 
 const menu::Engine *folder_engine = nullptr; // Restore の検査だけが使う
 bool FolderOk(u16 place) {
@@ -33,8 +34,10 @@ bool FolderOk(u16 place) {
 }
 } // namespace
 
-void DesktopSession::Open(const menu::Engine &engine, u16 held) {
+void DesktopSession::Open(menu::Engine &engine, u16 held, std::uint32_t now) {
     folder_engine = &engine;
+    engine.OpenHosted(now); // 決定・確認・入力の枠をデスクトップから使う（ゲームの値もここで読む）
+    closing_ = false;
     desktop_ = desk::Desktop{};
     if (!has_kept_ || !desktop_.Restore(kept_, FolderOk, kRootFolder) || !desktop_.Count())
         desktop_.Open(kRootFolder, desk::kRootRect);
@@ -53,8 +56,12 @@ void DesktopSession::Open(const menu::Engine &engine, u16 held) {
         if (desk::BackAt(*w, x, y)) return base | 0xFFFu;
         const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, x, y);
         u16 items[kChildren];
-        const auto n = folder_engine->Children(EngineFolder(w->place.folder), items, kChildren);
-        if (at < 0 || static_cast<std::size_t>(at) >= n) return 0; // 空き
+        const auto n = desk::FolderChildren(*folder_engine, w->place.folder, kRootFolder, items, kChildren);
+        if (at < 0 || static_cast<std::size_t>(at) >= n) {
+            // 項目と項目の間の隙間は、つかめない所（押して離しても何も起きない物）。それ以外の空きはつかめる。
+            const bool gap = desk::InItemArea(*w, w->place.folder == kRootFolder, x, y, static_cast<int>(n));
+            return gap ? base | kGapTarget : 0;
+        }
         return base | ((items[at] + 1u) & 0xFFFu);
     }, this);
     touch_armed_ = false;
@@ -83,7 +90,7 @@ void DesktopSession::StepScroll(std::uint32_t now, int dir, u16 target, const me
     const int step = static_cast<int>(scroll_frac_);
     scroll_frac_ -= static_cast<float>(step);
     u16 items[kChildren];
-    const auto count = static_cast<int>(engine.Children(EngineFolder(w->place.folder), items, kChildren));
+    const auto count = static_cast<int>(desk::FolderChildren(engine, w->place.folder, kRootFolder, items, kChildren));
     const int limit = desk::MaxScroll(*w, w->place.folder == kRootFolder, count);
     const int top = std::clamp(static_cast<int>(w->place.scroll) + dir * step, 0, limit);
     // ホイールの音: 押し始めに 1 回、以後は kWheelTickPx 画素動くごとに 1 刻み（端で止まったら鳴らさない）。
@@ -142,7 +149,7 @@ void DesktopSession::Click(const desk::PointerEvent &event, menu::Engine &engine
         if (!w || event.hit.part != desk::Part::Content) return;
         const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, event.x, event.y);
         u16 items[kChildren];
-        const auto n = engine.Children(EngineFolder(w->place.folder), items, kChildren);
+        const auto n = desk::FolderChildren(engine, w->place.folder, kRootFolder, items, kChildren);
         if (at < 0 || static_cast<std::size_t>(at) >= n) return;
         desk::BuildContext(context_, engine, w->id, items[at]);
         context_placed_ = false; // 大きさは描く時に測って置く
@@ -174,7 +181,7 @@ void DesktopSession::Click(const desk::PointerEvent &event, menu::Engine &engine
     const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, event.x, event.y);
     if (at < 0) return;
     u16 items[kChildren];
-    const auto n = engine.Children(EngineFolder(w->place.folder), items, kChildren);
+    const auto n = desk::FolderChildren(engine, w->place.folder, kRootFolder, items, kChildren);
     if (static_cast<std::size_t>(at) >= n) return;
     const u16 item = items[at];
     const menu::Control control = engine.Def(item).control;
@@ -208,19 +215,24 @@ void DesktopSession::StepTooltip(std::uint32_t now, const menu::Engine &engine) 
     if (const desk::Window *w = hover.part == desk::Part::Content ? desktop_.Find(hover.id) : nullptr) {
         const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, x, y);
         u16 items[kChildren];
-        const auto n = engine.Children(EngineFolder(w->place.folder), items, kChildren);
+        const auto n = desk::FolderChildren(engine, w->place.folder, kRootFolder, items, kChildren);
         if (at >= 0 && static_cast<std::size_t>(at) < n) { window = w->id; item = items[at]; }
     }
-    if (moved || window != tip_window_ || item != tip_item_) {
-        if (moved) tip_pinned_ = false;
-        if (!tip_pinned_) { tip_window_ = window; tip_item_ = item; }
+    // 出た説明は、カーソルがその項目の上にある間は動かしても出し続ける（2026-12-10 利用者の指示）。
+    // 出る前（止めて待っている間）に動いたら、待ち直す。別の項目へ移ったら消して待ち直す。
+    const bool shown = tip_pinned_ || now - tip_since_ >= kTipDelayMs;
+    if (window != tip_window_ || item != tip_item_) {
+        tip_pinned_ = false;
+        tip_window_ = window;
+        tip_item_ = item;
         tip_since_ = now;
-        tip_x_ = x; tip_y_ = y;
+    } else if (moved && !shown) {
+        tip_since_ = now;
     }
+    tip_x_ = x; tip_y_ = y;
 }
 
 const char *DesktopSession::Tooltip(std::uint32_t now, const menu::Engine &engine) const {
-    constexpr std::uint32_t kTipDelayMs = 500;
     if (modal_ || context_.open || tip_item_ >= engine.Count() || pointer_.Grabbing()) return nullptr;
     if (!tip_pinned_ && now - tip_since_ < kTipDelayMs) return nullptr;
     const char *desc = engine.Def(tip_item_).desc;
@@ -234,7 +246,7 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     if (!active_) {
         if (open_requested_ && !menu_busy) {
             open_requested_ = false;
-            Open(engine, static_cast<u16>(pad.buttons));
+            Open(engine, static_cast<u16>(pad.buttons), now);
         }
         return false;
     }
@@ -250,7 +262,19 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
         ui::sfx::Slide(0, now);
         return false;
     }
-    if (select || (pressed & ui::input::button::Select)) { ui::sfx::Slide(0, now); Close(); return true; }
+    // SELECT で閉じる時の適用待ちの確認が済んだ: 適用したら閉じる（エンジンも閉じている）、取消なら開いたまま。
+    if (closing_) {
+        closing_ = false;
+        if (!engine.Hosted()) { Close(); return true; }
+    }
+    if (select || (pressed & ui::input::button::Select)) {
+        ui::sfx::Slide(0, now);
+        // 適用待ちがあれば一覧を閉じる時と同じ確認を出す（出ている間は上の modal で待つ）。
+        if (engine.CloseHosted(now)) { Close(); return true; }
+        closing_ = true;
+        ignored_held_ = static_cast<u16>(pad.buttons);
+        return true;
+    }
     if (!pad.touching) touch_armed_ = true;
     pointer_.SetOverlay(context_.open);
     menu::desktop::PointerInput in;
@@ -258,6 +282,8 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     in.touching = touch_armed_ && pad.touching;
     in.touch_x = pad.x;
     in.touch_y = pad.y;
+    in.slide_x = pad.slide_x;
+    in.slide_y = pad.slide_y;
     // 左・右クリックのボタン（設定で選ぶ）。開いた時から押されていたら離すまで使わない（入力の枠を閉じた直後など）。
     const u16 clicks = static_cast<u16>(pad.buttons & ~ignored_held_);
     in.r = (clicks & left_buttons_) != 0;
@@ -295,6 +321,11 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     const auto hover = pointer_.Hover(desktop_);
     const u16 target = hover.id ? hover.id : desktop_.FrontId();
     bool changed = false;
+    // 戻る・進むはマウスのボタンと同じ音（押す・少し後に離す）。
+    if (pressed & (ui::input::button::Left | ui::input::button::Right)) {
+        ui::sfx::Play(ui::sfx::Sound::ClickDown);
+        tap_up_at_ = now + kTapUpDelayMs;
+    }
     if (pressed & ui::input::button::Left) changed |= desktop_.Back(target);
     if (pressed & ui::input::button::Right) changed |= desktop_.Forward(target);
     // 開いた時から押されていたボタンは、離すまで使わない。
@@ -309,8 +340,15 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     // 対象の窓が閉じた・場所が変わったメニューは閉じる。
     if (context_.open) {
         const desk::Window *cw = desktop_.Find(context_.window);
-        if (!cw || !engine.IsChild(EngineFolder(cw->place.folder), context_.item)) context_.open = false;
+        bool present = false;
+        if (cw) {
+            u16 items[kChildren];
+            const auto n = desk::FolderChildren(engine, cw->place.folder, kRootFolder, items, kChildren);
+            for (std::size_t i = 0; i < n; ++i) present = present || items[i] == context_.item;
+        }
+        if (!present) context_.open = false;
     }
+    pointer_.SetOverlay(context_.open); // このフレームで開いた・閉じたメニューを、描く時の表示に反映する
     StepTooltip(now, engine);
     return false;
 }
@@ -318,7 +356,7 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
 core::input_block::Claim DesktopSession::Demand() const {
     if (!active_) return {};
     // 開いている間はボタンとタッチをゲームに渡さない（下画面はゲームの画面のまま、触っても効かない）。
-    return {block::group::Buttons | block::part::Touch, 0};
+    return {block::group::Buttons | block::part::Touch | block::part::SlidePad, 0};
 }
 
 void DesktopSession::DrawTop(renderer::Canvas &canvas, const menu::Engine &engine) const {

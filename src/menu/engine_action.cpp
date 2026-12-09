@@ -315,7 +315,7 @@ void Engine::Update(u32 now, u16 held) {
 }
 
 void Engine::Tick(u32 now, u16 held) {
-    const bool blocked = visible_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None;
+    const bool blocked = visible_ || hosted_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None;
     for (u16 i = 0; i < count_; ++i) {
         const ItemDef &d = defs_[i];
         ItemState &st = state_[i];
