@@ -48,6 +48,12 @@ class Pointer {
     int X() const { return static_cast<int>(x_); }
     int Y() const { return static_cast<int>(y_); }
     bool Grabbing() const { return grab_.id != 0; }
+    // 押している間に窓の中身が変わった（十字で戻る・進む・スクロール）時に呼ぶ。離してもクリックにしない。
+    // つかみ（移動・大きさ変更）はそのまま続ける。
+    void CancelPress() { pressed_ = false; }
+    // 窓の中身の空いた所（項目・ボタンの無い所）を、題と同じくつかんで動かせるかを呼び出し側が答える。
+    using EmptyTest = bool (*)(void *context, const Hit &hit, int x, int y);
+    void SetEmptyTest(EmptyTest test, void *context) { empty_test_ = test; empty_context_ = context; }
     // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
     Hit Hover(const Desktop &desktop) const;
 
@@ -73,6 +79,8 @@ class Pointer {
     bool pressed_ = false; // 押下中（つかみ以外）
     Hit press_{};
     Grab grab_{};
+    EmptyTest empty_test_ = nullptr;
+    void *empty_context_ = nullptr;
     void Press(Desktop &desktop);
     unsigned Release(Desktop &desktop, PointerEvent *out);
 };
