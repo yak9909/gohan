@@ -50,8 +50,8 @@ int tint_override = -1;
 unsigned retry = 0, phase = 0;
 Addr actor_ = 0, actor_vtable = 0, actor_node = 0, actor_sid = 0, mgr_ = 0;
 
-std::uint32_t R32(Addr a) { return *reinterpret_cast<volatile std::uint32_t *>(a); }
-std::uint8_t R8(Addr a) { return *reinterpret_cast<volatile std::uint8_t *>(a); }
+std::uint32_t R32(Addr a) { return *reinterpret_cast<std::uint32_t *>(a); }
+std::uint8_t R8(Addr a) { return *reinterpret_cast<std::uint8_t *>(a); }
 bool IsHeap(Addr p) { return memory::IsHeapPointer(p) && memory::Readable(p, 4); }
 bool IsCode(Addr p) { return p >= 0x00100000u && p < 0x01000000u && !(p & 3u) && memory::Readable(p, 4); }
 Addr StrcMgr() { return reinterpret_cast<Addr>(*reinterpret_cast<g_BsStrcMgr_t *>(g_BsStrcMgr_addr)); }
@@ -67,7 +67,7 @@ bool Record(Addr addr, unsigned len) {
 }
 bool Put32(Addr addr, std::uint32_t v) {
     if (!Record(addr, 4)) return false;
-    *reinterpret_cast<volatile std::uint32_t *>(addr) = v;
+    *reinterpret_cast<std::uint32_t *>(addr) = v;
     return true;
 }
 bool PutBlock(Addr addr, const std::uint8_t *data, unsigned len) {
@@ -329,11 +329,11 @@ void Animate() {
     for (unsigned i = 0; i < s.anim_count; ++i) {
         auto &a = s.anim[i];
         if (a.alpha_in_const) {
-            *reinterpret_cast<volatile std::uint32_t *>(a.const5) = (std::uint32_t(alpha) << 24) | (Const5(true, TintNow()) & 0x00FFFFFFu);
+            *reinterpret_cast<std::uint32_t *>(a.const5) = (std::uint32_t(alpha) << 24) | (Const5(true, TintNow()) & 0x00FFFFFFu);
             continue;
         }
-        *reinterpret_cast<volatile std::uint32_t *>(a.const5) = Const5(a.premultiplied, TintNow());
-        if (a.blend_colour) *reinterpret_cast<volatile std::uint32_t *>(a.blend_colour) = std::uint32_t(alpha) << 24;
+        *reinterpret_cast<std::uint32_t *>(a.const5) = Const5(a.premultiplied, TintNow());
+        if (a.blend_colour) *reinterpret_cast<std::uint32_t *>(a.blend_colour) = std::uint32_t(alpha) << 24;
     }
 }
 } // namespace

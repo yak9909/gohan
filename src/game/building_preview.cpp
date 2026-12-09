@@ -18,8 +18,8 @@ constexpr U MatColour = 48, MatTev = 72, MatFrag = 80, MatResource = 8, ResLayer
 constexpr U FragFbRead = 300, FragCheckA = 320, FragCheckB = 324, FragBlend = 328, FragBlendColour = 336;
 constexpr U ResTevRel = 648, ResTevKey = 712, FragKey = 720, ResColours = 36;
 constexpr U BlendConstAlpha = (12u << 16) | (13u << 20) | (1u << 24) | (13u << 28);
-U Word(A a) { return *reinterpret_cast<volatile U *>(a); }
-void Put(A a, U v) { *reinterpret_cast<volatile U *>(a) = v; }
+U Word(A a) { return *reinterpret_cast<U *>(a); }
+void Put(A a, U v) { *reinterpret_cast<U *>(a) = v; }
 bool Blends(A frag) {
     const U blend = Word(frag + FragBlend);
     return !(((blend >> 16) & 15) == 1 && ((blend >> 20) & 15) == 0);
@@ -30,7 +30,7 @@ bool ModelName(std::uint16_t id, char (&out)[48]) {
     const char *base = town::NameOf(id);
     const auto garden = reinterpret_cast<A>(*reinterpret_cast<g_GardenSaveBasePtr_t *>(g_GardenSaveBasePtr_addr));
     const U look = garden >= 0x08000000u && memory::Readable(garden + GardenLook, 2)
-        ? *reinterpret_cast<const volatile std::uint16_t *>(garden + GardenLook) : 0;
+        ? *reinterpret_cast<const std::uint16_t *>(garden + GardenLook) : 0;
     if (id == 0x50) std::snprintf(out, sizeof(out), "sobj_officeA%02u", unsigned(look & 3u));
     else if (id == 0x54) std::snprintf(out, sizeof(out), "sobj_stationA%02u", unsigned((look >> 8) & 3u));
     else if (id == 0x4F) std::snprintf(out, sizeof(out), "sobj_reset_cls");
