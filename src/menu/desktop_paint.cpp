@@ -216,7 +216,7 @@ void PaintTaskbar(Surface &s, const PaintInput &in, TaskbarLayout &layout) {
     const Rect &b = kTaskbar;
     FillRect(s, b.x, b.y, b.width, b.height, kBar);
     FillRect(s, b.x, b.y, b.width, 1, kEdge);
-    const int ty = b.y + 4;
+    const int ty = b.y + 5; // 字面 9 を帯（上の線の下 17 画素）の中央に
     layout = {};
     int bx = b.x + 4;
     const int gw = s.Measure(in.root_name) + 12;
@@ -242,8 +242,13 @@ void PaintTaskbar(Surface &s, const PaintInput &in, TaskbarLayout &layout) {
     right -= 15;
     s.Sprite(right, b.y + 4, "key.bar.r", kSub);
     const int limit = right - 6;
-    for (unsigned i = 0; i < in.desktop->Count(); ++i) {
-        const Window &w = in.desktop->At(i);
+    // 窓のボタンは開いた順（ID の順）。前面に出しても並びは変えない。
+    const Window *order[kWindowCapacity];
+    const unsigned windows = in.desktop->Count();
+    for (unsigned i = 0; i < windows; ++i) order[i] = &in.desktop->At(i);
+    std::sort(order, order + windows, [](const Window *a, const Window *b) { return a->id < b->id; });
+    for (unsigned i = 0; i < windows; ++i) {
+        const Window &w = *order[i];
         const bool active = w.id == in.desktop->FrontId();
         char trimmed[kLineBytes];
         const auto name = Trim(s, FolderName(e, w.place.folder, in.root, in.root_name), 70, trimmed, sizeof(trimmed));

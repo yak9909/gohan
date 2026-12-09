@@ -1,5 +1,6 @@
 // デスクトップ型メニューの窓の状態（menu/desktop_state）とカーソル（menu/pointer）の試験。
 #include "menu/desktop_state.hpp"
+#include "game/lyt/scissor_pane.hpp"
 #include "menu/desktop_layout.hpp"
 #include "menu/pointer.hpp"
 #include <cstdio>
@@ -74,9 +75,10 @@ static void TestWindows() {
 }
 
 static void TestGeometry() {
-    // 最小・最大・作業領域
-    CHECK((ClampMove({-50, -50, 10, 10}) == Rect{kWorkArea.x, kWorkArea.y, kMinWidth, kMinHeight}));
-    CHECK((ClampMove({300, 200, 1000, 1000}) == kWorkArea));
+    // 最小・最大。画面の外へ出せるが、横は kKeepVisible 画素、縦は題の行が残る
+    CHECK((ClampMove({-50, -50, 10, 10}) == Rect{-50, 4 - kTitleHeight, kMinWidth, kMinHeight}));
+    CHECK((ClampMove({-500, 0, 200, 100}).x == kKeepVisible - 200));
+    CHECK((ClampMove({600, 300, 1000, 1000}) == Rect{kMaxWidth - kKeepVisible, kTaskbarTop - kTitleHeight, kMaxWidth, kMaxHeight}));
     const Rect r{100, 50, 200, 120};
     // 辺と角の判定
     CHECK(EdgesAt(r, 100, 100) == EdgeLeft);
@@ -88,13 +90,14 @@ static void TestGeometry() {
     CHECK(EdgesAt(r, 101, 167) == (EdgeLeft | EdgeBottom));
     CHECK(EdgesAt(r, 298, 51) == (EdgeRight | EdgeTop));
     CHECK(EdgesAt(r, 200, 100) == EdgeNone && EdgesAt(r, 0, 0) == EdgeNone);
-    // 大きさ変更: 反対の辺は動かない・最小で止まる・作業領域で止まる
+    CHECK(EdgesAt(r, 98, 100) == EdgeLeft && EdgesAt(r, 96, 100) == EdgeNone); // 窓の外側 3 画素も端
+    // 大きさ変更: 反対の辺は動かない・最小と最大で止まる
     Desktop d;
     const u16 id = d.Open(kRoot, r);
     CHECK(d.Resize(id, r, EdgeRight, 30, 0) && (d.Find(id)->rect == Rect{100, 50, 230, 120}));
     CHECK(d.Resize(id, r, EdgeLeft, 500, 0) && (d.Find(id)->rect == Rect{300 - kMinWidth, 50, kMinWidth, 120}));
-    CHECK(d.Resize(id, r, EdgeTop, 0, -500) && (d.Find(id)->rect == Rect{100, kWorkArea.y, 200, 170 - kWorkArea.y}));
-    CHECK(d.Resize(id, r, EdgeBottom, 0, 500) && d.Find(id)->rect.y + d.Find(id)->rect.height == kWorkArea.y + kWorkArea.height);
+    CHECK(d.Resize(id, r, EdgeTop, 0, -500) && (d.Find(id)->rect == Rect{100, 4 - kTitleHeight, 200, 170 - (4 - kTitleHeight)}));
+    CHECK(d.Resize(id, r, EdgeBottom, 0, 500) && d.Find(id)->rect.height == kMaxHeight);
     CHECK(d.Resize(id, r, EdgeLeft | EdgeTop, -10, -10) && (d.Find(id)->rect == Rect{90, 40, 210, 130}));
     CHECK(!d.Resize(id, r, EdgeNone, 5, 5));
     // 当たり: × は端より内側、題、中身、背景
@@ -217,6 +220,21 @@ static void TestLayout() {
     CHECK(bar.At(10, 225) && bar.At(10, 225)->id == 0 && bar.At(60, 225)->id == 5 && !bar.At(200, 225));
 }
 
+// シザーのレジスタの値: 画面の矩形を、画像の向き（横は幅 - x、縦は 240 - y）にする。
+static void TestScissor() {
+    using gohan::game::lyt::detail::MakeScissor;
+    // 上画面 (53, 47) から 248×149
+    const auto w = MakeScissor(true, 400, {53, 47, 248, 149});
+    CHECK(w.mode == 3 && w.position == ((400u - 301) << 16 | (240u - 196)) && w.end == ((400u - 53 - 1) << 16 | (240u - 47 - 1)));
+    // 画面の外へはみ出す分は画面の端まで
+    const auto c = MakeScissor(true, 400, {-10, -10, 30, 30});
+    CHECK(c.position == ((400u - 20) << 16 | (240u - 20)) && c.end == (399u << 16 | 239u));
+    // 外す時は方式 0、全部が外なら 1 画素も通さない
+    CHECK(MakeScissor(false, 320, {0, 0, 10, 10}).mode == 0);
+    const auto out = MakeScissor(true, 400, {500, 10, 20, 20});
+    CHECK(out.mode == 3 && out.position == 0 && out.end == 0);
+}
+
 // 加速: 揺れの幅の中は動かない。小さい（遅い）動きは小さく、大きい（速い）動きは大きく動く。
 static void TestAcceleration() {
     const auto near = [](float a, float b) { return a - b < 1e-4f && b - a < 1e-4f; };
@@ -284,6 +302,17 @@ static void TestDoubleTapHold() {
     g.Step({0, true, 50, 50, false, false});
     CHECK(!g.p.Grabbing());
     CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
+    // 押したままの間に中身が変わった（十字で戻った）時は、離してもクリックにしない
+    g.now += kDoubleTapMilliseconds + 50;
+    g.Step({0, true, 50, 50, false, false});
+    g.Step({0, false, 0, 0, false, false}); // タップ（クリック）
+    g.Step({0, true, 50, 50, false, false}); // 直後 → 押したまま
+    g.p.CancelPress();
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
+    // R でも同じ
+    g.Step({0, false, 0, 0, true, false});
+    g.p.CancelPress();
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
 }
 
 static void TestKeep() {
@@ -341,6 +370,7 @@ int main() {
     TestGeometry();
     TestPointer();
     TestLayout();
+    TestScissor();
     TestAcceleration();
     TestDoubleTapHold();
     TestKeep();

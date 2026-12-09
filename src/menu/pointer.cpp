@@ -36,9 +36,11 @@ void Pointer::Press(Desktop &desktop) {
     const Hit hit = desktop.HitTest(X(), Y());
     if (hit.id)
         desktop.Front(hit.id); // 前に出すクリックは、中身にもそのまま作用する
-    if (hit.part == Part::Title || hit.part == Part::Edge) {
+    // 中身の空いた所は題と同じ（つかんで動かす）。
+    const bool empty = hit.part == Part::Content && empty_test_ && empty_test_(empty_context_, hit, X(), Y());
+    if (hit.part == Part::Title || hit.part == Part::Edge || empty) {
         const Window *w = desktop.Find(hit.id);
-        grab_ = {hit.id, hit.part, hit.edges, w ? w->rect : Rect{}, X(), Y()};
+        grab_ = {hit.id, empty ? Part::Title : hit.part, hit.edges, w ? w->rect : Rect{}, X(), Y()};
         return;
     }
     pressed_ = true;

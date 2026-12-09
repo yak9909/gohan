@@ -89,7 +89,7 @@ class Scene {
   private:
     generated::NwLytPicture *Picture(ScreenObjects &screen, unsigned index);
     bool SetText(ScreenObjects &screen, Screen which, const Command &command,
-                 generated::NwLytTextBox **placed);
+                 generated::NwLytTextBox **placed, bool scissor);
     const ResourceApi *api_ = nullptr;
     const FontResource *font_ = nullptr;
     Aligned<generated::NwLytMaterial> material_;
@@ -98,7 +98,11 @@ class Scene {
     Aligned<SharedVariable> imageShared_[static_cast<unsigned>(Texture::Count)];
 #ifdef __3DS__
     generated::NwLytPaneVtable streamingPictureTable_;
+    generated::NwLytPaneVtable scissorTable_;
 #endif
+    // シザーを切り替える Pane（scissor_pane.hpp）。切り抜きの区間の始めと終わりに 1 つずつ使う。
+    static constexpr unsigned ScissorPanes = 16;
+    Aligned<generated::NwLytPicture> scissors_[2][ScissorPanes];
     float solidUv_[4]{};
     Aligned<generated::NwLytPicture> topPictures_[core::limits::RendererRects];
     Aligned<generated::NwLytPicture> bottomPictures_[core::limits::RendererBottomRects];

@@ -8,22 +8,25 @@ constexpr int Bottom(const Rect &r) { return r.y + r.height; }
 } // namespace
 
 Rect ClampSize(Rect rect) {
-    rect.width = std::clamp(rect.width, kMinWidth, kWorkArea.width);
-    rect.height = std::clamp(rect.height, kMinHeight, kWorkArea.height);
+    rect.width = std::clamp(rect.width, kMinWidth, kMaxWidth);
+    rect.height = std::clamp(rect.height, kMinHeight, kMaxHeight);
     return rect;
 }
 
-// 窓の全体を作業領域の中に置く（題の行と × は必ず見える）。
+// 窓は画面の外へ出してよい。ただし横は kKeepVisible 画素を画面に残し、
+// 縦は題の行の下の方が画面の上端より下・タスクバーより上に残る（カーソルでつかみ直せる）。
 Rect ClampMove(Rect rect) {
     rect = ClampSize(rect);
-    rect.x = std::clamp(rect.x, kWorkArea.x, Right(kWorkArea) - rect.width);
-    rect.y = std::clamp(rect.y, kWorkArea.y, Bottom(kWorkArea) - rect.height);
+    rect.x = std::clamp(rect.x, kKeepVisible - rect.width, kMaxWidth - kKeepVisible);
+    rect.y = std::clamp(rect.y, 4 - kTitleHeight, kTaskbarTop - kTitleHeight);
     return rect;
 }
 
-// 角は辺より広く取り、先に判定する。窓の外は EdgeNone。
+// 角は辺より広く取り、先に判定する。窓の外側 kEdgeOutside 画素までは端。それより外は EdgeNone。
 std::uint8_t EdgesAt(const Rect &rect, int x, int y) {
-    if (!rect.Contains(x, y))
+    const Rect outer{rect.x - kEdgeOutside, rect.y - kEdgeOutside, rect.width + 2 * kEdgeOutside,
+                     rect.height + 2 * kEdgeOutside};
+    if (!outer.Contains(x, y))
         return EdgeNone;
     const int l = x - rect.x, r = Right(rect) - 1 - x, t = y - rect.y, b = Bottom(rect) - 1 - y;
     const bool cl = l < kCornerSize, cr = r < kCornerSize, ct = t < kCornerSize, cb = b < kCornerSize;
@@ -156,10 +159,11 @@ bool Desktop::Resize(u16 id, Rect start, std::uint8_t edges, int dx, int dy) {
     if (i < 0 || !edges) return false;
     start = ClampMove(start);
     int left = start.x, top = start.y, right = Right(start), bottom = Bottom(start);
-    if (edges & EdgeLeft) left = std::clamp(left + dx, kWorkArea.x, right - kMinWidth);
-    if (edges & EdgeRight) right = std::clamp(right + dx, left + kMinWidth, Right(kWorkArea));
-    if (edges & EdgeTop) top = std::clamp(top + dy, kWorkArea.y, bottom - kMinHeight);
-    if (edges & EdgeBottom) bottom = std::clamp(bottom + dy, top + kMinHeight, Bottom(kWorkArea));
+    // 反対側の辺は動かさない。最小・最大の大きさで止める（画面の外へ広げてもよい）。
+    if (edges & EdgeLeft) left = std::clamp(left + dx, right - kMaxWidth, right - kMinWidth);
+    if (edges & EdgeRight) right = std::clamp(right + dx, left + kMinWidth, left + kMaxWidth);
+    if (edges & EdgeTop) top = std::clamp(top + dy, std::max(bottom - kMaxHeight, 4 - kTitleHeight), bottom - kMinHeight);
+    if (edges & EdgeBottom) bottom = std::clamp(bottom + dy, top + kMinHeight, top + kMaxHeight);
     windows_[i].rect = {left, top, right - left, bottom - top};
     return true;
 }
@@ -167,13 +171,14 @@ bool Desktop::Resize(u16 id, Rect start, std::uint8_t edges, int dx, int dy) {
 Hit Desktop::HitTest(int x, int y) const {
     for (unsigned order = count_; order-- > 0;) {
         const Window &w = windows_[order];
-        if (!w.rect.Contains(x, y))
-            continue;
-        if (const auto edges = EdgesAt(w.rect, x, y))
-            return {w.id, Part::Edge, edges};
+        // × は右上の角の当たりより先に見る（角を広げても押せるように）。
         const int cx = Right(w.rect) - 4 - kCloseSize, cy = w.rect.y + 2;
         if (x >= cx && x < cx + kCloseSize && y >= cy && y < cy + kCloseSize)
             return {w.id, Part::Close, EdgeNone};
+        if (const auto edges = EdgesAt(w.rect, x, y)) // 窓の少し外も端（中より先に見る）
+            return {w.id, Part::Edge, edges};
+        if (!w.rect.Contains(x, y))
+            continue;
         if (y < w.rect.y + kTitleHeight + 1)
             return {w.id, Part::Title, EdgeNone};
         return {w.id, Part::Content, EdgeNone};

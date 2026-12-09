@@ -33,6 +33,15 @@ void DesktopSession::Open(const menu::Engine &engine, u16 held) {
     if (!has_kept_ || !desktop_.Restore(kept_, FolderOk, kRootFolder) || !desktop_.Count())
         desktop_.Open(kRootFolder, desk::kRootRect);
     pointer_.Reset(200, 120);
+    pointer_.SetEmptyTest([](void *context, const desk::Hit &hit, int x, int y) {
+        auto &self = *static_cast<DesktopSession *>(context);
+        const desk::Window *w = self.desktop_.Find(hit.id);
+        if (!w || !folder_engine || desk::BackAt(*w, x, y)) return false;
+        const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, x, y);
+        u16 items[kChildren];
+        const auto n = folder_engine->Children(EngineFolder(w->place.folder), items, kChildren);
+        return at < 0 || static_cast<std::size_t>(at) >= n; // 項目の上でなければ空き
+    }, this);
     touch_armed_ = false;
     prev_held_ = held; // 開いた時に押されていたボタン（一覧を閉じた SELECT など）は、離すまで使わない
     ignored_held_ = held;
@@ -71,11 +80,11 @@ void DesktopSession::Close() {
 
 void DesktopSession::Click(const desk::PointerEvent &event, menu::Engine &engine, std::uint32_t now) {
     if (event.kind == desk::EventKind::Click && event.hit.part == desk::Part::Background) {
-        // タスクバー: GOHAN は root の窓を開く（上限なら前面の窓を使う）、窓のボタンは前に出す。
-        if (const desk::TaskButton *b = taskbar_.At(event.x, event.y)) {
-            if (b->id) desktop_.Front(b->id);
-            else if (!desktop_.Open(kRootFolder, desk::kRootRect)) desktop_.Navigate(desktop_.FrontId(), kRootFolder);
-        }
+        // タスクバー: 窓のボタンは前に出す。GOHAN と空いた所は root の窓を開く（上限なら前面の窓を root へ）。
+        if (event.y < desk::kTaskbar.y) return;
+        const desk::TaskButton *b = taskbar_.At(event.x, event.y);
+        if (b && b->id) desktop_.Front(b->id);
+        else if (!desktop_.Open(kRootFolder, desk::kRootRect)) desktop_.Navigate(desktop_.FrontId(), kRootFolder);
         return;
     }
     const desk::Window *w = desktop_.Find(event.hit.id);
@@ -128,13 +137,19 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     // 十字キー（カーソルの下の窓、無ければ前面の窓）: 上下は押している間スクロール、左で戻る、右で進む。
     const auto hover = pointer_.Hover(desktop_);
     const u16 target = hover.id ? hover.id : desktop_.FrontId();
-    if (pressed & ui::input::button::Left) desktop_.Back(target);
-    if (pressed & ui::input::button::Right) desktop_.Forward(target);
+    bool changed = false;
+    if (pressed & ui::input::button::Left) changed |= desktop_.Back(target);
+    if (pressed & ui::input::button::Right) changed |= desktop_.Forward(target);
     // 開いた時から押されていたボタンは、離すまで使わない。
     const u16 usable = static_cast<u16>(pad.buttons & ~ignored_held_);
     ignored_held_ &= static_cast<u16>(pad.buttons);
     const int dir = (usable & ui::input::button::Down) ? 1 : (usable & ui::input::button::Up) ? -1 : 0;
+    const desk::Window *w = desktop_.Find(target);
+    const u16 before = w ? w->place.scroll : 0;
     StepScroll(now, dir, target, engine);
+    if (w && desktop_.Find(target) && desktop_.Find(target)->place.scroll != before) changed = true;
+    // 押している間（R・ダブルタップ長押し）に中身が変わったら、離しても前の所の項目を決定しない。
+    if (changed) pointer_.CancelPress();
     return false;
 }
 

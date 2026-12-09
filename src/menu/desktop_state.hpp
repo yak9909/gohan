@@ -14,10 +14,15 @@ inline bool operator==(const Rect &a, const Rect &b) {
 }
 
 // 設計値（第 1.3 節）。
-inline constexpr Rect kWorkArea{4, 4, 392, 210};   // 窓を置ける範囲（下はタスクバー）
-inline constexpr int kMinWidth = 180, kMinHeight = 100;
+inline constexpr Rect kWorkArea{4, 4, 392, 210};   // 窓を開く時に置く範囲（下はタスクバー）
+// 最小は題・住所・1 行・状態行が入る大きさ（2026-12-09 利用者の指示で 180×100 から小さくした）。
+inline constexpr int kMinWidth = 100, kMinHeight = 64;
+inline constexpr int kMaxWidth = 400, kMaxHeight = 240;
 inline constexpr int kTitleHeight = 15;            // 題の行（つかむと移動）
-inline constexpr int kEdgeWidth = 3, kCornerSize = 6;
+// 端の当たり: 窓の内側 kEdgeWidth と外側 kEdgeOutside。角は辺より広い（利用者の指示で広げた）。
+inline constexpr int kEdgeWidth = 4, kEdgeOutside = 3, kCornerSize = 10;
+// 画面の外へ出してよいが、つかみ直せるよう横は kKeepVisible 画素、縦は題の行が画面に残る所まで。
+inline constexpr int kKeepVisible = 40, kTaskbarTop = 218;
 inline constexpr int kCloseSize = 11;              // 題の右端の ×（端の判定より内側）
 inline constexpr int kNextOffset = 12;             // 別ウィンドウはずらして開く
 inline constexpr Rect kRootRect{52, 22, 250, 132}; // 初回の root（見本 d1）
