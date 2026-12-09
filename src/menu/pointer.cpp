@@ -1,8 +1,20 @@
 #include "menu/pointer.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace gohan::menu::desktop {
+float AccelerationFactor(float v) {
+    if (v < kSlowMmPerSecond) // 遅い: 0 で最小、しきい値で 1 になる直線
+        return kSlowestFactor + (1.0f - kSlowestFactor) * v / kSlowMmPerSecond;
+    if (v < kFastMmPerSecond) return 1.0f;
+    // 速い: libinput と同じ形の曲線 1 + k (v/t)(v - t)。しきい値の 4 倍で最大にし、それ以上は増やさない。
+    const float t = kFastMmPerSecond, upper = t * 4.0f;
+    const float k = (kFastestFactor - 1.0f) / (4.0f * (upper - t));
+    const float s = std::min(v, upper);
+    return 1.0f + k * (s / t) * (s - t);
+}
+
 void Pointer::Reset(int x, int y) {
     x_ = static_cast<float>(std::clamp(x, 0, kScreenWidth - 1));
     y_ = static_cast<float>(std::clamp(y, 0, kScreenHeight - 1));
@@ -61,6 +73,10 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
         last_y_ = input.touch_y;
         moved_ = 0;
         touch_start_ = input.now;
+        center_x_ = static_cast<float>(input.touch_x);
+        center_y_ = static_cast<float>(input.touch_y);
+        velocity_ = 0;
+        last_now_ = input.now;
         // タップの直後に置いた指は、左ボタンを押したままと同じ（つかむ・ドラッグ）。R の間は作らない。
         if (tapped_ && input.now - last_tap_ <= kDoubleTapMilliseconds && !input.r && !pressed_ && !grab_.id) {
             touch_held_ = true;
@@ -72,8 +88,26 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
         last_x_ = input.touch_x;
         last_y_ = input.touch_y;
         moved_ += std::abs(dx) + std::abs(dy);
-        x_ = std::clamp(x_ + static_cast<float>(dx) * kCursorGain, 0.0f, static_cast<float>(kScreenWidth - 1));
-        y_ = std::clamp(y_ + static_cast<float>(dy) * kCursorGain, 0.0f, static_cast<float>(kScreenHeight - 1));
+        // 揺れの幅の円の中なら動かさない。越えたら、円の縁が指に届くまで中心を引き寄せ、その分だけ動かす。
+        const float fx = static_cast<float>(input.touch_x) - center_x_, fy = static_cast<float>(input.touch_y) - center_y_;
+        const float distance = std::sqrt(fx * fx + fy * fy);
+        float mx = 0, my = 0;
+        if (distance > kJitterPixels) {
+            const float pull = (distance - kJitterPixels) / distance;
+            mx = fx * pull;
+            my = fy * pull;
+            center_x_ += mx;
+            center_y_ += my;
+        }
+        // 速さ（mm/s）で倍率を決める。前のフレームの速さとの間をシンプソンの公式でならす（libinput と同じ）。
+        const u32 elapsed = std::max<u32>(1, input.now - last_now_);
+        last_now_ = input.now;
+        const float speed = std::sqrt(mx * mx + my * my) / kPixelsPerMm * 1000.0f / static_cast<float>(elapsed);
+        const float factor = (AccelerationFactor(velocity_) + 4.0f * AccelerationFactor((velocity_ + speed) / 2.0f) +
+                              AccelerationFactor(speed)) / 6.0f;
+        velocity_ = speed;
+        x_ = std::clamp(x_ + mx * kCursorGain * factor, 0.0f, static_cast<float>(kScreenWidth - 1));
+        y_ = std::clamp(y_ + my * kCursorGain * factor, 0.0f, static_cast<float>(kScreenHeight - 1));
     } else if (touching_) {
         touching_ = false;
         if (touch_held_) {

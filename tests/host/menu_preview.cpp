@@ -5,6 +5,7 @@
 #include "game/lyt/scene.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "features/menu_screen/canvas_surface.hpp"
+#include "menu/desktop_paint.hpp"
 #include "menu/sample_items.hpp"
 #include "menu/shell.hpp"
 #include <CTRPluginFramework.hpp>
@@ -723,10 +724,64 @@ bool FavScene(const std::filesystem::path &directory, int index, const std::stri
     return DrawShell(directory, index, shell, now);
 }
 
+// デスクトップ（段 4）の見本 d1・d2・d4・d6 と同じ配置。製品の Desktop と描画（menu/desktop_paint）で描く。
+bool DesktopScene(const std::filesystem::path &directory, int index, const std::string &name) {
+    namespace desk = gohan::menu::desktop;
+    ItemDef defs[kCount];
+    DefineRowItems(defs);
+    Engine engine(defs, kCount);
+    if (!BindRowGameValues(engine)) return false;
+    engine.SetValue(kWall, 1);
+    engine.SetHotkey(kWall, key::L | key::Up);
+    engine.Commit(kWall, 0);
+    engine.Open(0);
+    engine.SetValue(kStop, 1); // 適用待ちが 1 件
+    constexpr u16 kRoot = 0xFFFE;
+    desk::Desktop d;
+    int cx = 150, cy = 62;
+    if (name == "desktop-root") {
+        d.Open(kRoot, desk::kRootRect);
+    } else if (name == "desktop-details") {
+        const u16 id = d.Open(kRoot, desk::kFolderRect);
+        d.Navigate(id, kPlayer);
+        cx = 284; cy = 75;
+    } else if (name == "desktop-two") {
+        d.Open(kRoot, {20, 12, 230, 132});
+        const u16 b = d.Open(kRoot, {170, 60, 220, 150});
+        d.Navigate(b, kPlayer);
+        cx = 240; cy = 120;
+    } else if (name == "desktop-resize") {
+        const u16 id = d.Open(kRoot, {52, 14, 250, 196});
+        d.Navigate(id, kPlayer);
+        cx = 52 + 250 - 1; cy = 100;
+    } else return false;
+    desk::PaintInput in;
+    in.desktop = &d;
+    in.engine = &engine;
+    in.root = kRoot;
+    in.cursor_x = cx;
+    in.cursor_y = cy;
+    in.hover = d.HitTest(cx, cy);
+    renderer::Canvas canvas;
+    canvas.Begin(lyt::Screen::Top);
+    gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
+    desk::TaskbarLayout taskbar;
+    desk::Paint(surface, in, taskbar);
+    if (surface.dropped() || surface.truncated()) {
+        const auto &top = canvas.Data().screens[0];
+        std::cerr << name << ": 描けなかった指示 " << surface.dropped() << "、切った文字 " << surface.truncated()
+                  << "（板 " << top.rectangles << "・文字 " << top.texts << "・見積 " << top.estimatedBytes << " バイト）\n";
+        return false;
+    }
+    lyt::Present(canvas.Data());
+    return Capture(directory, index, 0);
+}
+
 bool Render(const std::filesystem::path &directory, int index, const std::string &name) {
     // 場面ごとに仮の値を既定へ戻す（設定画面の場面が、後の一覧の場面の値を変えないように）。
     g_money_value = 48210;
     g_weather_value = 1;
+    if (name.rfind("desktop-", 0) == 0) return DesktopScene(directory, index, name);
     if (name == "settings-enter-060") return EnterScene(directory, index, 60);
     if (name == "settings-enter-120") return EnterScene(directory, index, 120);
     if (name == "dialog-notice" || name == "entry-notice") return SettingsScene(directory, index, name);

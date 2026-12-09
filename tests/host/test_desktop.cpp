@@ -1,5 +1,6 @@
 // デスクトップ型メニューの窓の状態（menu/desktop_state）とカーソル（menu/pointer）の試験。
 #include "menu/desktop_state.hpp"
+#include "menu/desktop_layout.hpp"
 #include "menu/pointer.hpp"
 #include <cstdio>
 
@@ -108,16 +109,17 @@ static void TestGeometry() {
 static void TestPointer() {
     Rig g;
     g.p.Reset(200, 120);
-    // 置いた瞬間は動かない・差分の倍率だけ動く
+    // 置いた瞬間は動かない・動いた向きに動く
     g.Step({0, true, 50, 50, false, false});
     CHECK(g.p.X() == 200 && g.p.Y() == 120);
     g.Step({0, true, 58, 54, false, false});
-    CHECK(g.p.X() == 200 + static_cast<int>(8 * kCursorGain) && g.p.Y() == 120 + static_cast<int>(4 * kCursorGain));
+    CHECK(g.p.X() > 200 && g.p.Y() > 120);
+    const int kept_x = g.p.X(), kept_y = g.p.Y();
     g.now += 300;
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0); // 長い接触はタップにしない
     // 指を置き直しても飛ばない
     g.Step({0, true, 300, 10, false, false});
-    CHECK(g.p.X() == 200 + static_cast<int>(8 * kCursorGain) && g.p.Y() == 120 + static_cast<int>(4 * kCursorGain));
+    CHECK(g.p.X() == kept_x && g.p.Y() == kept_y);
     g.Step({0, true, 300, 10, false, false});
     g.now += 300;
     g.Step({0, false, 0, 0, false, false});
@@ -158,10 +160,11 @@ static void TestPointer() {
     g.MoveTo(r.x + 40, r.y + 8);
     g.Step({0, false, 0, 0, true, false});
     CHECK(g.p.Grabbing());
-    g.MoveBy(10, 5, true); // カーソルは 10, 5 の倍率分動く
-    g.MoveBy(5, 0, true);  // さらに 5 の倍率分
-    CHECK(g.d.Find(id)->rect.x == r.x + static_cast<int>(15 * kCursorGain) &&
-          g.d.Find(id)->rect.y == r.y + static_cast<int>(5 * kCursorGain));
+    const int grab_x = g.p.X(), grab_y = g.p.Y();
+    g.MoveBy(10, 5, true);
+    g.MoveBy(5, 0, true);
+    CHECK(g.p.X() > grab_x && g.p.Y() > grab_y); // 窓はカーソルと同じだけ動く
+    CHECK(g.d.Find(id)->rect.x == r.x + g.p.X() - grab_x && g.d.Find(id)->rect.y == r.y + g.p.Y() - grab_y);
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && !g.p.Grabbing()); // つかみの確定はクリックにしない
 
     // 右の端をつかんで大きさ変更、ホバーは端
@@ -182,6 +185,78 @@ static void TestPointer() {
     CHECK(g.ClickR() == 1 && g.ev[0].hit.id == id && g.d.FrontId() == id);
 }
 
+// 窓の中の配置: 詳細の行・アイコンの当たり、スクロールの上限、戻るボタン、タスクバー。
+static void TestLayout() {
+    Window w;
+    w.rect = {52, 14, 250, 196};
+    const Rect c = ContentRect(w.rect);
+    CHECK(c.y == w.rect.y + kContentTop && c.y + c.height == w.rect.y + w.rect.height - kStatusHeight);
+    // 詳細: 行の帯の中は番号、行の間（帯の外の 1 画素）と範囲の外は -1
+    CHECK(ItemAt(w, false, 100, c.y + kRowsTop) == 0);
+    CHECK(ItemAt(w, false, 100, c.y + kRowsTop + kRowHeight) == -1);
+    CHECK(ItemAt(w, false, 100, c.y + kRowsTop + kRowPitch * 3 + 5) == 3);
+    CHECK(ItemAt(w, false, 100, c.y - 1) == -1 && ItemAt(w, false, 10, c.y + 10) == -1);
+    // スクロールした分だけずれる
+    w.place.scroll = kRowPitch * 2;
+    CHECK(ItemAt(w, false, 100, c.y + kRowsTop) == 2);
+    w.place.scroll = 0;
+    // 上限: 全部入るなら 0、入らなければ最後の行が見えるまで
+    CHECK(MaxScroll(w, false, 3) == 0);
+    CHECK(MaxScroll(w, false, 40) == ContentHeight(false, 40) - c.height && MaxScroll(w, false, 40) > 0);
+    // アイコン: 4 列、1 段 38
+    const int cw = IconColumnWidth(w.rect);
+    CHECK(ItemAt(w, true, w.rect.x + 5 + cw + 2, c.y + kIconsTop + 5) == 1);
+    CHECK(ItemAt(w, true, w.rect.x + 5 + 2, c.y + kIconsTop + kIconCell + 5) == kIconColumns);
+    CHECK(ItemAt(w, true, w.rect.x + 5 + 2, c.y + 1) == -1);
+    CHECK(MaxScroll(w, true, 7) == 0);
+    // 戻るボタンは住所の行の左端
+    CHECK(BackAt(w, w.rect.x + 6, w.rect.y + 2 + kTitleHeight + 7) && !BackAt(w, w.rect.x + 40, w.rect.y + 2 + kTitleHeight + 7));
+    TaskbarLayout bar;
+    bar.buttons[bar.count++] = {0, {8, 220, 40, 15}};
+    bar.buttons[bar.count++] = {5, {52, 220, 60, 15}};
+    CHECK(bar.At(10, 225) && bar.At(10, 225)->id == 0 && bar.At(60, 225)->id == 5 && !bar.At(200, 225));
+}
+
+// 加速: 揺れの幅の中は動かない。小さい（遅い）動きは小さく、大きい（速い）動きは大きく動く。
+static void TestAcceleration() {
+    const auto near = [](float a, float b) { return a - b < 1e-4f && b - a < 1e-4f; };
+    CHECK(near(AccelerationFactor(0), kSlowestFactor) && near(AccelerationFactor(kSlowMmPerSecond), 1.0f));
+    CHECK(near(AccelerationFactor(kFastMmPerSecond), 1.0f));
+    CHECK(near(AccelerationFactor(kFastMmPerSecond * 4), kFastestFactor) && near(AccelerationFactor(1e6f), kFastestFactor));
+    for (float v = 0; v < 400; v += 1) CHECK(AccelerationFactor(v + 1) + 1e-6f >= AccelerationFactor(v)); // 単調
+    Rig g;
+    g.p.Reset(200, 120);
+    // 揺れ: 1 画素の行き来では動かない
+    g.Step({0, true, 100, 100, false, false});
+    for (int i = 0; i < 10; ++i) g.Step({0, true, 100 + (i & 1), 100 + ((i >> 1) & 1), false, false});
+    CHECK(g.p.X() == 200 && g.p.Y() == 120);
+    g.now += 300;
+    g.Step({0, false, 0, 0, false, false});
+    // 同じ 40 画素でも、ゆっくり（1 フレーム 2 画素）より一度に（1 フレーム 40 画素）の方が大きく動く
+    g.p.Reset(100, 120);
+    g.Step({0, true, 100, 100, false, false});
+    for (int i = 1; i <= 20; ++i) g.Step({0, true, 100 + i * 2, 100, false, false});
+    const int slow = g.p.X() - 100;
+    g.now += 300;
+    g.Step({0, false, 0, 0, false, false});
+    g.p.Reset(100, 120);
+    g.Step({0, true, 100, 100, false, false});
+    g.Step({0, true, 140, 100, false, false});
+    const int fast = g.p.X() - 100;
+    CHECK(slow > 0 && fast * 2 > slow * 3);
+    // とてもゆっくり（1 フレーム 2 画素を 100ms ごと＝約 4mm/s）は等倍より小さく動く
+    g.now += 300;
+    g.Step({0, false, 0, 0, false, false});
+    g.p.Reset(100, 120);
+    g.Step({0, true, 100, 100, false, false});
+    for (int i = 1; i <= 20; ++i) {
+        g.now += 84;
+        g.Step({0, true, 100 + i * 2, 100, false, false});
+    }
+    const int crawl = g.p.X() - 100;
+    CHECK(crawl > 0 && crawl < slow);
+}
+
 // ダブルタップ長押し: 2 回目の指は R を押したままと同じ（題をつかんで動かし、離すと確定）。
 static void TestDoubleTapHold() {
     Rig g;
@@ -192,9 +267,10 @@ static void TestDoubleTapHold() {
     g.Step({0, false, 0, 0, false, false}); // タップ（題なのでクリックは出ない）
     g.Step({0, true, 50, 50, false, false});
     CHECK(g.p.Grabbing());
-    g.Step({0, true, 60, 55, false, false}); // カーソルは 10, 5 の倍率分動く
-    CHECK(g.d.Find(id)->rect.x == r.x + static_cast<int>(10 * kCursorGain) &&
-          g.d.Find(id)->rect.y == r.y + static_cast<int>(5 * kCursorGain));
+    const int grab_x = g.p.X(), grab_y = g.p.Y();
+    g.Step({0, true, 60, 55, false, false});
+    CHECK(g.p.X() > grab_x && g.p.Y() > grab_y);
+    CHECK(g.d.Find(id)->rect.x == r.x + g.p.X() - grab_x && g.d.Find(id)->rect.y == r.y + g.p.Y() - grab_y);
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && !g.p.Grabbing());
     // 間が空いた 2 回目はただの接触（タップ）
     g.MoveTo(r.x + 60, r.y + 60);
@@ -264,6 +340,8 @@ int main() {
     TestWindows();
     TestGeometry();
     TestPointer();
+    TestLayout();
+    TestAcceleration();
     TestDoubleTapHold();
     TestKeep();
     std::printf(failures ? "test_desktop: %d failures\n" : "test_desktop: ok\n", failures);

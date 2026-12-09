@@ -3159,6 +3159,41 @@
       ]
     },
     {
+      "name": "desktop-root",
+      "label": "デスクトップ / root のアイコン（見本 d1）",
+      "contains": [
+        "GOHAN",
+        "プレイヤー",
+        "個の項目",
+        "決定"
+      ]
+    },
+    {
+      "name": "desktop-details",
+      "label": "デスクトップ / 詳細の行（見本 d2）",
+      "contains": [
+        "GOHAN > プレイヤー",
+        "壁を通り抜ける",
+        "が適用待ち",
+        "1変更"
+      ]
+    },
+    {
+      "name": "desktop-two",
+      "label": "デスクトップ / 2 つの窓（見本 d4）",
+      "contains": [
+        "GOHAN",
+        "プレイヤー"
+      ]
+    },
+    {
+      "name": "desktop-resize",
+      "label": "デスクトップ / 右の端に乗る（見本 d6）",
+      "contains": [
+        "プレイヤー"
+      ]
+    },
+    {
       "name": "bar-new",
       "label": "下の帯 / 案（R 操作・START 設定）",
       "contains": [
