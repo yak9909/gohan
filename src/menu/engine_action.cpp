@@ -134,6 +134,20 @@ std::size_t Engine::Actions(u16 item, ItemAction *out) const {
     return n;
 }
 
+bool Engine::OpenHotkey(u16 item) {
+    if (!visible_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None ||
+        !Has(item) || Hidden(item) || Disabled(item) || InSettingsTree(item) ||
+        defs_[item].control == Control::Folder) return false;
+    ui_ = {UiKind::Key, item};
+    return true;
+}
+
+bool Engine::OpenActions(u16 item) {
+    if (!visible_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None || !Actions(item, nullptr)) return false;
+    ui_ = {UiKind::Actions, item};
+    return true;
+}
+
 bool Engine::RunAction(u16 item, ActionKind kind, u32 now) {
     ItemAction actions[kMaxActions];
     const auto count = Actions(item, actions);
@@ -294,6 +308,10 @@ void Engine::Poll() {
         NoticeEffect(notice, defs_[i].label, on);
         Emit(notice);
     }
+}
+
+void Engine::Update(u32 now, u16 held) {
+    Tick(now, held);
 }
 
 void Engine::Tick(u32 now, u16 held) {

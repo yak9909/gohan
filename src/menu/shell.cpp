@@ -35,7 +35,9 @@ void Shell::Step(u32 now, const Input &sensed, bool toggle) {
     const bool list_before = list_.Open();
     const DialogView before = ViewOf(engine_);
     // 開閉のボタンはエンジンに渡さない（ホットキーにも使えない）。
-    engine_.Frame(now, static_cast<u16>(input.held & ~key::Select));
+    const u16 engine_keys = static_cast<u16>(input.held & ~key::Select);
+    engine_.LegacyInput(now, engine_keys);
+    engine_.Update(now, engine_keys);
     // 設定画面の要求は、一覧の START でエンジンが出す。受けて設定画面の根へ入る（要求はそこで消える）。
     // R の操作のリストと並べ替えは要求を受けて開き、閉じるまでエンジンが要求を持つ（開いている間は一覧に入力を渡さない）。
     const auto request = engine_.Ui().kind;

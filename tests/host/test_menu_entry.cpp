@@ -225,9 +225,33 @@ void TriggerInputWhileClosed() {
     assert(!f.rig.shell.Modal());
     Demand(f.rig, false);
 }
+
+// 公開操作の対象は一覧の選択と異なっていても、描画から結果送信まで保持する。
+void EntryUsesRequestId() {
+    Fixture f;
+    const u16 selected = f.e().Selected(), folder = f.e().Folder();
+    const auto num = Idx(MenuId::Num);
+    f.e().Activate(num, f.rig.now);
+    f.rig.Frame();
+    assert(f.Draw().HasText("数"));
+    f.rig.Tap(key::Right);
+    f.rig.Tap(key::A);
+    assert(f.e().State(num).value == 15 && f.e().State(selected).value == 0);
+    assert(f.e().Selected() == selected && f.e().Folder() == folder);
+    f.e().Activate(num, f.rig.now);
+    f.rig.Frame();
+    f.rig.Tap(key::Right); f.rig.Tap(key::B);
+    assert(f.e().State(num).value == 15);
+    assert(f.e().OpenHotkey(num));
+    f.rig.Frame(); f.rig.Release(); // 全ボタンを離してから収集する
+    f.rig.Tap(key::ZR | key::Y);
+    assert(f.e().State(num).hotkey == (key::ZR | key::Y));
+    assert(f.e().Selected() == selected);
+}
 } // namespace
 
 int main() {
+    EntryUsesRequestId();
     NumberEntry();
     NumberIgnoresTouch();
     DecimalAndHex();

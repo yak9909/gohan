@@ -308,7 +308,8 @@ void Engine::Back(u32 now) {
 }
 
 void Engine::Activate(u16 item, u32 now) {
-    if (item == kNoItem) return;
+    if (!visible_ || dialog_ != DialogKind::None || ui_.kind != UiKind::None) return;
+    if (item != kFavoritesFolder && (!Has(item) || Hidden(item))) return;
     const ItemDef &d = Def(item);
     if (d.control == Control::Folder) {
         if (depth_ + 1 >= timing::kMaxDepth) return;
