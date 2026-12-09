@@ -30,7 +30,7 @@ enum Edge : std::uint8_t { EdgeNone = 0, EdgeLeft = 1, EdgeRight = 2, EdgeTop = 
 
 struct Place {
     u16 folder = kNoItem;
-    u16 scroll = 0;
+    u16 scroll = 0; // 中身の先頭からの画素（十字で連続して動く）
 };
 struct Window {
     u16 id = 0;        // 0 は空き

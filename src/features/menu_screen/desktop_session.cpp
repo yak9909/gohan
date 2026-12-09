@@ -16,7 +16,6 @@ u16 EngineFolder(u16 place) { return place == kRootFolder ? menu::kNoItem : plac
 // 窓の中の配置（段 4 で見本の値に仕上げる）。
 constexpr int kTitle = desk::kTitleHeight, kAddress = 15, kRowTop = 2 + kTitle + kAddress + 2, kRowPitch = 16;
 constexpr int kRowHeight = 15;
-constexpr unsigned kMaxRows = 9;
 
 // 色（0xAARRGGBB）。見本 B の値。不透明度の低い色は成分で書く。
 constexpr std::uint32_t Argb(unsigned a, unsigned r, unsigned g, unsigned b) { return a << 24 | r << 16 | g << 8 | b; }
@@ -42,11 +41,15 @@ int ItemAt(const desk::Rect &r, int y, int px) {
     const int dy = y - (r.y + kRowTop) + px;
     return dy < 0 || dy % kRowPitch >= kRowHeight ? -1 : dy / kRowPitch;
 }
-// 全体が見える行の数（スクロールの上限を決める）。
-unsigned VisibleRows(const desk::Rect &r) {
+// スクロールの上限（画素）。最後の行の下に 4 の空きを残して止める。
+int MaxScroll(const desk::Rect &r, int count) {
     const int room = r.height - kRowTop - 4;
-    return room < kRowHeight ? 0u : std::min<unsigned>(kMaxRows, static_cast<unsigned>((room - kRowHeight) / kRowPitch + 1));
+    const int content = count > 0 ? (count - 1) * kRowPitch + kRowHeight : 0;
+    return std::max(0, content - room);
 }
+// 十字のスクロールの速さ（画素/ミリ秒）。押し始めは遅く、kScrollRampMs かけて速くする。
+constexpr float kScrollSlow = 0.08f, kScrollFast = 0.32f;
+constexpr std::uint32_t kScrollRampMs = 600, kScrollMaxStepMs = 100;
 const char *FolderTitle(const menu::Engine &engine, u16 place) {
     return place == kRootFolder ? "GOHAN" : engine.Def(place).label;
 }
@@ -60,33 +63,31 @@ void DesktopSession::Open(const menu::Engine &engine, u16 held) {
     pointer_.Reset(200, 120);
     touch_armed_ = false;
     prev_held_ = held; // 開いた時に押されていたボタン（一覧を閉じた SELECT など）は、離すまで使わない
-    for (auto &s : smooth_) s = Smooth{};
-    for (unsigned i = 0; i < desktop_.Count(); ++i)
-        smooth_[i] = {desktop_.At(i).id, static_cast<float>(desktop_.At(i).place.scroll * kRowPitch)};
+    ignored_held_ = held;
+    scroll_dir_ = 0;
+    scroll_frac_ = 0;
     active_ = true;
 }
 
-float DesktopSession::ScrollPx(u16 id) const {
-    for (const auto &s : smooth_)
-        if (s.id == id) return s.px;
-    const desk::Window *w = desktop_.Find(id);
-    return w ? static_cast<float>(w->place.scroll * kRowPitch) : 0.0f;
-}
-
-// 表示の位置を、行の位置へ毎フレーム 4 割ずつ近づける（半画素より近ければ揃える）。
-void DesktopSession::StepScroll() {
-    Smooth next[desk::kWindowCapacity]{};
-    for (unsigned i = 0; i < desktop_.Count(); ++i) {
-        const desk::Window &w = desktop_.At(i);
-        const float target = static_cast<float>(w.place.scroll * kRowPitch);
-        float px = target;
-        for (const auto &s : smooth_)
-            if (s.id == w.id) px = s.px;
-        const float diff = target - px;
-        px = diff > -0.5f && diff < 0.5f ? target : px + diff * 0.4f;
-        next[i] = {w.id, px};
+void DesktopSession::StepScroll(std::uint32_t now, int dir, u16 target, const menu::Engine &engine) {
+    const std::uint32_t dt = std::min(now - last_now_, kScrollMaxStepMs);
+    last_now_ = now;
+    if (dir != scroll_dir_) { // 押し始め・向きの切り替え
+        scroll_dir_ = dir;
+        scroll_start_ = now;
+        scroll_frac_ = 0;
+        if (dir) scroll_frac_ = 1; // 押した瞬間から 1 画素動かす
     }
-    for (unsigned i = 0; i < desk::kWindowCapacity; ++i) smooth_[i] = next[i];
+    const desk::Window *w = dir ? desktop_.Find(target) : nullptr;
+    if (!w) return;
+    const float ramp = std::min(1.0f, static_cast<float>(now - scroll_start_) / kScrollRampMs);
+    scroll_frac_ += (kScrollSlow + (kScrollFast - kScrollSlow) * ramp) * static_cast<float>(dt);
+    const int step = static_cast<int>(scroll_frac_);
+    scroll_frac_ -= static_cast<float>(step);
+    u16 items[64];
+    const auto count = static_cast<int>(engine.Children(EngineFolder(w->place.folder), items, 64));
+    const int top = std::clamp(static_cast<int>(w->place.scroll) + dir * step, 0, MaxScroll(w->rect, count));
+    desktop_.SetScroll(w->id, static_cast<u16>(top));
 }
 
 void DesktopSession::Close() {
@@ -108,7 +109,7 @@ void DesktopSession::Click(const desk::PointerEvent &event, const menu::Engine &
         desktop_.Back(w->id);
         return;
     }
-    const int at = ItemAt(w->rect, event.y, static_cast<int>(ScrollPx(w->id) + 0.5f));
+    const int at = ItemAt(w->rect, event.y, w->place.scroll);
     if (at < 0) return;
     u16 items[64];
     const auto n = engine.Children(EngineFolder(w->place.folder), items, 64);
@@ -143,20 +144,16 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     menu::desktop::PointerEvent events[menu::desktop::Pointer::kMaxEvents];
     const unsigned n = pointer_.Step(in, desktop_, events);
     for (unsigned i = 0; i < n; ++i) Click(events[i], engine);
-    // 十字キー（カーソルの下の窓、無ければ前面の窓）: 上下でスクロール、左で戻る、右で進む。
+    // 十字キー（カーソルの下の窓、無ければ前面の窓）: 上下は押している間スクロール、左で戻る、右で進む。
     const auto hover = pointer_.Hover(desktop_);
     const u16 target = hover.id ? hover.id : desktop_.FrontId();
     if (pressed & ui::input::button::Left) desktop_.Back(target);
     if (pressed & ui::input::button::Right) desktop_.Forward(target);
-    const int dir = (pressed & ui::input::button::Down) ? 1 : (pressed & ui::input::button::Up) ? -1 : 0;
-    if (const desk::Window *w = dir ? desktop_.Find(target) : nullptr) {
-        u16 items[64];
-        const auto count = static_cast<int>(engine.Children(EngineFolder(w->place.folder), items, 64));
-        const int rows = static_cast<int>(VisibleRows(w->rect));
-        const int top = std::clamp(static_cast<int>(w->place.scroll) + dir, 0, std::max(0, count - rows));
-        desktop_.SetScroll(w->id, static_cast<u16>(top));
-    }
-    StepScroll();
+    // 開いた時から押されていたボタン（prev_held_ の初期値）は、離すまで使わない。
+    const u16 usable = static_cast<u16>(pad.buttons & ~ignored_held_);
+    ignored_held_ &= static_cast<u16>(pad.buttons);
+    const int dir = (usable & ui::input::button::Down) ? 1 : (usable & ui::input::button::Up) ? -1 : 0;
+    StepScroll(now, dir, target, engine);
     return false;
 }
 
@@ -194,7 +191,7 @@ void DesktopSession::DrawTop(renderer::Canvas &canvas, const menu::Engine &engin
         canvas.BeginClip({content.x, content.y, content.width, content.height});
         u16 items[64];
         const auto n = engine.Children(EngineFolder(w.place.folder), items, 64);
-        const int px = static_cast<int>(ScrollPx(w.id) + 0.5f);
+        const int px = w.place.scroll;
         const int hover_item = hover.id == w.id && hover.part == desk::Part::Content ? ItemAt(r, pointer_.Y(), px) : -1;
         for (unsigned j = static_cast<unsigned>(px / kRowPitch); j < n; ++j) {
             const u16 item = items[j];

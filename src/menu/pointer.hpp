@@ -1,12 +1,15 @@
 #pragma once
 #include "menu/desktop_state.hpp"
 
-// 下画面のドラッグで動くカーソルと、R（左ボタン）・L（右ボタン）・タップ（docs/design/desktop.md 第 3.2 節）。
+// 下画面のドラッグで動くカーソルと、R（左ボタン）・L（右ボタン）・タップ・ダブルタップ長押し
+// （docs/design/desktop.md 第 3.2 節）。
 // 生の座標と時刻を受ける純粋な状態機械。窓の移動・大きさ変更はここで Desktop に反映し、
 // クリック・右クリック・閉じるは出来事として返す（項目の決定は呼び出し側）。
 namespace gohan::menu::desktop {
-inline constexpr float kCursorGain = 2.0f;     // 下画面の移動量 → 上画面（2026-12-09 利用者: 1.25 から上げた）
+inline constexpr float kCursorGain = 3.0f;     // 下画面の移動量 → 上画面（2026-12-09 利用者: 1.25→2→3 と上げた）
 inline constexpr u32 kTapMilliseconds = 200;
+// タップの後、この間に置いた指は「押したまま」（R を押している間と同じ）。離すと R を離したのと同じ。
+inline constexpr u32 kDoubleTapMilliseconds = 300;
 inline constexpr int kTapSlop = 4;             // タップと見なす動きの上限（画素、縦横の和）
 inline constexpr int kScreenWidth = 400, kScreenHeight = 240;
 
@@ -49,6 +52,9 @@ class Pointer {
     bool touching_ = false;
     int last_x_ = 0, last_y_ = 0, moved_ = 0;
     u32 touch_start_ = 0;
+    u32 last_tap_ = 0;
+    bool tapped_ = false;     // 直前の接触がタップだった（last_tap_ が有効）
+    bool touch_held_ = false; // ダブルタップの 2 回目の接触で押している
     bool r_prev_ = false, l_prev_ = false;
     bool pressed_ = false; // 押下中（つかみ以外）
     Hit press_{};
