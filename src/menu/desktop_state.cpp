@@ -101,15 +101,38 @@ bool Desktop::Navigate(u16 id, u16 folder) {
     }
     w.history[w.depth++] = w.place;
     w.place = {folder, 0};
+    for (auto &p : w.forward) p = Place{}; // 新しく進んだら「進む」は消える
+    w.forward_depth = 0;
     return true;
 }
+
+namespace {
+void Push(Place *stack, std::uint8_t &depth, const Place &place) {
+    if (depth == kHistoryDepth) {
+        for (unsigned j = 0; j + 1 < kHistoryDepth; ++j) stack[j] = stack[j + 1];
+        --depth;
+    }
+    stack[depth++] = place;
+}
+} // namespace
 
 bool Desktop::Back(u16 id) {
     const int i = IndexOf(id);
     if (i < 0 || !windows_[i].depth) return false;
     Window &w = windows_[i];
+    Push(w.forward, w.forward_depth, w.place);
     w.place = w.history[--w.depth];
     w.history[w.depth] = Place{};
+    return true;
+}
+
+bool Desktop::Forward(u16 id) {
+    const int i = IndexOf(id);
+    if (i < 0 || !windows_[i].forward_depth) return false;
+    Window &w = windows_[i];
+    Push(w.history, w.depth, w.place);
+    w.place = w.forward[--w.forward_depth];
+    w.forward[w.forward_depth] = Place{};
     return true;
 }
 
@@ -188,6 +211,11 @@ bool Desktop::Restore(const Snapshot &snapshot, bool (*folder_ok)(u16), u16 root
             if (w.history[j].folder != kNoItem && folder_ok(w.history[j].folder))
                 clean.history[clean.depth++] = w.history[j];
         for (unsigned j = clean.depth; j < kHistoryDepth; ++j) clean.history[j] = Place{};
+        clean.forward_depth = 0;
+        for (unsigned j = 0; j < std::min<unsigned>(w.forward_depth, kHistoryDepth); ++j)
+            if (w.forward[j].folder != kNoItem && folder_ok(w.forward[j].folder))
+                clean.forward[clean.forward_depth++] = w.forward[j];
+        for (unsigned j = clean.forward_depth; j < kHistoryDepth; ++j) clean.forward[j] = Place{};
         // 場所が無効なら、いちばん近い有効な親（履歴の上）か root へ戻す。
         if (clean.place.folder == kNoItem || !folder_ok(clean.place.folder)) {
             if (clean.depth) clean.place = clean.history[--clean.depth], clean.history[clean.depth] = Place{};

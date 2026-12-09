@@ -5,7 +5,7 @@
 // 生の座標と時刻を受ける純粋な状態機械。窓の移動・大きさ変更はここで Desktop に反映し、
 // クリック・右クリック・閉じるは出来事として返す（項目の決定は呼び出し側）。
 namespace gohan::menu::desktop {
-inline constexpr float kCursorGain = 1.25f;    // 下画面の移動量 → 上画面
+inline constexpr float kCursorGain = 2.0f;     // 下画面の移動量 → 上画面（2026-12-09 利用者: 1.25 から上げた）
 inline constexpr u32 kTapMilliseconds = 200;
 inline constexpr int kTapSlop = 4;             // タップと見なす動きの上限（画素、縦横の和）
 inline constexpr int kScreenWidth = 400, kScreenHeight = 240;
@@ -28,6 +28,7 @@ class Pointer {
   public:
     static constexpr unsigned kMaxEvents = 2;
     void Reset(int x, int y); // 開いた時。押下・接触・つかみを消す
+    void Warp(int x, int y);  // 位置だけを置く（押下・つかみは残す。試験と、将来の位置合わせ用）
     // 1 フレーム。返り値は out に書いた出来事の数。
     unsigned Step(const PointerInput &input, Desktop &desktop, PointerEvent *out);
     int X() const { return static_cast<int>(x_); }

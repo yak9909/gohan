@@ -31,15 +31,10 @@ struct Rig {
         Step({0, false, 0, 0, r, false});
     }
     void MoveTo(int x, int y, bool r = false) {
-        // 1.25 倍で割り切れない分は小さく何度か動かす
-        for (int i = 0; i < 4 && (p.X() != x || p.Y() != y); ++i) {
-            const int dx = static_cast<int>((x - p.X()) / kCursorGain), dy = static_cast<int>((y - p.Y()) / kCursorGain);
-            if (!dx && !dy) {
-                MoveBy(x > p.X() ? 1 : x < p.X() ? -1 : 0, y > p.Y() ? 1 : y < p.Y() ? -1 : 0, r);
-                continue;
-            }
-            MoveBy(dx, dy, r);
-        }
+        // 倍率で割り切れる分は下画面で動かし、残り（奇数の端数）は位置合わせで置く。
+        const int dx = static_cast<int>((x - p.X()) / kCursorGain), dy = static_cast<int>((y - p.Y()) / kCursorGain);
+        if (dx || dy) MoveBy(dx, dy, r);
+        p.Warp(x, y);
     }
     unsigned ClickR() {
         Step({0, false, 0, 0, true, false});
@@ -63,6 +58,11 @@ static void TestWindows() {
     CHECK(d.SetScroll(a, 5) && d.Navigate(a, kWallet));
     CHECK(d.Back(a) && d.Find(a)->place.folder == kPlayer && d.Find(a)->place.scroll == 5);
     CHECK(d.Back(a) && d.Find(a)->place.folder == kRoot && !d.Back(a));
+    // 進む: 戻った順の逆にたどる。新しく進むと「進む」は消える
+    CHECK(d.Forward(a) && d.Find(a)->place.folder == kPlayer && d.Find(a)->place.scroll == 5);
+    CHECK(d.Forward(a) && d.Find(a)->place.folder == kWallet && !d.Forward(a));
+    CHECK(d.Back(a) && d.Find(a)->forward_depth == 1);
+    CHECK(d.Navigate(a, kRoot) && d.Find(a)->forward_depth == 0 && !d.Forward(a));
     for (u16 i = 0; i < 20; ++i) d.Navigate(a, static_cast<u16>(10 + i)); // 深さの上限
     CHECK(d.Find(a)->depth == kHistoryDepth);
     CHECK(d.Close(b) && d.Count() == 1 && !d.Find(b) && !d.Close(b));
@@ -112,12 +112,12 @@ static void TestPointer() {
     g.Step({0, true, 50, 50, false, false});
     CHECK(g.p.X() == 200 && g.p.Y() == 120);
     g.Step({0, true, 58, 54, false, false});
-    CHECK(g.p.X() == 210 && g.p.Y() == 125);
+    CHECK(g.p.X() == 216 && g.p.Y() == 128); // 差分 ×2
     g.now += 300;
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0); // 長い接触はタップにしない
     // 指を置き直しても飛ばない
     g.Step({0, true, 300, 10, false, false});
-    CHECK(g.p.X() == 210 && g.p.Y() == 125);
+    CHECK(g.p.X() == 216 && g.p.Y() == 128);
     g.Step({0, true, 300, 10, false, false});
     g.now += 300;
     g.Step({0, false, 0, 0, false, false});
@@ -158,8 +158,8 @@ static void TestPointer() {
     g.MoveTo(r.x + 40, r.y + 8);
     g.Step({0, false, 0, 0, true, false});
     CHECK(g.p.Grabbing());
-    g.MoveBy(16, 8, true); // カーソルは 20, 10 動く
-    g.MoveBy(8, 0, true);  // さらに 10
+    g.MoveBy(10, 5, true); // カーソルは 20, 10 動く
+    g.MoveBy(5, 0, true);  // さらに 10
     CHECK(g.d.Find(id)->rect.x == r.x + 30 && g.d.Find(id)->rect.y == r.y + 10);
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0 && !g.p.Grabbing()); // つかみの確定はクリックにしない
 
