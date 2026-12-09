@@ -302,17 +302,37 @@ static void TestDoubleTapHold() {
     g.Step({0, true, 50, 50, false, false});
     CHECK(!g.p.Grabbing());
     CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
-    // 押したままの間に中身が変わった（十字で戻った）時は、離してもクリックにしない
+    // クリックは押した物と同じ物の上で離した時だけ。物は呼び出し側が答える（ここでは 20 画素ごとの行と、場所の番号）。
+    static int place = 0;
+    g.p.SetTargetResolver([](void *, const Hit &hit, int, int y) -> u32 {
+        return hit.part == Part::Content ? u32(place) << 16 | u32(y / 20 + 1) : 0;
+    }, nullptr);
+    // 押したまま別の行へ動いて離す → クリックにしない（ダブルタップ長押しでも R でも同じ）
     g.now += kDoubleTapMilliseconds + 50;
+    g.MoveTo(r.x + 60, r.y + 60);
     g.Step({0, true, 50, 50, false, false});
     g.Step({0, false, 0, 0, false, false}); // タップ（クリック）
     g.Step({0, true, 50, 50, false, false}); // 直後 → 押したまま
-    g.p.CancelPress();
+    g.Step({0, true, 50, 70, false, false}); // 下の行へ
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
-    // R でも同じ
+    g.MoveTo(r.x + 60, r.y + 60);
     g.Step({0, false, 0, 0, true, false});
-    g.p.CancelPress();
+    g.p.Warp(r.x + 60, r.y + 100);
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
+    // 押したまま中身が変わった（戻った）→ 同じ位置でも物が違うのでクリックにしない
+    g.p.Warp(r.x + 60, r.y + 60);
+    g.Step({0, false, 0, 0, true, false});
+    place = 1;
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
+    // 同じ物の上で押して離す → クリック
+    g.Step({0, false, 0, 0, true, false});
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click);
+    // 物の無い所（0）はつかむ
+    g.p.SetTargetResolver([](void *, const Hit &, int, int) -> u32 { return 0; }, nullptr);
+    g.Step({0, false, 0, 0, true, false});
+    CHECK(g.p.Grabbing());
+    g.Step({0, false, 0, 0, false, false});
+    g.p.SetTargetResolver(nullptr, nullptr);
     // 右クリックのメニューの上: 題の上でもつかまず、前にも出さず、離した所のクリック（当たりは空）だけ
     g.p.SetOverlay(true);
     g.MoveTo(r.x + 40, r.y + 8);

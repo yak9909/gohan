@@ -48,12 +48,10 @@ class Pointer {
     int X() const { return static_cast<int>(x_); }
     int Y() const { return static_cast<int>(y_); }
     bool Grabbing() const { return grab_.id != 0; }
-    // 押している間に窓の中身が変わった（十字で戻る・進む・スクロール）時に呼ぶ。離してもクリックにしない。
-    // つかみ（移動・大きさ変更）はそのまま続ける。
-    void CancelPress() { pressed_ = false; }
-    // 窓の中身の空いた所（項目・ボタンの無い所）を、題と同じくつかんで動かせるかを呼び出し側が答える。
-    using EmptyTest = bool (*)(void *context, const Hit &hit, int x, int y);
-    void SetEmptyTest(EmptyTest test, void *context) { empty_test_ = test; empty_context_ = context; }
+    // (x, y) にある物（項目・戻るボタン・タスクバーのボタンなど）を呼び出し側が答える。同じ物は同じ値、
+    // 物の無い所は 0。クリックは押した物と離した物が同じ時だけ。窓の中身の 0 は題と同じくつかんで動かす。
+    using TargetResolver = u32 (*)(void *context, const Hit &hit, int x, int y);
+    void SetTargetResolver(TargetResolver resolve, void *context) { target_of_ = resolve; target_context_ = context; }
     // 右クリックのメニューが開いている間: 押しても窓をつかまず・前に出さず、離した所のクリック（当たりは空）だけを出す。
     void SetOverlay(bool on) { overlay_ = on; }
     // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
@@ -82,8 +80,10 @@ class Pointer {
     Hit press_{};
     Grab grab_{};
     bool overlay_ = false;
-    EmptyTest empty_test_ = nullptr;
-    void *empty_context_ = nullptr;
+    TargetResolver target_of_ = nullptr;
+    void *target_context_ = nullptr;
+    u32 press_target_ = 0;
+    u32 Resolve(const Hit &hit) const;
     void Press(Desktop &desktop);
     unsigned Release(Desktop &desktop, PointerEvent *out);
 };

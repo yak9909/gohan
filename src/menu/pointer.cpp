@@ -41,8 +41,9 @@ void Pointer::Press(Desktop &desktop) {
     const Hit hit = desktop.HitTest(X(), Y());
     if (hit.id)
         desktop.Front(hit.id); // 前に出すクリックは、中身にもそのまま作用する
-    // 中身の空いた所は題と同じ（つかんで動かす）。
-    const bool empty = hit.part == Part::Content && empty_test_ && empty_test_(empty_context_, hit, X(), Y());
+    // 押した物（項目・ボタン）を覚える。中身の空いた所（物が無い）は題と同じくつかんで動かす。
+    const u32 target = Resolve(hit);
+    const bool empty = hit.part == Part::Content && target == 0;
     if (hit.part == Part::Title || hit.part == Part::Edge || empty) {
         const Window *w = desktop.Find(hit.id);
         grab_ = {hit.id, empty ? Part::Title : hit.part, hit.edges, w ? w->rect : Rect{}, X(), Y()};
@@ -50,6 +51,12 @@ void Pointer::Press(Desktop &desktop) {
     }
     pressed_ = true;
     press_ = hit;
+    press_target_ = target;
+}
+
+u32 Pointer::Resolve(const Hit &hit) const {
+    // 答える者が無ければ、窓の中身は全体で 1 つの物（空きは無い）。
+    return target_of_ ? target_of_(target_context_, hit, X(), Y()) : 1;
 }
 
 unsigned Pointer::Release(Desktop &desktop, PointerEvent *out) {
@@ -64,9 +71,11 @@ unsigned Pointer::Release(Desktop &desktop, PointerEvent *out) {
         out[0] = {EventKind::Click, Hit{}, X(), Y()};
         return 1;
     }
+    // クリックは、押した物と同じ物の上で離した時だけ。窓・部分・中の物（項目・ボタン）まで同じであること。
+    // 押している間に中身が変わった（戻る・スクロール・別の項目へ動いた）なら、離した所の物は押した物と違う。
     const Hit hit = desktop.HitTest(X(), Y());
-    if (hit.id != press_.id || hit.part != press_.part)
-        return 0; // 押した所と違う所で離したら何もしない
+    if (hit.id != press_.id || hit.part != press_.part || Resolve(hit) != press_target_)
+        return 0;
     if (hit.part == Part::Close) {
         out[0] = {EventKind::Close, hit, X(), Y()};
         return 1;

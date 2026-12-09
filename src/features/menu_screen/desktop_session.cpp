@@ -14,6 +14,7 @@ using menu::u16;
 constexpr u16 kRootFolder = 0xFFFE;
 u16 EngineFolder(u16 place) { return place == kRootFolder ? menu::kNoItem : place; }
 constexpr std::size_t kChildren = 64;
+constexpr menu::u32 kTaskTarget = 1u << 31; // タスクバーの物の印（窓の中の物と重ならない）
 
 // 十字のスクロールの速さ（画素/ミリ秒）。押し始めは遅く、kScrollRampMs かけて速くする。
 constexpr float kScrollSlow = 0.08f, kScrollFast = 0.32f;
@@ -33,14 +34,23 @@ void DesktopSession::Open(const menu::Engine &engine, u16 held) {
     if (!has_kept_ || !desktop_.Restore(kept_, FolderOk, kRootFolder) || !desktop_.Count())
         desktop_.Open(kRootFolder, desk::kRootRect);
     pointer_.Reset(200, 120);
-    pointer_.SetEmptyTest([](void *context, const desk::Hit &hit, int x, int y) {
+    // (x, y) の物: 窓の中なら {窓, フォルダ, 項目}（戻るボタンは専用の値）、タスクバーならボタン。無ければ 0。
+    // 押した物と離した物が同じ時だけクリックになる（押している間に戻る・スクロール・別の項目へ動いたら違う物）。
+    pointer_.SetTargetResolver([](void *context, const desk::Hit &hit, int x, int y) -> menu::u32 {
         auto &self = *static_cast<DesktopSession *>(context);
+        if (hit.part == desk::Part::Background) {
+            const desk::TaskButton *b = y >= desk::kTaskbar.y ? self.taskbar_.At(x, y) : nullptr;
+            return y < desk::kTaskbar.y ? 0u : b ? kTaskTarget | (b->id + 1u) : kTaskTarget; // 空いた所も 1 つの物
+        }
         const desk::Window *w = self.desktop_.Find(hit.id);
-        if (!w || !folder_engine || desk::BackAt(*w, x, y)) return false;
+        if (hit.part != desk::Part::Content || !w || !folder_engine) return 0;
+        const menu::u32 base = menu::u32(w->id) << 24 | menu::u32(w->place.folder & 0xFFFu) << 12;
+        if (desk::BackAt(*w, x, y)) return base | 0xFFFu;
         const int at = desk::ItemAt(*w, w->place.folder == kRootFolder, x, y);
         u16 items[kChildren];
         const auto n = folder_engine->Children(EngineFolder(w->place.folder), items, kChildren);
-        return at < 0 || static_cast<std::size_t>(at) >= n; // 項目の上でなければ空き
+        if (at < 0 || static_cast<std::size_t>(at) >= n) return 0; // 空き
+        return base | ((items[at] + 1u) & 0xFFFu);
     }, this);
     touch_armed_ = false;
     prev_held_ = held; // 開いた時に押されていたボタン（一覧を閉じた SELECT など）は、離すまで使わない
@@ -216,7 +226,6 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
         tip_pinned_ = false;
         ignored_held_ = static_cast<u16>(pad.buttons);
         touch_armed_ = false;
-        pointer_.CancelPress();
         return false;
     }
     if (select || (pressed & ui::input::button::Select)) { Close(); return true; }
@@ -260,8 +269,7 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     const u16 before = w ? w->place.scroll : 0;
     if (!context_.open) StepScroll(now, dir, target, engine); // メニューの間はスクロールしない
     if (w && desktop_.Find(target) && desktop_.Find(target)->place.scroll != before) changed = true;
-    // 押している間（R・ダブルタップ長押し）に中身が変わったら、離しても前の所の項目を決定しない。
-    if (changed) { pointer_.CancelPress(); context_.open = false; }
+    if (changed) context_.open = false; // 中身が変わったらメニューの対象も無くなる
     // 対象の窓が閉じた・場所が変わったメニューは閉じる。
     if (context_.open) {
         const desk::Window *cw = desktop_.Find(context_.window);
