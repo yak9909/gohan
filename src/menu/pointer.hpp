@@ -54,6 +54,12 @@ class Pointer {
     void SetTargetResolver(TargetResolver resolve, void *context) { target_of_ = resolve; target_context_ = context; }
     // 右クリックのメニューが開いている間: 押しても窓をつかまず・前に出さず、離した所のクリック（当たりは空）だけを出す。
     void SetOverlay(bool on) { overlay_ = on; }
+    // 直前の Step で起きた事（音を鳴らすため）。down・up はボタン（R・L・タップ・ダブルタップ長押し）の押す・離す、
+    // tap はタップ（押すと離すが同じフレーム）、touch は下画面に指を置いた。
+    struct Edges { bool down = false, up = false, tap = false, touch = false; };
+    Edges LastEdges() const { return edges_; }
+    // 指の速さ（mm/s）。触れていなければ 0。
+    float Speed() const { return touching_ ? velocity_ : 0.0f; }
     // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
     Hit Hover(const Desktop &desktop) const;
 
@@ -80,6 +86,7 @@ class Pointer {
     Hit press_{};
     Grab grab_{};
     bool overlay_ = false;
+    Edges edges_{};
     TargetResolver target_of_ = nullptr;
     void *target_context_ = nullptr;
     u32 press_target_ = 0;

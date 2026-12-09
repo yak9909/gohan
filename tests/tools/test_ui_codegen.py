@@ -97,6 +97,8 @@ def part_color_keys(name):
     }
     if name in fixed:
         return fixed[name]
+    if name.startswith('cursor.'):
+        return ['color.desktop.cursor.edge', 'color.desktop.cursor.fill', 'color.desktop.cursor.shadow']
     if name.startswith('pill.'):
         state = name.split('.')[1]
         pending = state.startswith('pending_')

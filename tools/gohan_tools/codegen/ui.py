@@ -134,6 +134,10 @@ def sprites(v):
     add('star', ascii_image(shapes.STAR, {'K': color('star.edge'), 'W': color('star.fill')}))
     add('star.white', ascii_image(shapes.STAR, {'K': white, 'W': white}))
     add('pointer', ascii_image(shapes.POINTER, {'W': white}))
+    # デスクトップのカーソル（矢印と両向き矢印。黒の縁・白・影）。
+    for name, rows in shapes.CURSORS.items():
+        add(name, ascii_image(rows, {'K': color('desktop.cursor.edge'), 'W': color('desktop.cursor.fill'),
+                                     'S': color('desktop.cursor.shadow')}))
     # 複数選択の箱（D.12.4）。非選択は OFF・ON のスイッチと同じ色、選択中（緑の帯の上）は白。
     # ring・solid は白の型で、頂点色を付けて使う（縁だけ・中だけ）。
     def check(edge, fill, mark=None):
