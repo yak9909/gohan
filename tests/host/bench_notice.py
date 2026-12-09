@@ -37,6 +37,7 @@ def main():
                *sorted((tree / 'src/ui/renderer').glob('*.cpp')),
                *sorted((tree / 'src/game').glob('title_background*.cpp')), *sorted((tree / 'src/game').glob('romfs*.cpp')),
                *[tree / f'src/game/lyt/{name}.cpp' for name in ('engine', 'scene', 'nodes', 'recording_resources')],
+               tree / 'src/game/game_font.cpp',
                out / 'gen/menu_table.cpp']
     executable = out / ('bench_notice.exe' if os.name == 'nt' else 'bench_notice')
     flags = ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-fno-rtti', '-fno-exceptions', '-pthread']

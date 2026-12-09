@@ -442,6 +442,14 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+[[item.item]]
+id = "dev.game_font"
+label = "ゲームの書体"
+desc = "メニューの字を、ゲームの書体（大きさ 0.5625）に切り替えます。もう一度で戻します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 # 設定画面（START で開く）。一覧の根とは別の列に生成する。構成は docs/design/menu-item-actions.md の 5 節。
 [[settings]]
 id      = "settings"

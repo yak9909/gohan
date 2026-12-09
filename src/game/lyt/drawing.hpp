@@ -6,7 +6,10 @@
 namespace gohan::game::lyt {
 // プラグイン独自の描画指示。ゲームのオブジェクトの配置を表す型ではない。
 enum class Screen : unsigned { Top, Bottom };
-enum class Font : unsigned { Main, Numeric };
+// Game はゲームが読み込み済みの通常の書体を借りる。Game の時だけ Command::scale は 16 分の 1 単位
+// （9 なら 0.5625 倍）。Main・Numeric の scale は整数倍。
+enum class Font : unsigned { Main, Numeric, Game };
+inline constexpr unsigned GameFontScaleUnit = 16;
 enum class Kind : unsigned { Rectangle, Text, Image, Repeat };
 enum class Texture : unsigned { Ui, DashHorizontal, DashVertical, TitleAlpha, TitleLuminance, TitleWindow, TitleSelection, TitleSelectionBack, TitleSelection2, TitleSelection3, TitleSelection4, TitleSelection5, TitleSelection6, TitleSelection7, TitleSelection8, TitleSelection9, Count };
 static_assert(static_cast<unsigned>(Texture::Count) - static_cast<unsigned>(Texture::TitleSelection) ==

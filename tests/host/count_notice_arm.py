@@ -33,7 +33,8 @@ def main():
     sources = [root / 'tests/host/bench_notice_arm.cpp', tree / 'src/core/utf.cpp',
                *[tree / f'src/menu/{name}.cpp' for name in ('surface', 'notices')],
                *[tree / f'src/ui/renderer/{name}.cpp' for name in
-                 ('clip', 'font_resource', 'image', 'picture', 'slots', 'text')]]
+                 ('clip', 'font_resource', 'image', 'picture', 'slots', 'text')],
+               tree / 'src/game/game_font.cpp']
     flags = ['-std=c++20', '-Os', '-march=armv6k', '-mtune=mpcore', '-marm', '-mfloat-abi=hard',
              '-fno-rtti', '-fno-exceptions', '-ffunction-sections', '-fdata-sections',
              '-fno-threadsafe-statics', '-nostartfiles', '-specs=nosys.specs',
