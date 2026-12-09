@@ -48,8 +48,7 @@ bool enable_requested = false;
 bool drawn = false;
 // デスクトップ型メニュー（段 3、開発版の入口から開く）。下画面はタッチパッド。
 DesktopSession desktop;
-renderer::Canvas bottom_canvas;
-bool bottom_drawn = false;
+bool bottom_drawn = false; // 下画面も canvas で描く（Canvas は両方の画面を持ち、Begin は選んだ画面だけを空にする）
 namespace block = core::input_block;
 core::SpinMutex demand_mutex;
 core::Signal running;
@@ -210,9 +209,9 @@ void FrameStep() {
     }
     // 下画面: 借りている間はタッチパッド。閉じる時は空の画面を確定してから資源を返す。
     if (desktop.WantsBottom() || bottom_drawn) {
-        bottom_canvas.Begin(renderer::Screen::Bottom);
-        if (desktop.WantsBottom()) desktop.DrawBottom(bottom_canvas);
-        if (renderer::Commit(bottom_canvas, renderer::Screen::Bottom)) bottom_drawn = desktop.WantsBottom();
+        canvas.Begin(renderer::Screen::Bottom);
+        if (desktop.WantsBottom()) desktop.DrawBottom(canvas);
+        if (renderer::Commit(canvas, renderer::Screen::Bottom)) bottom_drawn = desktop.WantsBottom();
     }
     if (!bottom_drawn) desktop.BottomCleared();
     SaveStep(now);
