@@ -1,0 +1,58 @@
+#pragma once
+#include "menu/desktop_state.hpp"
+
+// 下画面のドラッグで動くカーソルと、R（左ボタン）・L（右ボタン）・タップ（docs/design/desktop.md 第 3.2 節）。
+// 生の座標と時刻を受ける純粋な状態機械。窓の移動・大きさ変更はここで Desktop に反映し、
+// クリック・右クリック・閉じるは出来事として返す（項目の決定は呼び出し側）。
+namespace gohan::menu::desktop {
+inline constexpr float kCursorGain = 1.25f;    // 下画面の移動量 → 上画面
+inline constexpr u32 kTapMilliseconds = 200;
+inline constexpr int kTapSlop = 4;             // タップと見なす動きの上限（画素、縦横の和）
+inline constexpr int kScreenWidth = 400, kScreenHeight = 240;
+
+struct PointerInput {
+    u32 now = 0;
+    bool touching = false;
+    int touch_x = 0, touch_y = 0; // 下画面の座標
+    bool r = false, l = false;    // 押している間 true
+};
+
+enum class EventKind : std::uint8_t { None, Click, RightClick, Close };
+struct PointerEvent {
+    EventKind kind = EventKind::None;
+    Hit hit{};      // Click は離した所、RightClick は押した所
+    int x = 0, y = 0;
+};
+
+class Pointer {
+  public:
+    static constexpr unsigned kMaxEvents = 2;
+    void Reset(int x, int y); // 開いた時。押下・接触・つかみを消す
+    // 1 フレーム。返り値は out に書いた出来事の数。
+    unsigned Step(const PointerInput &input, Desktop &desktop, PointerEvent *out);
+    int X() const { return static_cast<int>(x_); }
+    int Y() const { return static_cast<int>(y_); }
+    bool Grabbing() const { return grab_.id != 0; }
+    // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
+    Hit Hover(const Desktop &desktop) const;
+
+  private:
+    struct Grab {
+        u16 id = 0;
+        Part part = Part::Background;
+        std::uint8_t edges = EdgeNone;
+        Rect start{};
+        int cursor_x = 0, cursor_y = 0;
+    };
+    float x_ = 200, y_ = 120;
+    bool touching_ = false;
+    int last_x_ = 0, last_y_ = 0, moved_ = 0;
+    u32 touch_start_ = 0;
+    bool r_prev_ = false, l_prev_ = false;
+    bool pressed_ = false; // 押下中（つかみ以外）
+    Hit press_{};
+    Grab grab_{};
+    void Press(Desktop &desktop);
+    unsigned Release(Desktop &desktop, PointerEvent *out);
+};
+} // namespace gohan::menu::desktop
