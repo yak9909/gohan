@@ -450,6 +450,63 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+# 公共事業の操作（置く・消す・動かす・当たり判定の作り直し）を、エディター無しで試す。
+[[item.item]]
+id = "dev.works"
+label = "公共事業"
+desc = "建物を置く・消す・動かす操作を試します。村の屋外で使います。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.place"
+label = "足元に置く"
+desc = "入力した番号の建物を足元に置きます。その場で作れない建物は部屋を読み直します。"
+control = "action"
+behavior = "trigger"
+input = "hex"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.nearest"
+label = "近くの建物を選ぶ"
+desc = "足元に一番近い建物（役場・店・家も含む）を選びます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.remove"
+label = "選んだ建物を消す"
+desc = "選んだ建物を消し、当たり判定を直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.move"
+label = "選んだ建物を足元へ"
+desc = "選んだ建物を足元へ動かし、当たり判定を直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.rebuild"
+label = "当たり判定を作り直す"
+desc = "建物表は変えずに、当たり判定と占有だけを作り直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.capacity"
+label = "設置の余裕"
+desc = "建物表の使用数、新しい種類の残り、建物用の空きメモリを通知します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 # 設定画面（START で開く）。一覧の根とは別の列に生成する。構成は docs/design/menu-item-actions.md の 5 節。
 [[settings]]
 id      = "settings"

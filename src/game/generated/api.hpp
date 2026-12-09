@@ -1570,6 +1570,54 @@ inline constexpr std::uintptr_t BsMenuTab_MapSyncTabsInUpdate_addr = 0x006D6F60;
 using TextInput_PublishResult_t = void (*)(unsigned int ready, enum AcnlKeyboardResultF007 result);
 inline constexpr std::uintptr_t TextInput_PublishResult_addr = 0x00522D40;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t vc_PLACEBUILDING_addr = 0x002424F4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Field_RebuildAttributes_addr = 0x00242878;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_RebuildOccupancy_addr = 0x0024220C;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_GetName_addr = 0x005C8B44;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_GetProfile_addr = 0x005C8CB0;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_GetVillageFilter_addr = 0x005C97A0;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Building_IsBridge_addr = 0x006CBDB4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Actor_SpawnByProfile_addr = 0x0057ADFC;
+
+using Actor_RequestDestroy_t = void * (*)(void *actor);
+inline constexpr std::uintptr_t Actor_RequestDestroy_addr = 0x005200B8;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t vc_RELOADFUNC_addr = 0x005B4F98;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t MapBase_PlaceBuildingIcons_addr = 0x00221190;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t LytPaneHolder_SetVisible_addr = 0x006A81C4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t MapIcon_Update_addr = 0x0060D760;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Field_GetAttrAt_addr = 0x006C4F08;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t FieldAttr_WaterKind_addr = 0x005CD544;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Field_TileToWorld_addr = 0x006A6364;
+
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
 inline constexpr std::uintptr_t MenuFlow_IsCurrentKind_addr = 0x00316E7C;
 
@@ -1927,6 +1975,9 @@ inline constexpr std::uintptr_t g_TouchState_addr = 0x00ACF6E0;
 using g_SeadControllerMgr_t = SeadControllerMgrPrefix *;
 inline constexpr std::uintptr_t g_SeadControllerMgr_addr = 0x0096F2EC;
 
+using g_BaseMgr_t = void *;
+inline constexpr std::uintptr_t g_BaseMgr_addr = 0x0096F2A4;
+
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
 inline constexpr std::uintptr_t sead_SafeStringBase_char_vtable = 0x008FEC00;
@@ -1938,6 +1989,8 @@ inline constexpr std::uintptr_t script_WordRes_vtable = 0x00904954;
 inline constexpr std::uintptr_t InstSelect_8_vtable = 0x008E54B4;
 
 inline constexpr std::uintptr_t script_WordPtr_vtable = 0x0090491C;
+
+inline constexpr std::uintptr_t BsMenuMapVillage_vtable = 0x008EBA24;
 
 inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
 inline constexpr std::uint32_t TabChangeState_len = 16;

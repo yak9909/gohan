@@ -1,7 +1,7 @@
 build = "acnl_jpn_v15"
 output = "src/game/generated/api.hpp"
 namespace = "gohan::game::generated"
-vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr"]
+vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage"]
 functions = [
     "HeapAllocator_Ctor", "Heap_CreateNamed_0", "HeapAllocator_DestroyHeap", "G3dResHolder_Ctor", "G3dResHolder_RequestLoad", "G3dResHolder_Setup", "G3dResHolder_Dtor", "G3dResource_FindModelByName", "g3d_SkeletalModel_Ctor", "ModelInstance_Create", "ModelInstance_Destroy", "g3d_MaterialAnim_Ctor", "g3d_MaterialAnim_BuildFromRes", "g3d_MaterialAnim_ReleaseBuilt", "ModelInstance_BindAnimSlot", "ModelInstance_EvaluateAndApplyAnims", "Anim_SetRate", "Anim_SetFrame", "g3d_FuncNode_Create", "g3d_FuncNode_SetCallbacks", "SceneNodeHolder_Destroy", "TransformNodeHolder_SetMatrix3x4", "TransformNodeHolder_UpdateWorldAndSkeleton", "fgobj_Object_SetModelView", "gfx_DrawMesh", "Field_GetGroundHeightAtWorld", "FieldPosition_ToRenderSpace", "Matrix3x4_AppendRotationX16", "fgobj_DrawCallbackLayer0", "fgobj_DrawCallbackLayer1",
     "SsysMaLayoutNode_FindPicture", "nwlyt_TexMap_UpdateGpuRegs", "vc_LOADICON", "Item_IsEmpty", "Inventory_FindEmptySlot", "Inventory_GetSlot", "ItemName_ResolvePhrase", "script_WordRes_Ctor",
@@ -36,6 +36,11 @@ functions = [
     "BsMenuTab_MapSyncTabsInUpdate",
     # キーボードの取消の結果を知らせる（親の画面が見て、自分でキーボードを閉じる）。
     "TextInput_PublishResult",
+    # P4b 公共事業の操作（置く・消す・動かす・当たり判定の作り直し・実体・地図のアイコン）。
+    "vc_PLACEBUILDING", "Field_RebuildAttributes", "Building_RebuildOccupancy", "Building_GetName",
+    "Building_GetProfile", "Building_GetVillageFilter", "Building_IsBridge", "Actor_SpawnByProfile",
+    "Actor_RequestDestroy", "vc_RELOADFUNC", "MapBase_PlaceBuildingIcons", "LytPaneHolder_SetVisible",
+    "MapIcon_Update", "Field_GetAttrAt", "FieldAttr_WaterKind", "Field_TileToWorld",
     "MenuFlow_IsCurrentKind", "MenuFlow_SignalKind7Complete", "MenuFlow_SignalKind13Complete",
     "nwlyt_ArcResourceAccessor_RegisterFont", "nwlyt_ArcResourceAccessor_GetTexture", "nwlyt_ArcResourceAccessor_Attach",
     "Font_GetNameString", "Font_GetLoadedFont",
@@ -82,6 +87,8 @@ globals = [
     "g_BsMenuTabCloseSelectionFlag", "g_BsMenuBg", "g_MenuScreenListHead", "kCatalogListKindFrameTable",
     "g_UiLayoutAllocator", "g_UiResourceAllocator", "g_UiResourceLoadAlignment", "g_GraphicMemoryMgr", "g_FontMgr",
     "vc_DATAPOINTER", "g_BsTimeBelWindow", "g_TouchState", "g_SeadControllerMgr",
+    # P4b 公共事業
+    "g_BaseMgr",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
