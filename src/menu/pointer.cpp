@@ -33,6 +33,11 @@ void Pointer::Warp(int x, int y) {
 }
 
 void Pointer::Press(Desktop &desktop) {
+    if (overlay_) { // メニューの上: 窓には作用しない
+        pressed_ = true;
+        press_ = {};
+        return;
+    }
     const Hit hit = desktop.HitTest(X(), Y());
     if (hit.id)
         desktop.Front(hit.id); // 前に出すクリックは、中身にもそのまま作用する
@@ -55,6 +60,10 @@ unsigned Pointer::Release(Desktop &desktop, PointerEvent *out) {
     if (!pressed_)
         return 0;
     pressed_ = false;
+    if (overlay_) {
+        out[0] = {EventKind::Click, Hit{}, X(), Y()};
+        return 1;
+    }
     const Hit hit = desktop.HitTest(X(), Y());
     if (hit.id != press_.id || hit.part != press_.part)
         return 0; // 押した所と違う所で離したら何もしない
@@ -146,7 +155,7 @@ unsigned Pointer::Step(const PointerInput &input, Desktop &desktop, PointerEvent
     r_prev_ = input.r;
     // 4. L（右ボタン）: 押した瞬間の対象で右クリック。
     if (input.l && !l_prev_ && n < kMaxEvents) {
-        const Hit hit = desktop.HitTest(X(), Y());
+        const Hit hit = overlay_ ? Hit{} : desktop.HitTest(X(), Y());
         if (hit.id)
             desktop.Front(hit.id);
         out[n++] = {EventKind::RightClick, hit, X(), Y()};

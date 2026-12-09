@@ -313,6 +313,15 @@ static void TestDoubleTapHold() {
     g.Step({0, false, 0, 0, true, false});
     g.p.CancelPress();
     CHECK(g.Step({0, false, 0, 0, false, false}) == 0);
+    // 右クリックのメニューの上: 題の上でもつかまず、前にも出さず、離した所のクリック（当たりは空）だけ
+    g.p.SetOverlay(true);
+    g.MoveTo(r.x + 40, r.y + 8);
+    g.Step({0, false, 0, 0, true, false});
+    CHECK(!g.p.Grabbing());
+    CHECK(g.Step({0, false, 0, 0, false, false}) == 1 && g.ev[0].kind == EventKind::Click && g.ev[0].hit.id == 0);
+    CHECK(g.Step({0, false, 0, 0, false, true}) == 1 && g.ev[0].kind == EventKind::RightClick && g.ev[0].hit.id == 0);
+    g.Step({0, false, 0, 0, false, false});
+    g.p.SetOverlay(false);
 }
 
 static void TestKeep() {

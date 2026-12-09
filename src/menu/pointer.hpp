@@ -54,6 +54,8 @@ class Pointer {
     // 窓の中身の空いた所（項目・ボタンの無い所）を、題と同じくつかんで動かせるかを呼び出し側が答える。
     using EmptyTest = bool (*)(void *context, const Hit &hit, int x, int y);
     void SetEmptyTest(EmptyTest test, void *context) { empty_test_ = test; empty_context_ = context; }
+    // 右クリックのメニューが開いている間: 押しても窓をつかまず・前に出さず、離した所のクリック（当たりは空）だけを出す。
+    void SetOverlay(bool on) { overlay_ = on; }
     // 描画用: カーソルの下の当たり。つかんでいる間はつかんだ端。
     Hit Hover(const Desktop &desktop) const;
 
@@ -79,6 +81,7 @@ class Pointer {
     bool pressed_ = false; // 押下中（つかみ以外）
     Hit press_{};
     Grab grab_{};
+    bool overlay_ = false;
     EmptyTest empty_test_ = nullptr;
     void *empty_context_ = nullptr;
     void Press(Desktop &desktop);

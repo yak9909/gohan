@@ -235,7 +235,7 @@ def main() -> int:
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',
                  'src/features/menu_screen/persist_policy.cpp', 'src/menu/persist_status.cpp',
                  'src/features/menu_screen/desktop_session.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp',
-                 'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp']
+                 'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp', 'src/menu/desktop_context.cpp']
     run(['tests/host/test_menu_screen.cpp', *game_menu],
         'test_menu_screen', ('tests/host/fakes', 'src', 'build/gen', 'build/host/gen-sample'))
     # 次の起動の戻しと保存の時機: 起動の状態（空・壊れた欄・正しい欄）と、保存の流れを、別の起動で試す。

@@ -9,6 +9,8 @@ using SRect = gohan::menu::Rect;
 
 // 色（0xAARRGGBB、第 4 節の表）。
 constexpr u32 Argb(unsigned a, unsigned r, unsigned g, unsigned b) { return a << 24 | r << 16 | g << 8 | b; }
+// 色の不透明度だけを替える。
+constexpr u32 WithAlpha(u32 color, unsigned a) { return Argb(a, color >> 16 & 255, color >> 8 & 255, color & 255); }
 constexpr u32 kPanel = Argb(199, 0x18, 0x1A, 0x1D), kEdge = 0xFF20272Fu, kTitleBand = Argb(72, 0, 0, 0);
 constexpr u32 kText = 0xFFD5DADFu, kSelText = 0xFFFBFDFDu, kSub = 0xFFA4A9AEu, kDisabled = 0xFF69727Au;
 constexpr u32 kAccent = 0xFF189FFEu, kPending = 0xFFF2B84Bu, kHover = Argb(30, 255, 255, 255);
@@ -187,7 +189,15 @@ void PaintWindow(Surface &s, const PaintInput &in, const Window &w) {
     u16 items[kChildren];
     const int count = static_cast<int>(e.Children(EngineFolder(w.place.folder, in.root), items, kChildren));
     const bool icons = IsIcons(w, in.root);
-    const int hover = in.hover.id == w.id && in.hover.part == Part::Content ? ItemAt(w, icons, in.cursor_x, in.cursor_y) : -1;
+    // 光らせる行: 右クリックのメニューが開いていればその対象、それ以外はカーソルの下。
+    int hover = -1;
+    if (in.context && in.context->open) {
+        if (in.context->window == w.id)
+            for (int i = 0; i < count; ++i)
+                if (items[i] == in.context->item) hover = i;
+    } else if (!in.modal && in.hover.id == w.id && in.hover.part == Part::Content) {
+        hover = ItemAt(w, icons, in.cursor_x, in.cursor_y);
+    }
     const Rect c = ContentRect(r);
     s.BeginClip(SRect{c.x, c.y, c.width, c.height});
     if (icons) Icons(s, in, w, items, count, hover);
@@ -264,11 +274,48 @@ void PaintTaskbar(Surface &s, const PaintInput &in, TaskbarLayout &layout) {
         bx += bw + 3;
     }
 }
+// 右クリックのメニュー（第 4 節: 行 15、区切り 7、地 α245、縁は本文色 α90）。カーソルの下の行は白 α30。
+void PaintContext(Surface &s, const PaintInput &in, const ContextMenu &m) {
+    const Rect &r = m.rect;
+    const u32 edge = WithAlpha(kText, 90);
+    FillRect(s, r.x, r.y, r.width, r.height, WithAlpha(kPanel, 245));
+    s.Outline(SRect{r.x, r.y, r.width, r.height}, edge);
+    const int hover = m.EntryAt(in.cursor_x, in.cursor_y);
+    for (unsigned i = 0; i < m.count; ++i) {
+        const ContextEntry &e = m.entries[i];
+        const int top = r.y + m.EntryTop(i);
+        if (e.separator) FillRect(s, r.x + 6, top - kContextSeparator / 2 - 1, r.width - 12, 1, kEdge);
+        const bool lit = static_cast<int>(i) == hover && e.enabled;
+        if (lit) FillRect(s, r.x + 2, top, r.width - 4, kContextRow, kHover);
+        const u32 ink = !e.enabled ? kDisabled : lit ? kSelText : kText;
+        s.Text(r.x + 10, top + kTextDrop, e.label, ink);
+        if (*e.hint) s.Text(r.x + r.width - 8 - s.Measure(e.hint), top + kTextDrop, e.hint, e.enabled ? kSub : kDisabled);
+    }
+}
+
+// 説明の吹き出し（幅 150、本文は最大 4 行。画面の端では左・上へ反転）。
+void PaintTooltip(Surface &s, const char *text, int x, int y) {
+    constexpr int width = 150, line = 12;
+    char lines[4][kLineBytes];
+    bool truncated = false;
+    const int n = Wrap(s, text, width - 12, lines, 4, &truncated);
+    if (n <= 0) return;
+    const int height = 6 + line * n + 3;
+    int left = x + 10, top = y + 14;
+    if (left + width > 400) left = std::max(0, x - width - 4);
+    if (top + height > kTaskbar.y) top = std::max(0, y - height - 4);
+    const u32 edge = WithAlpha(kText, 90);
+    FillRect(s, left, top, width, height, WithAlpha(kPanel, 240));
+    s.Outline(SRect{left, top, width, height}, edge);
+    for (int i = 0; i < n; ++i) s.Text(left + 6, top + 4 + line * i, lines[i], kText);
+}
 } // namespace
 
 void Paint(Surface &s, const PaintInput &in, TaskbarLayout &taskbar) {
     for (unsigned i = 0; i < in.desktop->Count(); ++i) PaintWindow(s, in, in.desktop->At(i));
     PaintTaskbar(s, in, taskbar);
+    if (in.context && in.context->open) PaintContext(s, in, *in.context);
+    else if (in.tooltip && *in.tooltip) PaintTooltip(s, in.tooltip, in.cursor_x, in.cursor_y);
     // カーソル（段 6 でゲームの手に替える）。端の上では青。
     const u32 ink = in.hover.part == Part::Edge ? kAccent : kSelText;
     FillRect(s, in.cursor_x - 1, in.cursor_y - 1, 7, 7, 0xFF000000u);

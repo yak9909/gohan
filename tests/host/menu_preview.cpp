@@ -754,6 +754,10 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
         const u16 id = d.Open(kRoot, {52, 14, 250, 196});
         d.Navigate(id, kPlayer);
         cx = 52 + 250 - 1; cy = 100;
+    } else if (name == "desktop-context" || name == "desktop-context-folder" || name == "desktop-tooltip") {
+        const u16 id = d.Open(kRoot, desk::kFolderRect);
+        d.Navigate(id, kPlayer);
+        cx = 200; cy = name == "desktop-context" ? 77 : 140;
     } else return false;
     desk::PaintInput in;
     in.desktop = &d;
@@ -766,6 +770,15 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
     canvas.Begin(lyt::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
     desk::TaskbarLayout taskbar;
+    desk::ContextMenu context;
+    if (name == "desktop-context" || name == "desktop-context-folder") {
+        // 項目（時間を止める）とフォルダ（村は root なので、詳細の中のフォルダの代わりに見本のフォルダ）を右クリック
+        desk::BuildContext(context, engine, d.FrontId(), name == "desktop-context" ? u16(kStop) : u16(kDisplay));
+        desk::PlaceContext(context, surface, cx, cy);
+        in.context = &context;
+        in.cursor_x += 30; in.cursor_y += 20; // カーソルはメニューの 2 行目の上
+    }
+    if (name == "desktop-tooltip") in.tooltip = defs[kWall].desc;
     desk::Paint(surface, in, taskbar);
     if (surface.dropped() || surface.truncated()) {
         const auto &top = canvas.Data().screens[0];
