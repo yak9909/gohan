@@ -34,6 +34,8 @@ functions = [
     "BsMenuTab_TabsInFinishUpdate", "BsMenuTab_ChangeState", "BsMenuBg_StartLeave",
     # フィールドの下画面へ戻る切り替え（チャット・メニューの終わり、命令 2・3 が通る）を止める差し込み。
     "BsMenuTab_MapSyncTabsInUpdate",
+    # キーボードの取消の結果を知らせる（親の画面が見て、自分でキーボードを閉じる）。
+    "TextInput_PublishResult",
     "MenuFlow_IsCurrentKind", "MenuFlow_SignalKind7Complete", "MenuFlow_SignalKind13Complete",
     "nwlyt_ArcResourceAccessor_RegisterFont", "nwlyt_ArcResourceAccessor_GetTexture", "nwlyt_ArcResourceAccessor_Attach",
     "Font_GetNameString", "Font_GetLoadedFont",
