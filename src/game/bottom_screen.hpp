@@ -38,7 +38,7 @@ void RestoreBottomScreen();
 void CloseBottomMenu();
 void CloseBottomChat();
 void CloseBottomChat(std::uint8_t &result, std::uint32_t &flags);
-// ほかの画面を閉じる。キーボードはゲームの閉じる要求（仮想表 +68、チャットの親が使う物）で閉じる。
+// ほかの画面を閉じる。キーボードは取消を押した時と同じ結果を知らせ、開いた親に閉じさせる。
 // 画面は 0x20（下の画面へ閉じる知らせ）で、プレイヤーが取り消した時と同じ経路で閉じる。
 // 画面が消えても 0x20 が残る画面（カタログ）があるので、消えたら自分が立てた 0x20 を下ろす。
 void CloseBottomKeyboard();

@@ -153,10 +153,13 @@ void CloseBottomChat() {
     CloseBottomChat(Global<g_MenuInputResult_t>(g_MenuInputResult_addr), Flags());
 }
 void CloseBottomKeyboard() {
+    // 取消のボタンを押した時と同じ結果を知らせる（キーボードの入力待ちの取消の枝と同じ書き方）。
+    // キーボードを開いた親（チャット・コメント入力など）がこれを見て、自分でキーボードを閉じ、自分も片付く。
+    // キーボードへ直に閉じる要求を出すと、親が結果を受け取らず残る（コメント入力で確かめた）。
     auto *keyboard = Global<g_BsSkb_t>(g_BsSkb_addr);
     if (!keyboard || At<std::uint32_t>(keyboard, 176) != BsSkb_Wait_Calc_addr) return;
-    if (auto *vtable = At<void *>(keyboard, 0))
-        if (auto request = At<void (*)(void *)>(vtable, 68)) request(keyboard);
+    if (At<std::uint8_t>(keyboard, 4424)) Global<g_MenuInputResult_t>(g_MenuInputResult_addr) = 0;
+    CALL(TextInput_PublishResult)(1, AcnlKeyboard_Cancel);
 }
 void RequestBottomScreenClose() { Flags() |= MenuFlags_CloseRequested; }
 void ClearBottomScreenClose() { Flags() &= ~std::uint32_t(MenuFlags_CloseRequested); }

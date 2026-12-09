@@ -169,6 +169,14 @@ struct AcnlItemDragIconNodeF009
 };
 #pragma pack(pop)
 
+enum AcnlKeyboardResultF007 : std::uint32_t
+{
+  AcnlKeyboard_KeepPrevious = 0xFFFFFFFF,
+  AcnlKeyboard_Cancel = 0x1,
+  AcnlKeyboard_Submit = 0x2,
+};
+static_assert(sizeof(AcnlKeyboardResultF007) == 4);
+
 #pragma pack(push, 2)
 
 struct AcnlPadReaderPrefix
@@ -1558,6 +1566,9 @@ inline constexpr std::uintptr_t BsMenuBg_StartLeave_addr = 0x00693EE8;
 
 // プロトタイプ未設定
 inline constexpr std::uintptr_t BsMenuTab_MapSyncTabsInUpdate_addr = 0x006D6F60;
+
+using TextInput_PublishResult_t = void (*)(unsigned int ready, enum AcnlKeyboardResultF007 result);
+inline constexpr std::uintptr_t TextInput_PublishResult_addr = 0x00522D40;
 
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
 inline constexpr std::uintptr_t MenuFlow_IsCurrentKind_addr = 0x00316E7C;
