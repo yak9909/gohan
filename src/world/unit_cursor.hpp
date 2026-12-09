@@ -6,7 +6,7 @@
 namespace gohan::world {
 class UnitCursor {
   public:
-    using Position = std::array<float, 3>;
+    using Position = std::array<float, 3>; // 世界座標。高さ（[1]）が NaN ならその位置の地面
     class Ownership {
       public:
         bool Acquire(const void *owner) {

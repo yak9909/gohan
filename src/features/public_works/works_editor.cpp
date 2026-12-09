@@ -322,6 +322,10 @@ void Close() {
 }
 
 bool Step() {
+    auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
+    const std::uint16_t pressed = pad.buttons & ~previous;
+    previous = pad.buttons;
+    if (pressed & button::B) return false; // 閉じる（再開を待つ間も）
     if (waiting) {
         // 画面遷移の後: 村の屋外に戻ってカメラとプレイヤーが揃ったら再開する。
         if (++restart_frames % RestartFrames == 0 && ReadyToStart() && Start(true) == menu::Result::Ok) waiting = false;
@@ -337,11 +341,7 @@ bool Step() {
         Error(why == game::field_camera::Lost::Foreign ? "カメラの関数がほかの改造で書き換わっています" : "カメラが取れません");
         return false;
     }
-    auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
     const auto slide = game::ReadInputSnapshot();
-    const std::uint16_t pressed = pad.buttons & ~previous;
-    previous = pad.buttons;
-    if (pressed & button::B) return false; // 閉じる
 
     // スライドパッド（画面の上 = マスの -y）。
     std::uint32_t dirs = 0;
