@@ -129,6 +129,7 @@ def main() -> int:
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_game_font.cpp', 'src/game/game_font.cpp'], 'test_game_font')
+    run(['tests/host/test_desktop.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp'], 'test_desktop')
     for dev in (False, True):
         run(['tests/host/test_frame_timing.cpp', 'src/core/format.cpp'],
             'test_frame_timing_dev' if dev else 'test_frame_timing',
