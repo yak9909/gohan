@@ -23,7 +23,7 @@ void Step() {
                                 : game::Result::Failed;
         if (result != game::Result::Ok) {
             menu::Notice notice;
-            menu::NoticeFailed(notice, "没アイテム表示", menu::FromGame(result));
+            menu::NoticeFailed(notice, "ボツアイテム表示", menu::FromGame(result));
             menu::PostNotice(notice);
         }
         if (result == game::Result::Ok)
@@ -32,7 +32,7 @@ void Step() {
     if (waitingIcons && game::items::HiddenIconsSettled()) {
         waitingIcons = false;
         if (!game::items::HiddenIconsAvailable()) {
-            const menu::Notice notice{"没アイテム表示", "アイコンが無い（名前だけ）", true};
+            const menu::Notice notice{"ボツアイテム表示", "アイコンが無い（名前だけ）", true};
             menu::PostNotice(notice);
         }
     }
@@ -41,7 +41,7 @@ void Applied(menu::s32 value) {
     // 起動時の保存の戻しはメインのスレッドから来る。ゲームの関数はここでは呼ばない。
     if (!ready.Get() || !pending.TrySubmit(value)) {
         menu::Notice notice;
-        menu::NoticeFailed(notice, "没アイテム表示", ready.Get() ? menu::Result::Busy : menu::Result::Unsupported);
+        menu::NoticeFailed(notice, "ボツアイテム表示", ready.Get() ? menu::Result::Busy : menu::Result::Unsupported);
         menu::PostNotice(notice);
     }
 }

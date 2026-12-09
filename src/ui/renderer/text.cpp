@@ -7,8 +7,9 @@
 namespace gohan::ui::renderer {
 using game::lyt::GameFontScaleUnit;
 namespace {
-// 開発用: Main の字をゲームの書体（0.5625 倍）に替えて描く。
-core::Signal gameFontPreview;
+// Main の字はゲームの書体（0.5625 倍）で描く（2026-12-09 利用者の決定。美咲はやめた）。
+// 書体を借りられない時（読み込み前など）だけ美咲で描く。開発用の切り替えで美咲に戻せる。
+core::Signal misakiForced;
 constexpr unsigned PreviewScale16 = 9;
 
 struct Line {
@@ -47,7 +48,7 @@ bool ValidGameScale(unsigned scale16) { return scale16 >= 1 && scale16 <= 4 * Ga
 // 開発用の切り替えが入っていて書体を借りられる時だけ、Main の等倍をゲームの書体に替える。
 // 戻り値は Main から替えたか。
 bool Resolve(Font &font, unsigned &scale, game::GameFontMetrics &metrics) {
-    if (font == Font::Main && scale == 1 && gameFontPreview.Get() &&
+    if (font == Font::Main && scale == 1 && !misakiForced.Get() &&
         metrics.Bind(game::LoadedUiFont())) {
         font = Font::Game;
         scale = PreviewScale16;
@@ -59,8 +60,8 @@ bool Resolve(Font &font, unsigned &scale, game::GameFontMetrics &metrics) {
 }
 } // namespace
 
-void SetGameFontPreview(bool enabled) { gameFontPreview.Set(enabled); }
-bool GameFontPreview() { return gameFontPreview.Get(); }
+void SetGameFontPreview(bool enabled) { misakiForced.Set(!enabled); }
+bool GameFontPreview() { return !misakiForced.Get(); }
 
 int MeasureText(std::string_view text, unsigned scale, Font font) {
     game::GameFontMetrics metrics;

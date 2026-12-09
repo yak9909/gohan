@@ -37,7 +37,7 @@ menu::Result ToggleLease() {
 menu::Result ToggleGameFont() {
     const bool next = !ui::renderer::GameFontPreview();
     ui::renderer::SetGameFontPreview(next);
-    CTRPluginFramework::OSD::Notify(next ? "ゲームの書体: 入" : "ゲームの書体: 切");
+    CTRPluginFramework::OSD::Notify(next ? "書体: ゲーム" : "書体: 前のドット");
     return menu::Result::Ok;
 }
 
