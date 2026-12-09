@@ -3,7 +3,7 @@
 namespace gohan::ui {
 enum class LeaseStage : std::uint8_t { Shown, Exiting, Hidden, Restoring };
 // Resume: 差し込みで止めたフィールドへの切り替えをやり直す。
-// SettleParked: 止めた先で入るはずだった状態 7 の後始末をしてタブ選択へ移し、残ったタブ・地図を従来の退場で引っ込める。
+// SettleParked: 止めた先で入るはずだった状態 7 の後始末をしてタブ選択へ移す（退場は従来の手順が後で出す）。
 enum class LeaseCommand : std::uint8_t { None, HideMap, HideOther, HideTab, CloseMenu, CloseChat, Restore, Resume, SettleParked };
 struct LeaseProbe {
     std::uint32_t room = 0, owners = 0;
@@ -38,17 +38,16 @@ class LeaseMachine {
         holding_ = want && !moved;
         if (!p.parked) parked_frames_ = 0;
         if (p.parked) {
-            // 止めた。欲しいままで、メニュー・チャットが消えたら後始末をしてタブ選択へ移し、残ったタブ・地図は
-            // 従来の退場で引っ込める（以後は従来の Exiting → Hidden、戻す時はタブ命令 2）。地図の入場は起きない。
+            // 止めた。欲しいままで、メニュー・チャットが消えたら後始末をしてタブ選択へ移し、以後は従来の手順
+            // （静止を待って残ったタブ・地図を退場 → Hidden、戻す時はタブ命令 2）。地図の入場は起きない。
             // 要らなければ（部屋の変化・終了を含む）止めた切り替えをやり直す。
             // メニュー・チャットが ParkLimit フレーム消えなければ、やり直して従来の手順（戻してから退場）に任せる。
             const bool stuck = holding_ && ++parked_frames_ > ParkLimit;
             if (holding_ && !stuck) {
                 if (!p.parked_ready) return LeaseCommand::None;
-                if (stage_ != LeaseStage::Hidden) {
-                    closing_ = restoring_ = hidden_ = false; requested_ = true; restored_ = false;
-                    Enter(LeaseStage::Exiting);
-                }
+                // 後始末でタブ選択へ移った後は、従来の Shown の手順（field_ready を待って退場させる）に戻る。
+                closing_ = restoring_ = hidden_ = false; requested_ = false; restored_ = true;
+                Enter(LeaseStage::Shown);
                 return LeaseCommand::SettleParked;
             }
             if (stage_ == LeaseStage::Hidden && !p.resources_returned && !moved) return LeaseCommand::None;

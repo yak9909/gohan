@@ -77,9 +77,9 @@ void SettleParkedField() {
     Flags() &= ~std::uint32_t(MenuFlags_CloseRequested);
     At<std::uint8_t>(tab, 6422) = 1;
     At<std::int8_t>(tab, 6427) = -1;
-    CALL(BsMenuTab_ChangeState)(TabMachine(), BsMenuTab_TabSelectUpdate_addr, 0); // 印はここで下りる
-    // メニューの経路では上の段のタブが出たまま残る。地図・部屋の画面が残っていればそれも、従来の退場で引っ込める。
-    if (At<std::uint16_t>(tab, 6578) || At<void *>(mgr, 484) || At<void *>(mgr, 488)) HideBottomScreen();
+    // 印はここで下りる。メニューの経路では上の段のタブが出たまま残るが、退場の命令はここでは出さない
+    // （タブが静止してから、貸し出しの従来の手順が出す）。
+    CALL(BsMenuTab_ChangeState)(TabMachine(), BsMenuTab_TabSelectUpdate_addr, 0);
 }
 BottomScreenSnapshot ReadBottomScreen() {
     BottomScreenImage s;

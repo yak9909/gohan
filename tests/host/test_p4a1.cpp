@@ -179,11 +179,13 @@ static void TestLease() {
         p.chat_close_ready = false; p.parked = true; // まだメニュー・チャットが残っている
         assert(park.Step(p) == LeaseCommand::None && park.Stage() == LeaseStage::Shown);
         p.parked_ready = true; // 消えた（上の段のタブは出ていてよい）
-        assert(park.Step(p) == LeaseCommand::SettleParked && park.Stage() == LeaseStage::Exiting);
-        // 後始末でタブ選択へ移り、残ったタブの退場が済めば従来どおり貸す。
-        p.parked = p.parked_ready = false; p.map_present = false; p.tab_settled = true;
-        assert(park.Step(p) == LeaseCommand::None && !park.Hidden());
-        p.hide_done = true; park.Step(p); assert(park.Hidden() && park.Holding());
+        assert(park.Step(p) == LeaseCommand::SettleParked && park.Stage() == LeaseStage::Shown);
+        // 後始末でタブ選択へ移った後は従来の手順: 静止を待ち、残ったタブを退場させて貸す。
+        p.parked = p.parked_ready = false; p.map_present = false; p.field_ready = false;
+        assert(park.Step(p) == LeaseCommand::None); // まだ静止していない
+        p.field_ready = true;
+        assert(park.Step(p) == LeaseCommand::HideTab && park.Stage() == LeaseStage::Exiting);
+        p.hide_done = true; park.Step(p); park.Step(p); assert(park.Hidden() && park.Holding());
         p.owners = 0;
         assert(park.Step(p) == LeaseCommand::Restore && !park.Holding()); // 戻す時はタブ命令 2
     }
@@ -193,7 +195,7 @@ static void TestLease() {
         again2.Step(p); // 欲しい（印は立つ）
         p.owners = 0; again2.Step(p); assert(!again2.Holding());
         p.owners = 1; p.parked = p.parked_ready = true;
-        assert(again2.Step(p) == LeaseCommand::SettleParked && again2.Stage() == LeaseStage::Exiting);
+        assert(again2.Step(p) == LeaseCommand::SettleParked && again2.Stage() == LeaseStage::Shown);
     }
     // 止めている間に部屋が変わる・終了する・持ち主が消える時は、止めた切り替えを戻す（地図もタブも無いまま残さない）。
     {
