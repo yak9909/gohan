@@ -8,8 +8,9 @@ struct BottomScreenSnapshot {
     bool map_present = false, other_present = false, tabs_present = false;
     bool menu_open = false, menu_close_ready = false, chat_close_ready = false;
     bool field_ready = false, map_enter_done = false;
-    // フィールドへ戻る切り替えを差し込みで止め、タブが待機にいる（地図・部屋の画面・タブは出ていない）。
-    bool parked = false, parked_clear = false;
+    // parked: フィールドへ戻る切り替えを差し込みで止め、タブが待機にいる。
+    // parked_ready: そのうえでメニュー・チャットが消えた（後始末をしてよい）。
+    bool parked = false, parked_ready = false;
 };
 // PC 試験でも同じ解釈を使うため、読む値と判断を分ける。
 struct BottomScreenImage {
@@ -48,9 +49,8 @@ void ShutdownFieldReturnHold();
 void HoldFieldReturn(bool on);
 // 止めた切り替えを、ゲームの元の切り替えでやり直す（地図・部屋の画面とタブが入場する）。
 void ResumeFieldReturn();
-// 止めている間に地図・部屋の画面が残っていたら、退場の命令だけを出す（タブには触れない）。
-void HideParkedField();
-// 止めて片付いた時に、終了の要求（0x20）を下ろす。メニューアウト・メニューの終わりは 18 の前に立て、
-// 下ろすのは止めた先の状態 7 なので、止めたままだと残る。カタログはこれを閉じる要求として読む。
+// 止めてメニュー・チャットが消えたら、止めた先で入るはずだった状態 7 の後始末（終了の要求 0x20 の解除など）を
+// 入場だけ抜いて行い、タブ選択へ移す。上の段のタブや地図が残っていれば、従来の退場（タブ命令 7 など）で引っ込める。
+// その後は従来の貸し出しと同じ（退場の完了を待って貸し、戻す時はタブ命令 2）。
 void SettleParkedField();
 } // namespace gohan::game

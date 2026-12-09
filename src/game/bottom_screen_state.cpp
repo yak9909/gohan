@@ -21,7 +21,8 @@ BottomScreenSnapshot DecodeBottomScreen(const BottomScreenImage &s) {
     // メニューアウト・メニューの終わりは 18 へ入る前に 0x20 を立て、下ろすのは止めた先の状態 7 なので、0x20 は見ない。
     const bool parked_menu_clear = s.menu_state == 1 && s.screen_list_empty &&
         !(s.flags & (MenuFlags_EnterStarted | MenuFlags_EnterDone));
-    p.parked_clear = p.parked && !s.map && !s.other && s.shown == 0 && parked_menu_clear && chat_clear;
+    // タブ・地図が残っていてもよい（後始末で従来の退場を出す）。
+    p.parked_ready = p.parked && parked_menu_clear && chat_clear;
     p.tab_command_consumed = s.tab_command == 11;
     // 退場後は部屋側の受付保留を待たない。
     p.commands_consumed = p.tab_command_consumed && s.map_command == 2;

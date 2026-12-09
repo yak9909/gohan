@@ -25,7 +25,7 @@ LeaseCommand BottomScreenLease::Step(const game::BottomScreenSnapshot &s) {
     p.commands_consumed = s.commands_consumed;
     p.tab_command_consumed = s.available && s.tab_command_consumed;
     p.map_present = s.map_present; p.other_present = s.other_present;
-    p.parked = s.available && s.parked; p.parked_clear = p.parked && s.parked_clear;
+    p.parked = s.available && s.parked; p.parked_ready = p.parked && s.parked_ready;
     p.menu_open = s.menu_open; p.menu_close_ready = s.menu_close_ready;
     p.chat_close_ready = s.chat_close_ready; p.field_ready = s.available && s.field_ready;
     // 部屋側の参照は退場・再表示の判定に含めない。
