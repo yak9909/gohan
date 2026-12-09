@@ -70,16 +70,25 @@ const CodeCheck checks[] = {
 HookBatch batch(NativeHookBackend(), hooks);
 bool hooked = false;
 } // namespace
+// 起動時（gohan のスレッド、呼び出し元がゲームを止めている間）にフックをかけておく。
+// フックの中は enabled が切れている間は元の処理をそのまま通す。
+// ゲームのスレッド（毎フレームの処理）からフックをかけたりゲームを止めたりすると、
+// 命令キャッシュの無効化から戻らずに止まった（2026-12-09 実機）ので、そこでは印だけを切り替える。
+Result WireHiddenIcons() {
+    if (hooked)
+        return Result::Ok;
+    if (!VerifyNative(checks))
+        return Result::Unsupported;
+    const auto result = batch.Wire();
+    if (result != Result::Ok)
+        return result;
+    hooked = true;
+    return Result::Ok;
+}
+
 Result SetHiddenIcons(bool on) {
-    if (on && !hooked) {
-        PausedGame pause;
-        if (!VerifyNative(checks))
-            return Result::Unsupported;
-        const auto result = batch.Wire();
-        if (result != Result::Ok)
-            return result;
-        hooked = true;
-    }
+    if (on && !hooked)
+        return Result::Unsupported;
     enabled = on;
     if (on)
         requested = true;
