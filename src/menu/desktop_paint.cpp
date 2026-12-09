@@ -93,21 +93,10 @@ int Value(Surface &s, const Engine &e, u16 item, int right, int top) {
         return right - 6;
     }
     if (d.control == Control::Toggle) {
-        // 切り替え: チェックの箱（第 4 節）。OFF は灰の枠、ON は青の箱と白のチェック、待機は青枠と横棒、動作中は塗りの箱。
-        const int bx = right - 9, by = top + 3;
-        const bool off = !std::strcmp(v.value, "OFF"), waiting = !std::strcmp(v.value, "待機");
-        const bool running = !std::strcmp(v.value, "動作中");
-        const u32 blue = v.disabled ? kDisabled : kAccent;
-        if (off) {
-            s.Outline(SRect{bx, by, 9, 9}, v.disabled ? kDisabled : kSub);
-        } else if (waiting) {
-            s.Outline(SRect{bx, by, 9, 9}, blue);
-            FillRect(s, bx + 2, by + 4, 5, 1, blue);
-        } else {
-            FillRect(s, bx, by, 9, 9, blue);
-            if (!running) s.Sprite(bx + 1, by + 2, "check", kSelText);
-        }
-        return bx;
+        // 切り替え: チェックの箱の部品（今の一覧と同じ形。ON は色だけ強調の青。2026-12-09 利用者の指定）。
+        const bool on = std::strcmp(v.value, "OFF") != 0;
+        s.Sprite(right - 9, top + 3, on ? "check.on.blue" : "check.off", v.disabled ? kDisabled : 0xFFFFFFFFu);
+        return right - 9;
     }
     if (v.button) {
         // 実行・開くは暗い地と白字、予約は琥珀の縁と字、OK・起動中は青の縁と字（起動中は青の塗り）。
