@@ -38,7 +38,7 @@ void Engine::PressMenu(u16 pressed_key, u32 now, bool repeated) {
         if (!repeated && selected != kNoItem && !Disabled(selected)) Discard(selected);
         break;
     case key::R:
-        if (!repeated && !hold_active_ && Actions(selected, nullptr)) ui_ = {UiKind::Actions, selected};
+        if (!repeated && !hold_active_) OpenActions(selected);
         break;
     case key::Start:
         // 設定画面の中では閉じて、一覧の元の位置へ戻る。一覧では設定画面を開く（Shell が受けて開く）。
@@ -47,9 +47,7 @@ void Engine::PressMenu(u16 pressed_key, u32 now, bool repeated) {
         else ui_ = {UiKind::Settings, kNoItem}; // 根が無い時は OpenSettings が何もせずに要求を消す
         break;
     case key::Y: // ホットキーの設定（設定画面の行はホットキーの対象にしない）
-        if (!repeated && selected != kNoItem && Def(selected).control != Control::Folder && !Disabled(selected) &&
-            !InSettingsTree(selected))
-            ui_ = UiRequest{UiKind::Key, selected};
+        if (!repeated) OpenHotkey(selected);
         break;
     default: break;
     }
@@ -137,8 +135,8 @@ bool Engine::HoldProgress(u32 now, u32 *permille, bool *muted, u16 *held_key) co
     return true;
 }
 
-// 1 フレーム。held は押されているボタンのビット。
-void Engine::Frame(u32 now, u16 held) {
+// 旧一覧と閉時ホットキーの入力解釈。状態の更新は Update が行う。
+void Engine::LegacyInput(u32 now, u16 held) {
     const u16 pressed = static_cast<u16>(held & ~prev_held_);
     const u16 released = static_cast<u16>(prev_held_ & ~held);
     if (dialog_ != DialogKind::None) {
@@ -169,6 +167,9 @@ void Engine::Frame(u32 now, u16 held) {
         }
     }
     prev_held_ = held;
-    Tick(now, held);
+}
+void Engine::Frame(u32 now, u16 held) {
+    LegacyInput(now, held);
+    Update(now, held);
 }
 } // namespace gohan::menu

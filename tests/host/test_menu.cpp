@@ -1377,9 +1377,90 @@ void TestActionRequestsAndRevision() {
     h->Push(key::X); h->Push(key::X | key::R | key::Start);
     assert(e.Ui().kind == UiKind::None); h->Release(500);
 }
+
+// 段0: 一覧の選択とは異なる ID を操作し、二つの照会位置が同じ状態を見る。
+void TestIdOperations() {
+    auto h = Make(); auto &e = h->engine; e.Open(h->now);
+    const u16 selected = e.Selected(), folder = e.Folder();
+    const auto num = Idx(MenuId::Num), plain = Idx(MenuId::Plain), faint = Idx(MenuId::Faint);
+    e.Activate(plain, h->now);
+    assert(e.State(plain).value == 1 && e.State(plain).applied == 0);
+    e.Discard(plain); assert(!e.Dirty(plain));
+    e.Activate(plain, h->now); assert(e.Commit(plain, h->now) && g.plain_state);
+    assert(e.Selected() == selected && e.Folder() == folder);
+
+    // 元のフォルダとお気に入りから取得した ID は一つの項目を参照する。
+    assert(e.SetFavorite(num, true));
+    u16 original[16], favorite[16];
+    const auto n = e.Children(Idx(MenuId::Folder), original, 16);
+    assert(e.Children(kFavoritesFolder, favorite, 16) == 1);
+    u16 first = kNoItem;
+    for (std::size_t i = 0; i < n; ++i) if (original[i] == num) first = original[i];
+    assert(first == favorite[0] && &e.State(first) == &e.State(favorite[0]));
+    const auto revision = e.Revision();
+    for (int i = 0; i < 10; ++i) {
+        assert(e.View(first).def == e.View(favorite[0]).def);
+        assert(e.Revision() == revision);
+    }
+    e.Activate(first, h->now);
+    assert(e.Ui().kind == UiKind::Number && e.Ui().item == num && e.Selected() == selected);
+    e.Activate(plain, h->now); // 入力の所有先を上書きしない
+    assert(e.Ui().item == num);
+    e.SubmitUi(35, h->now);
+    assert(e.State(favorite[0]).value == 35 && e.View(favorite[0]).pending);
+    assert(e.Commit(favorite[0], h->now) && g.num_calls == 1 && g.num_applied == 35);
+    assert(!e.Commit(first, h->now) && g.num_calls == 1); // 二重適用しない
+    assert(e.SetFixed(first, true, h->now) && e.State(favorite[0]).fixed);
+    assert(e.SetValue(favorite[0], 40));
+    e.Discard(first); assert(e.State(favorite[0]).value == 35);
+    assert(e.SetFixed(favorite[0], false, h->now) && !e.State(first).fixed);
+
+    e.Activate(Idx(MenuId::How), h->now);
+    assert(e.Ui().kind == UiKind::List && e.Ui().item == Idx(MenuId::How));
+    e.SubmitUi(1, h->now); assert(e.State(Idx(MenuId::How)).value == 1);
+    assert(e.OpenHotkey(num) && e.Ui().item == num);
+    e.SubmitUi(key::ZR | key::Y, h->now);
+    assert(e.State(num).hotkey == (key::ZR | key::Y));
+    e.Discard(num);
+    assert(e.OpenActions(num) && e.Ui().item == num);
+    assert(e.RunAction(num, ActionKind::SetHotkey, h->now) && e.Ui().item == num);
+    e.CancelUi();
+
+    e.Activate(faint, h->now);
+    assert(e.State(faint).value == 1 && g.faint_runs == 0);
+    e.Discard(faint); assert(e.State(faint).value == 0);
+    e.Activate(faint, h->now); assert(e.Commit(faint, h->now));
+    assert(g.faint_runs == 1 && e.State(faint).value == 0);
+    e.Activate(Idx(MenuId::Pocket), h->now);
+    assert(e.Ui().item == Idx(MenuId::Pocket));
+    e.SubmitUi(42, h->now); assert(g.pocket_runs == 1 && g.pocket_input == 42);
+    e.Activate(kNoItem, h->now); e.Activate(kFavoritesFolder - 1, h->now);
+    e.Activate(Idx(MenuId::Devx), h->now); // 隠れた項目
+    assert(e.Ui().kind == UiKind::None && !e.State(Idx(MenuId::Devx)).value);
+    assert(e.Selected() == selected && e.Folder() == folder);
+}
+
+// 更新だけに旧ボタンを渡しても一覧・長押し・割り当て・閉時ホットキーは発火しない。
+void TestUpdateWithoutLegacyInput() {
+    auto h = Make(); auto &e = h->engine; e.Open(h->now);
+    const auto selected = e.Selected();
+    for (u32 now : {1000u, 2500u, 4000u}) e.Update(now, key::A | key::X | key::L | key::Y | key::Down);
+    assert(e.Selected() == selected && !e.DirtyCount());
+    assert(e.Ui().kind == UiKind::None && e.Dialog() == DialogKind::None);
+    assert(!e.HoldProgress(4000, nullptr, nullptr, nullptr));
+    e.Activate(Idx(MenuId::Act), 4000); assert(g.act_runs == 1);
+    e.Update(4000 + timing::kFeedbackMs, 0);
+    assert(!e.State(Idx(MenuId::Act)).feedback); // 時刻の更新は動く
+    assert(e.RequestClose(5000));
+    e.Update(5016, key::R | key::Y); assert(g.act_runs == 1);
+    e.LegacyInput(5032, key::R | key::Y); assert(g.act_runs == 2);
+    e.Update(5032, key::R | key::Y); assert(g.act_runs == 2);
+}
 } // namespace
 
 int main() {
+    TestIdOperations();
+    TestUpdateWithoutLegacyInput();
     TestItemActionsTable();
     TestFixedNotReady();
     TestToggleFixed();
