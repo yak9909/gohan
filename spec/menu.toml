@@ -154,8 +154,8 @@ control = "folder"
 
 [[item.item.item]]
 id = "player.bed_head"
-label = "寝癖付かない"
-desc = "日にちを空けてログインしても寝癖が付かなくなります。"
+label = "ねぐせ付かない"
+desc = "日にちを空けてログインしてもねぐせが付かなくなります。"
 control = "toggle"
 behavior = "state"
 
@@ -221,7 +221,7 @@ hold_without_hotkey = true
 [[item.item]]
 id = "player.wall"
 label = "壁抜け"
-desc = "どこでも歩けるようになります。あなたの歩みを阻むものは何一つとして存在しません。"
+desc = "どこでも歩けるようになります。あなたの歩みをはばむものは何一つとして存在しません。"
 control = "toggle"
 behavior = "state"
 hotkey = "L+Up"
@@ -246,7 +246,7 @@ confirm = "hotkey"
 [[item.item]]
 id = "player.flower"
 label = "花散らせない"
-desc = "もう友達の村の移動に気を遣う必要はなくなりました。花の上を走っても散らなくなります。"
+desc = "もう友達の村の移動に気をつかう必要はなくなりました。花の上を走っても散らなくなります。"
 control = "toggle"
 behavior = "state"
 
@@ -311,7 +311,7 @@ hotkey = "R+A"
 [[item.item.item]]
 id = "items.dig"
 label = "どこでも掘れる"
-desc = "木/岩やアイテムから、川/崖越し/建造物まで、ありとあらゆる状況で掘れるようになります。"
+desc = "木/岩やアイテムから、川/がけ越し/建造物まで、ありとあらゆる状況で掘れるようになります。"
 control = "toggle"
 behavior = "state"
 
@@ -326,8 +326,8 @@ range = [0, 0x7FFF]
 
 [[item.item]]
 id = "items.hidden"
-label = "没アイテム表示"
-desc = "持ち物に表示されないアイテム（没アイテム）を表示します。自前表示では没アイテムに名前とアイコンを付けます。"
+label = "ボツアイテム表示"
+desc = "持ち物に表示されないアイテム（ボツアイテム）を表示します。自前表示ではボツアイテムに名前とアイコンを付けます。"
 control = "select"
 source = "setting"
 options = ["非表示", "表示", "自前表示"]
@@ -352,7 +352,7 @@ label = "天気"
 desc = "天気を変更します。"
 control = "select"
 source = "game"
-options = ["ゲームに任せる", "晴れ", "晴れ（雲あり）", "曇り", "小雨", "雨", "小雪", "雪"]
+options = ["ゲームに任せる", "晴れ", "晴れ（雲あり）", "くもり", "小雨", "雨", "小雪", "雪"]
 
 [[item.item]]
 id = "town.look_up"
@@ -398,7 +398,7 @@ behavior = "state"
 [[item.item]]
 id = "game.shizue"
 label = "しずえスキップ"
-desc = "タイトル遷移後のしずえの会話をスキップします。ドパガキなあなたへ。"
+desc = "タイトル画面のあとのしずえの会話をスキップします。ドパガキなあなたへ。"
 control = "toggle"
 behavior = "state"
 
@@ -444,8 +444,8 @@ dev = true
 
 [[item.item]]
 id = "dev.game_font"
-label = "ゲームの書体"
-desc = "メニューの字を、ゲームの書体（大きさ 0.5625）に切り替えます。もう一度で戻します。"
+label = "前の書体で表示"
+desc = "メニューの字を、前のドットの書体に戻します。もう一度でゲームの書体に戻します。"
 control = "action"
 behavior = "trigger"
 dev = true

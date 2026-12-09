@@ -57,7 +57,8 @@ class Canvas {
 // Font::Game の scale は 16 分の 1 単位（9 で 0.5625 倍）。書体を借りられなければ 0。
 int MeasureText(std::string_view text, unsigned scale = 1, Font font = Font::Main);
 int TextHeight(unsigned scale = 1, Font font = Font::Main);
-// 開発用: Main の等倍の字を、ゲームの通常の書体の 0.5625 倍で描く（書体を借りられない時は Main のまま）。
+// Main の等倍の字は、既定でゲームの通常の書体の 0.5625 倍で描く（書体を借りられない時は美咲）。
+// false にすると美咲に戻す（開発用の比べる切り替え）。
 void SetGameFontPreview(bool enabled);
 bool GameFontPreview();
 const game::lyt::FontResource &Fonts();
