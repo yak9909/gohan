@@ -4,6 +4,7 @@
 #include "menu_ids.hpp"
 #include "world/frame_order.hpp"
 #include "world/highlight.hpp"
+#include "world/preview.hpp"
 #include <CTRPluginFramework.hpp>
 #include <string>
 
@@ -119,6 +120,15 @@ menu::Result MoveSelected() {
     if (o.result == town::Result::Ok && !o.pending && !o.reloaded) LightSelected();
     return r;
 }
+int preview_id = -1;
+menu::Result TryPreview(menu::u32 id) {
+    if (preview_id == int(id)) { world::Preview::Hide(&preview_id); preview_id = -1; return menu::Result::Ok; }
+    unsigned x, y;
+    if (!town::PlayerTile(x, y)) return menu::Result::NotReady;
+    if (!world::Preview::Show(&preview_id, std::uint16_t(id), x, y)) return menu::Result::Busy;
+    preview_id = int(id);
+    return menu::Result::Ok;
+}
 menu::Result RebuildCollision() { return Settle("当たり判定を作り直す", town::Rebuild()); }
 menu::Result ShowCapacity() {
     const auto c = town::ReadCapacity();
@@ -137,6 +147,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevWorksRemove, menu::Trigger{.run = RemoveSelected}),
     GOHAN_ITEM(menu::MenuId::DevWorksMove, menu::Trigger{.run = MoveSelected}),
     GOHAN_ITEM(menu::MenuId::DevWorksHighlight, menu::Patch{.set = SetLit, .is_active = IsLit}),
+    GOHAN_ITEM(menu::MenuId::DevWorksPreview, menu::Trigger{.run_with = TryPreview}),
     GOHAN_ITEM(menu::MenuId::DevWorksRebuild, menu::Trigger{.run = RebuildCollision}),
     GOHAN_ITEM(menu::MenuId::DevWorksCapacity, menu::Trigger{.run = ShowCapacity}),
 };

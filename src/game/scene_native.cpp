@@ -206,6 +206,18 @@ bool Native::Material(material::View &view) {
     const A array = Word(state_->holder[1] + 0x164);
     return Read(array) && material::Resolve(Word(array), view);
 }
+unsigned Native::Materials(A *out, unsigned capacity) {
+    if (!state_ || !Heap(state_->holder[1])) return 0;
+    const A array = Word(state_->holder[1] + 0x164);
+    if (!Read(array, 4 * capacity)) return 0;
+    unsigned n = 0;
+    for (; n < capacity; ++n) {
+        const A m = Word(array + 4 * n);
+        if (!memory::IsClass(m, "N2nw3gfx8MaterialE")) break;
+        out[n] = m;
+    }
+    return n;
+}
 bool Native::PositionMatrix(const std::array<float, 3> &position, instance::Matrix &m) {
     auto p = position;
     p[1] = Call<float(const float *, U)>(Field_GetGroundHeightAtWorld_addr)(p.data(), 0);

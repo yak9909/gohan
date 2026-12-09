@@ -500,6 +500,15 @@ behavior = "state"
 dev = true
 
 [[item.item.item]]
+id = "dev.works.preview"
+label = "プレビューを試す"
+desc = "入力した番号の建物のプレビューを足元に出します。同じ番号でもう一度実行すると消します。"
+control = "action"
+behavior = "trigger"
+input = "hex"
+dev = true
+
+[[item.item.item]]
 id = "dev.works.rebuild"
 label = "当たり判定を作り直す"
 desc = "建物表は変えずに、当たり判定と占有だけを作り直します。"

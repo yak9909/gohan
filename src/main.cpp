@@ -23,6 +23,7 @@
 #include "ui/native_panels.hpp"
 #include "world/fgobj_draw_hook.hpp"
 #include "world/unit_cursor.hpp"
+#include "world/preview.hpp"
 #include "features/world_dev/world_dev.hpp"
 #include <CTRPluginFramework.hpp>
 
@@ -88,6 +89,7 @@ int main() {
     features.Add(gohan::ui::native_panels::Feature());
     features.Add(gohan::world::FgobjDrawHook::Feature());
     features.Add(gohan::world::UnitCursor::Feature());
+    features.Add(gohan::world::Preview::Feature());
     features.Add(gohan::game::items::NamesFeature());
     features.Add(gohan::features::pocket_items::Feature());
     features.Add(gohan::features::hidden_items::Feature());
