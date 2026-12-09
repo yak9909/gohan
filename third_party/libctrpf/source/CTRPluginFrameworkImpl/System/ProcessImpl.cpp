@@ -139,14 +139,26 @@ namespace CTRPluginFramework
         return (ProcessImpl::IsPaused > 0);
     }
 
-    void    ProcessImpl::Pause(bool useFading)
+    // gohan: 今の一時停止で画面を取り込んだか（取り込んだ時だけ再開で返す）。
+    static bool g_screensAcquired = false;
+
+    void    ProcessImpl::Pause(bool useFading, bool acquireScreens)
     {
         // Increase pause counter
         ++IsPaused;
 
         // If game is already paused, nothing to do
         if (IsPaused > 1)
+        {
+            // 画面を取り込まない一時停止の中で、画面の要る一時停止が重なったら、ここで取り込む。
+            if (acquireScreens && !g_screensAcquired)
+            {
+                ScreenImpl::AcquireFromGsp();
+                OSDImpl::UpdateScreens();
+                g_screensAcquired = true;
+            }
             return;
+        }
 
         Status |= Paused;
         if (Process::OnPauseResume) Process::OnPauseResume(true);
@@ -156,9 +168,12 @@ namespace CTRPluginFramework
 
         // Acquire screens
         // TODO: error handling
-        ScreenImpl::AcquireFromGsp();
-
-        OSDImpl::UpdateScreens();
+        if (acquireScreens)
+        {
+            ScreenImpl::AcquireFromGsp();
+            OSDImpl::UpdateScreens();
+        }
+        g_screensAcquired = acquireScreens;
 
         // Update memregions
         UpdateMemRegions();
@@ -182,8 +197,12 @@ namespace CTRPluginFramework
         {
             Status &= ~Paused;
             if (Process::OnPauseResume) Process::OnPauseResume(false);
-            ScreenImpl::Top->Release();
-            ScreenImpl::Bottom->Release();
+            if (g_screensAcquired)
+            {
+                ScreenImpl::Top->Release();
+                ScreenImpl::Bottom->Release();
+                g_screensAcquired = false;
+            }
             OSDImpl::ResumeFrame();
         }
     }

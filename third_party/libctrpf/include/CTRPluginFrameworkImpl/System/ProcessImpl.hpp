@@ -57,7 +57,9 @@ namespace CTRPluginFramework
     {
     public:
         // Pause the current process
-        static void     Pause(bool useFading);
+        // gohan: acquireScreens が false の時は、ゲームの画面を取り込まない（フックをかけるだけの一時停止）。
+        // 画面を取り込むと表示の枠が入れ替わり、起動中のロード画面などで点滅して見える。
+        static void     Pause(bool useFading, bool acquireScreens = true);
         // Unpause the current process
         static void     Play(bool forced);
 
