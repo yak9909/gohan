@@ -23,6 +23,9 @@ void ShutdownFieldReturnHold() {}
 void HoldFieldReturn(bool) {}
 void ResumeFieldReturn() { assert(false); }
 void SettleParkedField() { assert(false); }
+void CloseBottomKeyboard() { assert(false); }
+void RequestBottomScreenClose() { assert(false); }
+void ClearBottomScreenClose() { assert(false); }
 void BottomScreenWait(unsigned) {
     ++waits;
     if (restores && ++after_restore >= 4 && finish_restore) {

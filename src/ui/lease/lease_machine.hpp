@@ -4,11 +4,15 @@ namespace gohan::ui {
 enum class LeaseStage : std::uint8_t { Shown, Exiting, Hidden, Restoring };
 // Resume: 差し込みで止めたフィールドへの切り替えをやり直す。
 // SettleParked: 止めた先で入るはずだった状態 7 の後始末をしてタブ選択へ移す（退場は従来の手順が後で出す）。
-enum class LeaseCommand : std::uint8_t { None, HideMap, HideOther, HideTab, CloseMenu, CloseChat, Restore, Resume, SettleParked };
+// CloseKeyboard・CloseScreen・ClearClose: ほかの画面（カタログ・ソパカなど）を閉じる手順。キーボードの閉じる要求、
+// 0x20 を立てる、画面が消えたら自分が立てた 0x20 を下ろす。
+enum class LeaseCommand : std::uint8_t { None, HideMap, HideOther, HideTab, CloseMenu, CloseChat, Restore, Resume, SettleParked,
+                                         CloseKeyboard, CloseScreen, ClearClose };
 struct LeaseProbe {
     std::uint32_t room = 0, owners = 0;
     // parked: フィールドへ戻る切り替えを差し込みで止めている。parked_ready: そのうえでメニュー・チャットが消えた。
     bool parked = false, parked_ready = false;
+    bool other_close_ready = false, keyboard_open = false, close_requested = false, screen_gone = false;
     bool chat_over = false, tab_settled = false, commands_consumed = false;
     bool tab_command_consumed = false;
     bool map_present = false, other_present = false;
@@ -30,7 +34,7 @@ class LeaseMachine {
             // 止めている時だけは、ゲームの切り替えを戻さないと地図もタブも出ないままになる（下で扱う）。
             if (moved && !p.parked && (stage_ != LeaseStage::Shown || closing_)) {
                 closing_ = false; Enter(LeaseStage::Shown); requested_ = hidden_ = restoring_ = false;
-                restored_ = true; holding_ = false; return LeaseCommand::None;
+                restored_ = true; holding_ = false; other_phase_ = 0; own_close_ = false; return LeaseCommand::None;
             }
         }
         if (frames_ < MinFrames) ++frames_;
@@ -38,6 +42,7 @@ class LeaseMachine {
         holding_ = want && !moved;
         if (!p.parked) parked_frames_ = 0;
         if (p.parked) {
+            other_phase_ = 0; own_close_ = false; // 後始末が 0x20 を下ろす
             // 止めた。欲しいままで、メニュー・チャットが消えたら後始末をしてタブ選択へ移し、以後は従来の手順
             // （静止を待って残ったタブ・地図を退場 → Hidden、戻す時はタブ命令 2）。地図の入場は起きない。
             // 要らなければ（部屋の変化・終了を含む）止めた切り替えをやり直す。
@@ -58,6 +63,7 @@ class LeaseMachine {
         case LeaseStage::Shown:
             // 二通知・命令3は一度だけ。要求が消えてもゲームの復帰を待つ。
             if (closing_) {
+                if (const auto c = StepOtherClose(p); c != LeaseCommand::None || other_phase_) return c;
                 if (!p.field_ready) return LeaseCommand::None;
                 closing_ = false; requested_ = false; restored_ = true;
             }
@@ -65,6 +71,12 @@ class LeaseMachine {
             if (p.chat_close_ready || p.menu_close_ready) {
                 closing_ = true; requested_ = true; restored_ = false;
                 return p.chat_close_ready ? LeaseCommand::CloseChat : LeaseCommand::CloseMenu;
+            }
+            if (p.other_close_ready) {
+                // ほかの画面: キーボードがあれば先に閉じ、無ければ 0x20 で画面を閉じる。
+                closing_ = true; requested_ = true; restored_ = false; other_frames_ = 0;
+                if (p.keyboard_open) { other_phase_ = 1; return LeaseCommand::CloseKeyboard; }
+                other_phase_ = 2; own_close_ = true; return LeaseCommand::CloseScreen;
             }
             if (!p.field_ready) return LeaseCommand::None;
             requested_ = true; restored_ = false;
@@ -103,9 +115,32 @@ class LeaseMachine {
     // フィールドへ戻る切り替えを止めてよいか（毎フレーム、Step の後にゲームへ渡す）。
     bool Holding() const { return holding_; }
   private:
+    static constexpr unsigned OtherLimit = 300; // キーボード・画面が消えるのを待つ上限（約 5 秒）
+    // ほかの画面を閉じる手順の続き。戻り値が None で other_phase_ が 0 なら、手順は済んで従来の待ち（field_ready）へ。
+    LeaseCommand StepOtherClose(const LeaseProbe &p) {
+        if (other_phase_ == 1) {
+            if (p.keyboard_open) {
+                if (++other_frames_ > OtherLimit) other_phase_ = 0; // 閉じない。諦めてゲームに任せる
+                return LeaseCommand::None;
+            }
+            other_phase_ = 2; other_frames_ = 0;
+            // キーボードを閉じると画面ごと終わる物もある。残っていれば 0x20 で閉じる。
+            if (!p.screen_gone && !p.close_requested) { own_close_ = true; return LeaseCommand::CloseScreen; }
+        }
+        if (other_phase_ == 2) {
+            const bool timeout = !p.screen_gone && ++other_frames_ > OtherLimit;
+            if (!p.screen_gone && !timeout) return LeaseCommand::None;
+            other_phase_ = 0;
+            // 画面が消えても 0x20 が残る物（カタログ）がある。残すと次に開いた画面がすぐ閉じる。
+            if (own_close_ && p.close_requested) { own_close_ = false; return LeaseCommand::ClearClose; }
+            own_close_ = false;
+        }
+        return LeaseCommand::None;
+    }
     void Enter(LeaseStage s) { stage_ = s; frames_ = 0; }
     LeaseStage stage_ = LeaseStage::Shown;
-    unsigned frames_ = 0, parked_frames_ = 0;
+    unsigned frames_ = 0, parked_frames_ = 0, other_frames_ = 0, other_phase_ = 0;
+    bool own_close_ = false;
     std::uint32_t room_ = 0;
     bool room_seen_ = false, closing_ = false, requested_ = false, hidden_ = false;
     bool restoring_ = false, restored_ = true, stopping_ = false, holding_ = false;

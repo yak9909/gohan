@@ -36,6 +36,9 @@ void FrameStep() {
     case LeaseCommand::Restore: game::HoldFieldReturn(false); game::RestoreBottomScreen(); break;
     case LeaseCommand::Resume: game::ResumeFieldReturn(); break;
     case LeaseCommand::SettleParked: game::SettleParkedField(); break;
+    case LeaseCommand::CloseKeyboard: game::CloseBottomKeyboard(); break;
+    case LeaseCommand::CloseScreen: game::RequestBottomScreenClose(); break;
+    case LeaseCommand::ClearClose: game::ClearBottomScreenClose(); break;
     case LeaseCommand::None: break;
     }
     game::HoldFieldReturn(lease.Holding());

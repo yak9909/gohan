@@ -36,6 +36,19 @@ BottomScreenSnapshot DecodeBottomScreen(const BottomScreenImage &s) {
         s.chat_calc == ChatWindow_ConsumeInputResult_addr && !s.chat_adjustor &&
         s.keyboard_calc == BsSkb_Wait_Calc_addr && !s.keyboard_adjustor &&
         !(s.flags & MenuFlags_CloseRequested);
+    // ほかの画面（カタログ・ソパカなど、チャットでも戻るのタブのあるメニューでもない物）。
+    // キーボードがあれば入力待ちで静止している時だけ。タブが動いている間は出さない。
+    const bool tab_still = !(s.moving & 0x8000) && !s.transition_a && !s.transition_b && !s.calc_adjustor;
+    const bool screen_open = s.menu_state != 1 || !s.screen_list_empty ||
+        (s.flags & (MenuFlags_EnterStarted | MenuFlags_EnterDone));
+    const bool keyboard_still = !s.keyboard || (s.keyboard_calc == BsSkb_Wait_Calc_addr && !s.keyboard_adjustor);
+    p.keyboard_open = s.keyboard != 0;
+    p.close_requested = s.flags & MenuFlags_CloseRequested;
+    p.other_close_ready = tab_still && p.tab_command_consumed && !s.chat && screen_open && keyboard_still &&
+        !p.close_requested && !p.menu_close_ready && !p.chat_close_ready;
+    // 0x20 は見ない（閉じたのに残る画面がある）。
+    p.screen_gone = s.menu_state == 1 && s.screen_list_empty &&
+        !(s.flags & (MenuFlags_EnterStarted | MenuFlags_EnterDone)) && chat_clear;
     return p;
 }
 void HideBottomScreen(const BottomScreenCommands &c) {
