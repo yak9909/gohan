@@ -443,14 +443,6 @@ behavior = "trigger"
 dev = true
 
 [[item.item]]
-id = "dev.game_font"
-label = "前の書体で表示"
-desc = "メニューの字を、前のドットの書体に戻します。もう一度でゲームの書体に戻します。"
-control = "action"
-behavior = "trigger"
-dev = true
-
-[[item.item]]
 id = "dev.desktop"
 label = "デスクトップを試す"
 desc = "一覧を閉じた後に、窓とカーソルの試しの画面を開きます。下画面をなぞってカーソルを動かします。SELECT で閉じます。"

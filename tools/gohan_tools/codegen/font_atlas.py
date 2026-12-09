@@ -83,14 +83,23 @@ def pixel_offset(x: int, y: int, width: int = 256) -> int:
     return ((y // 8) * (width // 8) + x // 8) * 64 + morton(x & 7, y & 7)
 
 
-def build(root: Path) -> tuple[bytes, list[int], list[tuple[int, int]], list[tuple[int, int]]]:
+def build(root: Path, standin: bool = False) -> tuple[bytes, list[int], list[tuple[int, int]], list[tuple[int, int]]]:
+    """standin=False は製品用: 名前の字はゲームの書体で描くので、数字の書体だけを入れる。
+    主の表は描画の部品の都合で空にできないため、空白 1 字（字形は空）だけを置く。
+    standin=True は PC のプレビューと試験の代役: ゲームの書体を借りられないので、美咲ゴシック第2 を主の表に入れる。"""
     here = Path(__file__).resolve().parent
     sources = [root / 'third_party/fonts/misaki/misaki_gothic_2nd.bdf',
                root / 'third_party/fonts/pixelmplus/mplus_j10r-iso-W5.bdf']
     maps = []
     cells = []
     widths = []
+    if not standin:
+        maps.append([(0x20, 0)])
+        cells.append([[0] * 7 for _ in range(8)])
+        widths.extend((0, 0, 4))
     for source, name, baseline in zip(sources, ('misaki', 'numeric'), (7, 7)):
+        if name == 'misaki' and not standin:
+            continue
         bdf = read_bdf(source)
         characters = (here / (name + '_characters.txt')).read_text(encoding='utf-8').rstrip('\n')
         if len(set(characters)) != len(characters):
@@ -126,8 +135,16 @@ def build(root: Path) -> tuple[bytes, list[int], list[tuple[int, int]], list[tup
 
 
 def generate(root: Path, output: Path) -> None:
-    atlas, widths, misaki, numeric = build(root)
-    lines = ['// 生成物。font_atlas.py が同梱 BDF から作る。', '#pragma once',
+    """製品用を output に、PC の代役用を同じフォルダの font_atlas_standin.hpp に書く。"""
+    write(root, output, False)
+    write(root, output.with_name('font_atlas_standin.hpp'), True)
+
+
+def write(root: Path, output: Path, standin: bool) -> None:
+    atlas, widths, main, numeric = build(root, standin)
+    lines = ['// 生成物。font_atlas.py が同梱 BDF から作る。'
+             + ('PC のプレビューと試験の代役（美咲ゴシック第2 を含む）。' if standin else '製品用（数字の書体だけ）。'),
+             '#pragma once',
              '#include <cstdint>', '', 'namespace gohan::ui::renderer::font_data {',
              'inline constexpr unsigned SheetWidth = 256, SheetHeight = 256;',
              'inline constexpr unsigned CellWidth = 7, CellHeight = 8, Columns = 32;',
@@ -138,7 +155,7 @@ def generate(root: Path, output: Path) -> None:
             lines.append('    ' + ','.join(str(x) for x in values[offset:offset + 24]) + ',')
         lines.append('};')
     array('std::uint8_t', 'Widths', widths)
-    for name, mapping in [('MisakiMap', misaki), ('NumericMap', numeric)]:
+    for name, mapping in [('MainMap', main), ('NumericMap', numeric)]:
         array('std::uint16_t', name, [value for pair in mapping for value in pair])
     array('std::uint8_t', 'Atlas', atlas)
     lines.append('} // namespace gohan::ui::renderer::font_data')

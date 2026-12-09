@@ -35,13 +35,6 @@ menu::Result ToggleLease() {
     return menu::Result::Ok;
 }
 
-menu::Result ToggleGameFont() {
-    const bool next = !ui::renderer::GameFontPreview();
-    ui::renderer::SetGameFontPreview(next);
-    CTRPluginFramework::OSD::Notify(next ? "書体: ゲーム" : "書体: 前のドット");
-    return menu::Result::Ok;
-}
-
 menu::Result OpenDesktop() {
     RequestDesktopForDev();
     CTRPluginFramework::OSD::Notify("一覧を閉じるとデスクトップを開きます");
@@ -52,7 +45,6 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCatalog, menu::Trigger{.run = ToggleCatalog}),
     GOHAN_ITEM(menu::MenuId::DevLabels, menu::Trigger{.run = ToggleLabels}),
     GOHAN_ITEM(menu::MenuId::DevLease, menu::Trigger{.run = ToggleLease}),
-    GOHAN_ITEM(menu::MenuId::DevGameFont, menu::Trigger{.run = ToggleGameFont}),
     GOHAN_ITEM(menu::MenuId::DevDesktop, menu::Trigger{.run = OpenDesktop}),
 };
 } // namespace

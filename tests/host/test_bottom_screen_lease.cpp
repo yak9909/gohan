@@ -18,6 +18,12 @@ void RestoreBottomScreen() {
 }
 void CloseBottomMenu() { assert(false); }
 void CloseBottomChat() { assert(false); }
+bool WireFieldReturnHold() { return true; }
+void ShutdownFieldReturnHold() {}
+void HoldFieldReturn(bool) {}
+void ResumeFieldReturn() { assert(false); }
+void HideParkedField() { assert(false); }
+void SettleParkedField() { assert(false); }
 void BottomScreenWait(unsigned) {
     ++waits;
     if (restores && ++after_restore >= 4 && finish_restore) {

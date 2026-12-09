@@ -57,10 +57,8 @@ class Canvas {
 // Font::Game の scale は 16 分の 1 単位（9 で 0.5625 倍）。書体を借りられなければ 0。
 int MeasureText(std::string_view text, unsigned scale = 1, Font font = Font::Main);
 int TextHeight(unsigned scale = 1, Font font = Font::Main);
-// Main の等倍の字は、既定でゲームの通常の書体の 0.5625 倍で描く（書体を借りられない時は美咲）。
-// false にすると美咲に戻す（開発用の比べる切り替え）。
-void SetGameFontPreview(bool enabled);
-bool GameFontPreview();
+// Main の字は、ゲームの通常の書体の 0.5625×scale 倍で描く。製品では書体を借りられない間は描かない
+// （幅は 0）。PC のプレビューと試験だけ、代役のアトラスの美咲ゴシック第2 で描く。
 const game::lyt::FontResource &Fonts();
 // 窓の地と帯の150コマを用意する（ROM の読み込みと合成。実機で数秒かかる）。
 // 実機では描画の部品が、ゲームより低い優先度の専用のスレッドで一度だけ呼ぶ。Fonts() 自体は I/O しない。

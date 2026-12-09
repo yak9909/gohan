@@ -1,5 +1,10 @@
 #include "ui/renderer/internal.hpp"
+#ifdef __3DS__
 #include "font_atlas.hpp"
+#else
+// PC ではゲームの書体を借りられないので、名前の字を美咲ゴシック第2 で描く代役を使う。
+#include "font_atlas_standin.hpp"
+#endif
 #include "ui_atlas.hpp"
 #include "ui_values.hpp"
 #include <iterator>
@@ -31,7 +36,7 @@ const game::lyt::FontResource &Fonts() {
     static const game::lyt::FontResource resource{
         font_data::Atlas, std::size(font_data::Atlas), font_data::Widths,
         std::size(font_data::Widths) / 3,
-        font_data::MisakiMap, std::size(font_data::MisakiMap) / 2,
+        font_data::MainMap, std::size(font_data::MainMap) / 2,
         font_data::NumericMap, std::size(font_data::NumericMap) / 2,
         font_data::SheetWidth, font_data::SheetHeight, font_data::CellWidth, font_data::CellHeight,
         font_data::Columns, font_data::SolidIndex, textures,

@@ -8,6 +8,8 @@ struct BottomScreenSnapshot {
     bool map_present = false, other_present = false, tabs_present = false;
     bool menu_open = false, menu_close_ready = false, chat_close_ready = false;
     bool field_ready = false, map_enter_done = false;
+    // フィールドへ戻る切り替えを差し込みで止め、タブが待機にいる（地図・部屋の画面・タブは出ていない）。
+    bool parked = false, parked_clear = false;
 };
 // PC 試験でも同じ解釈を使うため、読む値と判断を分ける。
 struct BottomScreenImage {
@@ -16,7 +18,7 @@ struct BottomScreenImage {
     std::uint32_t chat_adjustor = 0, keyboard_adjustor = 0;
     std::uintptr_t keyboard = 0, chat_keyboard = 0;
     std::uint16_t shown = 0, moving = 0;
-    bool chat = false, input_enabled = false;
+    bool chat = false, input_enabled = false, held = false;
     std::uint8_t transition_a = 0, transition_b = 0;
     std::uint8_t menu_state = 1, tab_command = 11, map_command = 2, other_command = 2;
     bool manager = false, tab = false, map = false, other = false, screen_list_empty = true;
@@ -34,4 +36,21 @@ void CloseBottomMenu();
 void CloseBottomChat();
 void CloseBottomChat(std::uint8_t &result, std::uint32_t &flags);
 void BottomScreenWait(unsigned milliseconds);
+
+// フィールドの下画面へ戻る切り替えの差し込み。
+// ゲームはチャット・メニューの終わり、メニューアウト、タブ命令 2 のどれでも、タブを
+// 「地図同期タブ入場」へ切り替え、その入口が部屋に合わせて地図か部屋の画面とタブを出す。
+// 印が立っている間はこの切り替えを「待機」（何もしない状態）に替え、地図を出さずに止める。
+// 起動時に導入する（ゲームのスレッドからは導入しない）。
+bool WireFieldReturnHold();
+void ShutdownFieldReturnHold();
+// 以下はゲームのスレッド（毎フレームの接続）から呼ぶ。
+void HoldFieldReturn(bool on);
+// 止めた切り替えを、ゲームの元の切り替えでやり直す（地図・部屋の画面とタブが入場する）。
+void ResumeFieldReturn();
+// 止めている間に地図・部屋の画面が残っていたら、退場の命令だけを出す（タブには触れない）。
+void HideParkedField();
+// 止めて片付いた時に、終了の要求（0x20）を下ろす。メニューアウト・メニューの終わりは 18 の前に立て、
+// 下ろすのは止めた先の状態 7 なので、止めたままだと残る。カタログはこれを閉じる要求として読む。
+void SettleParkedField();
 } // namespace gohan::game

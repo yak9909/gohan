@@ -32,6 +32,8 @@ functions = [
     "BsMenuTab_ConsumeCommand", "BsMenuTab_TabSelectUpdate", "BsMenuTab_MenuOutUpdate", "BsMenuMgr_ProcessMapCommand",
     "BsHandCursor_Hide", "Room_GetCurrentId", "BsMenuTab_WaitUpdate", "BsMenuTab_MenuOutEnter",
     "BsMenuTab_TabsInFinishUpdate", "BsMenuTab_ChangeState", "BsMenuBg_StartLeave",
+    # フィールドの下画面へ戻る切り替え（チャット・メニューの終わり、命令 2・3 が通る）を止める差し込み。
+    "BsMenuTab_MapSyncTabsInUpdate",
     "MenuFlow_IsCurrentKind", "MenuFlow_SignalKind7Complete", "MenuFlow_SignalKind13Complete",
     "nwlyt_ArcResourceAccessor_RegisterFont", "nwlyt_ArcResourceAccessor_GetTexture", "nwlyt_ArcResourceAccessor_Attach",
     "Font_GetNameString", "Font_GetLoadedFont",
@@ -99,6 +101,13 @@ types = [
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
+[[hooks]]
+# タブの状態の切り替え（表を引いて毎フレームの関数を替え、入口を呼ぶ）。先頭 4 命令に PC 相対は無い。
+name = "TabChangeState"
+function = "BsMenuTab_ChangeState"
+offset = 0
+length = 16
+
 [[hooks]]
 name = "FrameDispatch"
 function = "Frame_DrawPass1024"
