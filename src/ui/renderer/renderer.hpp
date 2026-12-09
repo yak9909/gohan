@@ -54,7 +54,12 @@ class Canvas {
 };
 
 // UTF-8 の先頭から最大 RendererChars 字。非対応の字は幅にも含めない。
+// Font::Game の scale は 16 分の 1 単位（9 で 0.5625 倍）。書体を借りられなければ 0。
 int MeasureText(std::string_view text, unsigned scale = 1, Font font = Font::Main);
+int TextHeight(unsigned scale = 1, Font font = Font::Main);
+// 開発用: Main の等倍の字を、ゲームの通常の書体の 0.5625 倍で描く（書体を借りられない時は Main のまま）。
+void SetGameFontPreview(bool enabled);
+bool GameFontPreview();
 const game::lyt::FontResource &Fonts();
 // プラグインのスレッドで、フック登録より前に一度だけ呼ぶ。Fonts() 自体は I/O しない。
 void PrepareTitleBackground();

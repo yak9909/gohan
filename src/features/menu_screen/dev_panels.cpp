@@ -2,6 +2,7 @@
 #ifdef GOHAN_DEV
 #include "menu_ids.hpp"
 #include "ui/native_panels.hpp"
+#include "ui/renderer/renderer.hpp"
 #include <CTRPluginFramework.hpp>
 
 namespace gohan::features::menu_screen::dev_panels {
@@ -33,10 +34,18 @@ menu::Result ToggleLease() {
     return menu::Result::Ok;
 }
 
+menu::Result ToggleGameFont() {
+    const bool next = !ui::renderer::GameFontPreview();
+    ui::renderer::SetGameFontPreview(next);
+    CTRPluginFramework::OSD::Notify(next ? "ゲームの書体: 入" : "ゲームの書体: 切");
+    return menu::Result::Ok;
+}
+
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCatalog, menu::Trigger{.run = ToggleCatalog}),
     GOHAN_ITEM(menu::MenuId::DevLabels, menu::Trigger{.run = ToggleLabels}),
     GOHAN_ITEM(menu::MenuId::DevLease, menu::Trigger{.run = ToggleLease}),
+    GOHAN_ITEM(menu::MenuId::DevGameFont, menu::Trigger{.run = ToggleGameFont}),
 };
 } // namespace
 void PollCatalogDecision() {

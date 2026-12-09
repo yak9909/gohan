@@ -1,4 +1,5 @@
 #include "game/lyt/scene.hpp"
+#include "game/game_font.hpp"
 #include "game/lyt/streaming_picture.hpp"
 #include <bit>
 #include <algorithm>
@@ -108,27 +109,34 @@ int FindGlyph(const FontResource &font, Font which, char16_t code) {
     return -1;
 }
 
+// 1 字の送り幅（画面の画素）。ゲームの書体は倍率が小数なので浮動小数で返す。
+float CharAdvance(const FontResource &font, const GameFontMetrics &game, const Command &command, char16_t code) {
+    if (command.font == Font::Game)
+        return game.Advance(code, command.scale);
+    const int glyph = FindGlyph(font, command.font, code);
+    return glyph < 0 ? 0.0f : static_cast<float>(font.widths[glyph * 3 + 2] * static_cast<int>(command.scale));
+}
+
 // 切り抜き範囲に完全に入る字だけを残す（横は連続した範囲、縦は文字列全体）。
 // 戻り値は残す字数。origin は残した先頭の字の左端。
-unsigned ClipText(const FontResource &font, const Command &command, unsigned *first, int *origin) {
+unsigned ClipText(const FontResource &font, const GameFontMetrics &game, const Command &command,
+                  unsigned *first, int *origin) {
     const auto &bounds = command.bounds;
     const auto &clip = command.clip;
     *first = 0;
     *origin = bounds.x;
     if (bounds.y < clip.y || bounds.y + bounds.height > clip.y + clip.height)
         return 0;
-    const int scale = static_cast<int>(command.scale);
-    int x = bounds.x;
+    float x = static_cast<float>(bounds.x);
     unsigned kept = 0;
     bool started = false;
     for (unsigned i = 0; i < command.length; ++i) {
-        const int glyph = FindGlyph(font, command.font, command.text[i]);
-        const int advance = glyph < 0 ? 0 : font.widths[glyph * 3 + 2] * scale;
-        const bool inside = x >= clip.x && x + advance <= clip.x + clip.width;
+        const float advance = CharAdvance(font, game, command, command.text[i]);
+        const bool inside = x >= static_cast<float>(clip.x) && x + advance <= static_cast<float>(clip.x + clip.width);
         if (inside && !started) {
             started = true;
             *first = i;
-            *origin = x;
+            *origin = static_cast<int>(x);
         }
         if (started) {
             if (!inside)
@@ -140,14 +148,12 @@ unsigned ClipText(const FontResource &font, const Command &command, unsigned *fi
     return kept;
 }
 
-int TextWidth(const FontResource &font, const Command &command, unsigned first, unsigned count) {
-    int width = 0;
-    for (unsigned i = first; i < first + count; ++i) {
-        const int glyph = FindGlyph(font, command.font, command.text[i]);
-        if (glyph >= 0)
-            width += font.widths[glyph * 3 + 2];
-    }
-    return width * static_cast<int>(command.scale);
+int TextWidth(const FontResource &font, const GameFontMetrics &game, const Command &command,
+              unsigned first, unsigned count) {
+    float width = 0;
+    for (unsigned i = first; i < first + count; ++i) width += CharAdvance(font, game, command, command.text[i]);
+    const int whole = static_cast<int>(width);
+    return width > static_cast<float>(whole) ? whole + 1 : whole;
 }
 } // namespace
 
@@ -355,7 +361,11 @@ bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
                     generated::NwLytTextBox **placed) {
     unsigned first = 0;
     int origin = 0;
-    const unsigned count = ClipText(*font_, command, &first, &origin);
+    // ゲームの書体は描く直前に借り直す（寿命を保証しないので、毎回表の在りかを確かめる）。
+    GameFontMetrics game;
+    if (command.font == Font::Game && (!command.scale || !game.Bind(LoadedUiFont())))
+        return false;
+    const unsigned count = ClipText(*font_, game, command, &first, &origin);
     if (!count)
         return false;
     const unsigned slot = command.slot;
@@ -372,16 +382,25 @@ bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
     string[count] = 0;
     box->string_length = static_cast<std::uint16_t>(count);
     // 幅はゲームの折り返しにしか使われない。高さは行送りと等しくする（半画素のずれを避ける）。
-    const int width = TextWidth(*font_, command, first, count);
-    const float scale = static_cast<float>(command.scale);
-    const float paneHeight = static_cast<float>(FontLineFeed) * scale;
+    const int width = TextWidth(*font_, game, command, first, count);
+    const bool borrowed = command.font == Font::Game;
+    const float scale = borrowed ? static_cast<float>(command.scale) / static_cast<float>(GameFontScaleUnit)
+                                 : static_cast<float>(command.scale);
+    const float paneHeight = static_cast<float>(borrowed ? game.LineFeed() : FontLineFeed) * scale;
     const float x = static_cast<float>(origin) - static_cast<float>(ScreenWidth(which)) / 2.0f;
     const float y = static_cast<float>(ScreenHeight) / 2.0f -
                     (static_cast<float>(command.bounds.y) + paneHeight / 2.0f);
     Place(box->pane, static_cast<float>(width + (width & 1)), paneHeight, x, y, TextDepth);
     box->top_color = box->bottom_color = GameColor(command.color);
-    box->font = &fonts_.resFont[command.font == Font::Numeric ? 1 : 0].value;
-    box->font_width = box->font_height = static_cast<float>(FontMetric) * scale;
+    if (borrowed) {
+        // 借りた書体の大きさに倍率を掛ける（ゲームは字の大きさ ÷ 書体の大きさで縮める）。
+        box->font = const_cast<NwFontResFont *>(game.Font());
+        box->font_width = static_cast<float>(game.Width()) * scale;
+        box->font_height = static_cast<float>(game.Height()) * scale;
+    } else {
+        box->font = &fonts_.resFont[command.font == Font::Numeric ? 1 : 0].value;
+        box->font_width = box->font_height = static_cast<float>(FontMetric) * scale;
+    }
     // 文字列を替えたので、バッチを組み直させる。
     api_->batchInit(batch, chars);
     batch->built = 0;

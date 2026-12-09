@@ -128,6 +128,7 @@ def main() -> int:
          'src/game/keep_items.cpp', 'src/game/shizue_skip.cpp', 'src/game/memory.cpp'], 'test_p2_rules')
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
+    run(['tests/host/test_game_font.cpp', 'src/game/game_font.cpp'], 'test_game_font')
     for dev in (False, True):
         run(['tests/host/test_frame_timing.cpp', 'src/core/format.cpp'],
             'test_frame_timing_dev' if dev else 'test_frame_timing',
@@ -146,7 +147,7 @@ def main() -> int:
     # 描画。
     renderer = [str(path.relative_to(root)) for path in sorted((root / 'src/ui/renderer').glob('*.cpp'))]
     background = ['src/game/title_background.cpp', 'src/game/title_background_io.cpp', 'src/game/title_background_self.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp']
-    renderer += background
+    renderer += background + ['src/game/game_font.cpp']
     run(['tests/host/test_title_background.cpp', *background], 'test_title_background')
     run(['tests/host/test_selection_compositor.cpp', *background], 'test_selection_compositor')
     run(['tests/host/test_title_background.cpp', *background], 'test_title_background_self',
@@ -155,7 +156,7 @@ def main() -> int:
         'test_renderer', ('src', 'build/gen'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
-           'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp']
+           'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/game_font.cpp']
     run(['tests/host/test_lyt_renderer.cpp', 'src/game/lyt/renderer.cpp', 'src/game/lyt/verification.cpp', *lyt],
         'test_lyt_renderer', ('tests/host/lyt_fakes', 'tests/host', 'src'))
     run(['tests/host/test_lyt_resources.cpp', 'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp'],
