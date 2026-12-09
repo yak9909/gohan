@@ -44,8 +44,10 @@ static_assert(menu::key::ZL == input::button::ZL && menu::key::L == input::butto
 menu::Engine engine(menu::kMenuItems, menu::kMenuItemCount);
 menu::Shell shell(engine, {400});
 renderer::Canvas canvas;
+renderer::Canvas bottom_canvas; // デスクトップの下画面の数字のキー
 bool enable_requested = false;
 bool drawn = false;
+bool bottom_drawn = false;
 // デスクトップ型メニュー（段 3、開発版の入口から開く）。下画面は借りず、タッチをカーソルに使う。
 DesktopSession desktop;
 namespace block = core::input_block;
@@ -205,6 +207,8 @@ void FrameStep() {
     }
     // 閉じた SELECT が押されたままでも、次のフレームで一覧を開かない（離すまで使わない）。
     if (desktop_used) shell.IgnoreHeld(pad.buttons);
+    // デスクトップの間は、確認と入力の枠をデスクトップの入力の窓が出す（一覧の枠はボタンの割り当てだけ）。
+    shell.SetDeferUi(desktop.Active());
     shell.Step(now, in, toggle);
     // 閉じるフレームもメニューに譲る。押されたままの入力は一覧側で離すまで使わない。
     ui::native_panels::PanelInput().Block(ctrpf_resumed || menu_was_active || engine.Visible() || shell.Modal());
@@ -232,6 +236,13 @@ void FrameStep() {
         }
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
         if (renderer::Commit(canvas, kScreen)) drawn = need;
+    }
+    // 下画面: デスクトップの数値の入力欄をクリックした時の数字のキー。しまったら空の画面を 1 回確定する。
+    const bool need_bottom = desktop.BottomVisible();
+    if (need_bottom || bottom_drawn) {
+        bottom_canvas.Begin(renderer::Screen::Bottom);
+        if (need_bottom) desktop.DrawBottom(bottom_canvas);
+        if (renderer::Commit(bottom_canvas, renderer::Screen::Bottom)) bottom_drawn = need_bottom;
     }
     SaveStep(now);
     PublishDemand();

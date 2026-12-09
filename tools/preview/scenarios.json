@@ -3213,6 +3213,31 @@
       ]
     },
     {
+      "name": "desktop-input-number",
+      "label": "デスクトップ / 数値の入力の窓（スライダー・数字のボタン）",
+      "contains": ["歩く速さ", "決定", "キャンセル"]
+    },
+    {
+      "name": "desktop-input-keypad",
+      "label": "デスクトップ / 入力欄をクリック → 下画面の数字のキー",
+      "contains": ["歩く速さ", "決定"]
+    },
+    {
+      "name": "desktop-input-list",
+      "label": "デスクトップ / 選ぶ（リストボックス）",
+      "contains": ["天気", "晴れ", "雨", "キャンセル"]
+    },
+    {
+      "name": "desktop-input-check",
+      "label": "デスクトップ / 複数選択（チェックの一覧）",
+      "contains": ["押し切るボタン", "START", "決定"]
+    },
+    {
+      "name": "desktop-input-confirm",
+      "label": "デスクトップ / 閉じる時の確認",
+      "contains": ["変更を適用しますか", "適用", "キャンセル"]
+    },
+    {
       "name": "desktop-tooltip",
       "label": "デスクトップ / 説明の吹き出し",
       "contains": [

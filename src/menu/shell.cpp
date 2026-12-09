@@ -49,13 +49,13 @@ void Shell::Step(u32 now, const Input &sensed, bool toggle) {
     reorder_.Step(engine_, now, input.held);
     // 確認が閉じたら、決定した答えと操作案内を写しに残して退場させる。
     // 選んだ状態を選択の動きの時間だけ見せてから、確認の出入りと同じ時間で消す。
-    if (before.kind != DialogKind::None && engine_.Dialog() == DialogKind::None) {
+    if (!defer_ && before.kind != DialogKind::None && engine_.Dialog() == DialogKind::None) {
         closing_ = before;
         closing_.yes = engine_.DialogYes();
         dialog_close_ = motion::Tween{1.0f, 0.0f, now + timing::kSelectionMoveMs, timing::kDialogMs};
     }
     const UiKind kind = engine_.Ui().kind;
-    if (kind != UiKind::None && kind != UiKind::Actions && kind != UiKind::Reorder) {
+    if (kind != UiKind::None && kind != UiKind::Actions && kind != UiKind::Reorder && (!defer_ || kind == UiKind::Key)) {
         if (!entry_.Active()) entry_.Begin(engine_, input, config_.screen_width);
         else if (entry_before) entry_.Step(engine_, now, input, engine_.Visible());
     } else {
@@ -102,8 +102,8 @@ void Shell::Draw(Surface &surface, u32 now) {
     if (!entry_.Active() && !list_.Showing(now)) panel_.DrawDescription(surface, engine_, now);
     // 重なりの順は 一覧 → 説明 → 暗幕 → 下の帯 → 通知 → 確認の窓・入力の枠 → R の操作のリスト（D.12.1・2.4）。
     // 暗幕は今と同じく、説明の上・下の帯と通知の下に敷く（窓だけを通知より上に描く）。
-    const bool dialog = engine_.Dialog() != DialogKind::None;
-    const bool closing = !dialog_close_.Done(now);
+    const bool dialog = !defer_ && engine_.Dialog() != DialogKind::None;
+    const bool closing = !defer_ && !dialog_close_.Done(now);
     if (dialog) DrawDialogDim(surface, ViewOf(engine_), appear);
     else if (!entry_.Active() && closing) DrawDialogDim(surface, closing_, dialog_close_.At(now));
     // メニューごと閉じる場合は、確認の退場後に通常の帯のフェードの残りを出さない。

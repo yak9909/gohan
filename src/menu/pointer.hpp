@@ -33,7 +33,7 @@ struct PointerInput {
 };
 // スライドパッドでカーソルを動かす速さ。遊びより小さい傾きは無視し、傾きの 2 乗で速くする。
 inline constexpr float kSlideDeadZone = 0.15f;
-inline constexpr float kSlidePixelsPerSecond = 280.0f; // 倒しきった時（上画面の画素/秒）
+inline constexpr float kSlidePixelsPerSecond = 700.0f; // 倒しきった時（上画面の画素/秒。利用者の指示で 280 の 2.5 倍）
 
 enum class EventKind : std::uint8_t { None, Click, RightClick, Close };
 struct PointerEvent {

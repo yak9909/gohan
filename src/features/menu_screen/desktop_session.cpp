@@ -276,10 +276,16 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
         return true;
     }
     if (!pad.touching) touch_armed_ = true;
-    pointer_.SetOverlay(context_.open);
+    // 入力の窓（数値・選ぶ・確認）: 出ている間は窓にもメニューにも作用しない。下画面の数字のキーを出している間は、
+    // 下画面のタッチはキーに使い、カーソルは動かさない。
+    dialog_.Sync(engine);
+    const bool dialog = dialog_.Active();
+    if (dialog) { context_.open = false; tip_pinned_ = false; }
+    if (dialog_.BottomKeypad()) dialog_.Touch(engine, pad.touching, pad.x, pad.y, now);
+    pointer_.SetOverlay(context_.open || dialog);
     menu::desktop::PointerInput in;
     in.now = now;
-    in.touching = touch_armed_ && pad.touching;
+    in.touching = touch_armed_ && pad.touching && !dialog_.BottomKeypad();
     in.touch_x = pad.x;
     in.touch_y = pad.y;
     in.slide_x = pad.slide_x;
@@ -290,7 +296,10 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
     in.l = (clicks & right_buttons_) != 0;
     menu::desktop::PointerEvent events[menu::desktop::Pointer::kMaxEvents];
     const unsigned n = pointer_.Step(in, desktop_, events);
-    for (unsigned i = 0; i < n; ++i) Click(events[i], engine, now);
+    for (unsigned i = 0; i < n; ++i) {
+        if (!dialog) Click(events[i], engine, now);
+        else if (events[i].kind == desk::EventKind::Click) dialog_.Click(engine, events[i].x, events[i].y, now);
+    }
     // マウスの音: 指を置く・ボタンを押す・離す（タップは押して少し後に離す）・擦る（指の速さで変わる）。
     const auto edges = pointer_.LastEdges();
     if (edges.touch && !edges.down) ui::sfx::Play(ui::sfx::Sound::Place, 0.45f);
@@ -306,6 +315,17 @@ bool DesktopSession::Step(std::uint32_t now, const ui::input::Snapshot &pad, boo
         tap_up_at_ = 0;
     }
     ui::sfx::Slide(pointer_.Speed(), now);
+    if (dialog) {
+        // スライダーは押した所でつかみ、押している間カーソルに合わせ、離すと放す。ボタンは A 決定・B 取消・十字。
+        if (edges.down) dialog_.Press(pointer_.X(), pointer_.Y());
+        dialog_.Drag(pointer_.X());
+        if (edges.up) dialog_.Release();
+        dialog_.Keys(engine, static_cast<u16>(pressed & ~ignored_held_), now);
+        ignored_held_ &= static_cast<u16>(pad.buttons);
+        dialog_.Sync(engine);
+        pointer_.SetOverlay(context_.open || dialog_.Active());
+        return false;
+    }
     // 右クリックのメニューの近道（開いた後の新しい押下だけ）: X は適用、Y はホットキー。
     if (context_.open && !context_fresh_ && (pressed & (ui::input::button::X | ui::input::button::Y))) {
         const char *hint = (pressed & ui::input::button::X) ? "X" : "Y";
@@ -375,7 +395,14 @@ void DesktopSession::DrawTop(renderer::Canvas &canvas, const menu::Engine &engin
         context_placed_ = true;
     }
     in.context = &context_;
-    in.tooltip = Tooltip(now_, engine);
+    in.tooltip = dialog_.Active() ? nullptr : Tooltip(now_, engine);
+    in.dialog = &dialog_;
     desk::Paint(surface, in, taskbar_);
+}
+
+void DesktopSession::DrawBottom(renderer::Canvas &canvas) const {
+    if (!BottomVisible()) return;
+    CanvasSurface surface(canvas, renderer::Screen::Bottom);
+    dialog_.PaintBottom(surface);
 }
 } // namespace gohan::features::menu_screen

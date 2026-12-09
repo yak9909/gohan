@@ -1,4 +1,5 @@
 #include "menu/desktop_paint.hpp"
+#include "menu/desktop_style.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -6,17 +7,7 @@
 namespace gohan::menu::desktop {
 namespace {
 using SRect = gohan::menu::Rect;
-
-// 色（0xAARRGGBB、第 4 節の表）。
-constexpr u32 Argb(unsigned a, unsigned r, unsigned g, unsigned b) { return a << 24 | r << 16 | g << 8 | b; }
-// 色の不透明度だけを替える。
-constexpr u32 WithAlpha(u32 color, unsigned a) { return Argb(a, color >> 16 & 255, color >> 8 & 255, color & 255); }
-constexpr u32 kPanel = Argb(199, 0x18, 0x1A, 0x1D), kEdge = 0xFF20272Fu, kTitleBand = Argb(72, 0, 0, 0);
-constexpr u32 kText = 0xFFD5DADFu, kSelText = 0xFFFBFDFDu, kSub = 0xFFA4A9AEu, kDisabled = 0xFF69727Au;
-constexpr u32 kAccent = 0xFF189FFEu, kPending = 0xFFF2B84Bu, kHover = Argb(30, 255, 255, 255);
-constexpr u32 kField = Argb(200, 0x0D, 0x14, 0x1C), kTaskTint = Argb(14, 255, 255, 255);
-constexpr u32 kBar = Argb(199, 0x18, 0x1A, 0x1D);
-constexpr int kTextDrop = 3; // 行の上端から字の上端まで（ゲームの書体 0.5625 倍、字面 9 画素を 15 の帯の中央に）
+using namespace style;
 constexpr std::size_t kChildren = 64;
 
 void FillRect(Surface &s, int x, int y, int w, int h, u32 c) { s.Fill(SRect{x, y, w, h}, c); }
@@ -323,6 +314,7 @@ void Paint(Surface &s, const PaintInput &in, TaskbarLayout &taskbar) {
     PaintTaskbar(s, in, taskbar);
     if (in.context && in.context->open) PaintContext(s, in, *in.context);
     else if (in.tooltip && *in.tooltip) PaintTooltip(s, in.tooltip, in.cursor_x, in.cursor_y);
+    if (in.dialog && in.dialog->Active()) in.dialog->Paint(s, in.cursor_x, in.cursor_y);
     // カーソル（Windows XP 風の形を自作した部品。2026-12-10 利用者の指定）。矢印は先が位置、
     // 端の上では向きに合わせた両向き矢印で、中心が位置（ui_shapes.py の CURSOR_HOTSPOTS と同じ値）。
     const char *cursor = "cursor.arrow";

@@ -1,5 +1,6 @@
 // メニューのエンジンの規則の試験。表は tests/host/fixtures/menu_test.toml から生成した物を使う。
 // 旧版の仕様の §2〜§5 の各行と、設計書 §16.7 の案（OFF／待機／ON、予約、単発実行のホットキー無し）を確かめる。
+#include "menu/desktop_dialog.hpp"
 #include "menu/engine.hpp"
 #include "menu_ids.hpp"
 #include <cassert>
@@ -254,6 +255,52 @@ void TestHosted() {
     assert(!e.Hosted() && e.State(wall).applied == 1 && !e.Dirty(wall));
     e.OpenHosted(h->now);
     assert(e.CloseHosted(h->now) && !e.Hosted()); // 適用待ちが無ければすぐ閉じる
+}
+
+// デスクトップの入力の窓: エンジンの要求から出て、十字・下画面の数字のキー・確認で答える。
+void TestDesktopDialog() {
+    auto h = Make();
+    Engine &e = h->engine;
+    const u16 num = Idx(MenuId::Num), wall = Idx(MenuId::Wall);
+    gohan::menu::desktop::InputDialog d;
+    e.OpenHosted(h->now);
+    e.Activate(num, h->now);
+    d.Sync(e);
+    assert(d.Active() && !d.BottomKeypad());
+    const s32 start = e.State(num).value;
+    d.Keys(e, key::Right, h->now); // 1 段上げて
+    d.Keys(e, key::A, h->now);     // 決定
+    d.Sync(e);
+    assert(!d.Active() && e.State(num).value > start && e.Ui().kind == UiKind::None);
+    // 入力欄をクリック → 下画面の数字のキー。「7」「0」「決定」をタッチ（触れて離す）
+    e.Activate(num, h->now);
+    d.Sync(e);
+    const auto r = d.Bounds();
+    d.Click(e, r.x + 20, r.y + 16 + 4 + 5, h->now);
+    assert(d.BottomKeypad());
+    const auto tap = [&](int x, int y) { d.Touch(e, true, x, y, h->now); d.Touch(e, false, 0, 0, h->now); };
+    tap(8 + 10, 44 + 10);              // 7（1 行目の 1 列目）
+    tap(8 + 3 * 62 + 10, 44 + 64 + 10); // 0（3 行目の 4 列目）
+    tap(8 + 2 * 62 + 10, 44 + 96 + 10); // 決定（4 行目の 3 列目）
+    assert(e.State(num).value == 70 && !d.BottomKeypad());
+    // 範囲を超えた数は範囲に収める
+    e.Activate(num, h->now);
+    d.Sync(e);
+    d.Click(e, r.x + 20, r.y + 16 + 4 + 5, h->now);
+    for (int i = 0; i < 4; ++i) tap(8 + 2 * 62 + 10, 44 + 10); // 9999
+    tap(8 + 2 * 62 + 10, 44 + 96 + 10);
+    assert(e.State(num).value == e.Def(num).max);
+    // 確認: B は取消（開いたまま）、A は適用して閉じる
+    e.Activate(wall, h->now);
+    assert(!e.CloseHosted(h->now));
+    d.Sync(e);
+    assert(d.Active());
+    d.Keys(e, key::B, h->now);
+    assert(e.Dialog() == DialogKind::None && e.Hosted());
+    assert(!e.CloseHosted(h->now));
+    d.Sync(e);
+    d.Keys(e, key::A, h->now);
+    assert(!e.Hosted() && !e.Dirty(wall));
 }
 
 void TestStateOffAndHotkeyOnlyChange() {
@@ -1487,6 +1534,7 @@ int main() {
     TestFavoriteCapacity();
     TestStateHotkeyRules();
     TestHosted();
+    TestDesktopDialog();
     TestStateOffAndHotkeyOnlyChange();
     TestHotkeyOnlyChangeKeepsEffect();
     TestStateWithoutHotkey();
