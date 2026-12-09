@@ -88,7 +88,8 @@ namespace CTRPluginFramework
 
     void Process::Pause()
     {
-        ProcessImpl::Pause(false);
+        // gohan: 公開の一時停止はフックをかけるためだけに使う。画面は取り込まない（点滅の原因になる）。
+        ProcessImpl::Pause(false, false);
     }
 
     void Process::Play(const u32 frames)
