@@ -140,4 +140,12 @@ std::array<std::uint32_t, kAllocations[3].words> DigDirt(std::uintptr_t base) {
         0xE12FFF1Eu,
     };
 }
+
+std::array<std::uint32_t, kAllocations[4].words> CameraHold() {
+    return {
+        0xE3A005FEu, // MOV R0, #0x3F800000（1.0f）
+        0xEE000A10u, // VMOV S0, R0
+        0xE8BD81F0u, // POP {R4-R8,PC}
+    };
+}
 } // namespace gohan::game::field_caves
