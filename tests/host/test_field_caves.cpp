@@ -41,5 +41,10 @@ int main() {
     assert(caves::Branch(generated::PatchDig31_addr, caves::Address(2), 0xEB000000u) == 0xEB077228u);
     assert(caves::Branch(generated::PatchDig32_addr, caves::Address(2), 0xEB000000u) == 0xEB077203u);
     assert(caves::Branch(generated::PatchDig33_addr, caves::Address(3), 0xEB000000u) == 0xEB077253u);
-    std::puts("ケーブの全 116 語の一致と割り当て: 成功");
+    // カメラ: VFPv2 の命令だけ（即値の VMOV は 3DS で未定義命令）。語はアセンブラ（-mfpu=vfpv2）の出力と同じ。
+    const auto camera = caves::CameraHold();
+    assert(camera[0] == 0xE3A005FEu && camera[1] == 0xEE000A10u && camera[2] == 0xE8BD81F0u);
+    for (auto word : camera) assert((word & 0x0FB00EF0u) != 0x0EB00A00u);
+    assert(caves::Branch(generated::CameraHold0_addr, caves::Address(4), 0xEA000000u) == 0xEA1A4D67u);
+    std::puts("ケーブの全 119 語の一致と割り当て: 成功");
 }

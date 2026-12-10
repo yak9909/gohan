@@ -357,7 +357,7 @@ static void TestLeaseBoundaries() {
         case 7: bad.chat = true; break;
         case 8: bad.keyboard = 1; break;
         case 9: bad.other_command = 0; break;
-        case 10: bad.calc = BsMenuTab_TabsInFinishUpdate_addr; break;
+        case 10: bad.calc = BsMenuTab_MenuOutWaitUpdate_addr; break;
         }
         assert(!game::DecodeBottomScreen(bad).field_ready);
     }
@@ -480,7 +480,7 @@ static void TestLeaseBytes() {
     lease.Step(game::DecodeBottomScreen(image)); assert(!lease.Status().restored);
     // 地図が入場開始を通知してから、状態7でアニメと0x02を待つ。
     image.map = true; image.flags = MenuFlags_MapEnterStarted;
-    image.calc = BsMenuTab_TabsInFinishUpdate_addr; image.moving = 1; image.shown = 1;
+    image.calc = BsMenuTab_MenuOutWaitUpdate_addr; image.moving = 1; image.shown = 1;
     lease.Step(game::DecodeBottomScreen(image)); assert(!lease.Status().restored);
     image.flags = MenuFlags_MapEnterDone;
     lease.Step(game::DecodeBottomScreen(image)); assert(!lease.Status().restored);

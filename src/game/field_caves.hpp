@@ -10,6 +10,7 @@ struct Allocation { const char *name; std::size_t offset; std::size_t words; };
 inline constexpr Allocation kAllocations[] = {
     {"Tree", 0x3E8, 40}, {"DigHoles", 0x4E8, 42},
     {"DigScrape", 0x5E8, 15}, {"DigDirt", 0x668, 19},
+    {"CameraHold", 0x6B4, 3},
 };
 constexpr bool ValidAllocations(std::span<const Allocation> entries, std::size_t bytes) {
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -31,5 +32,8 @@ std::array<std::uint32_t, kAllocations[0].words> Tree(std::uintptr_t base);
 std::array<std::uint32_t, kAllocations[1].words> DigHoles(std::uintptr_t base);
 std::array<std::uint32_t, kAllocations[2].words> DigScrape(std::uintptr_t base);
 std::array<std::uint32_t, kAllocations[3].words> DigDirt(std::uintptr_t base);
+// カメラの目標の適用を飛ばす: S0 = 1.0 にして、関数の先頭の PUSH {R4-R8,LR} と組の POP で戻る。
+// 3DS の CPU（ARMv6K・VFPv2）には即値の VMOV が無いので、整数のレジスタを経て入れる。
+std::array<std::uint32_t, kAllocations[4].words> CameraHold();
 std::uintptr_t Address(std::size_t index);
 } // namespace gohan::game::field_caves

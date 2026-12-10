@@ -31,7 +31,7 @@ functions = [
     "BsMenuTab_WaitChatEndUpdate", "ChatWindow_ConsumeInputResult", "BsSkb_Wait_Calc",
     "BsMenuTab_ConsumeCommand", "BsMenuTab_TabSelectUpdate", "BsMenuTab_MenuOutUpdate", "BsMenuMgr_ProcessMapCommand",
     "BsHandCursor_Hide", "Room_GetCurrentId", "BsMenuTab_WaitUpdate", "BsMenuTab_MenuOutEnter",
-    "BsMenuTab_TabsInFinishUpdate", "BsMenuTab_ChangeState", "BsMenuBg_StartLeave",
+    "BsMenuTab_MenuOutWaitUpdate", "BsMenuTab_ChangeState", "BsMenuBg_StartLeave",
     # フィールドの下画面へ戻る切り替え（チャット・メニューの終わり、命令 2・3 が通る）を止める差し込み。
     "BsMenuTab_MapSyncTabsInUpdate",
     # キーボードの取消の結果を知らせる（親の画面が見て、自分でキーボードを閉じる）。
@@ -728,17 +728,11 @@ function = "CommonScrollBar_UpdateDrag"
 offset = 0
 length = 16
 
-# 公共事業エディターのカメラ: 目標の適用を飛ばし、落ち着いた時と同じ 1.0 を S0 に返して戻る（2 語）。
+# 公共事業エディターのカメラ: 先頭の PUSH の次の 1 語をケーブへの B にし、ケーブで S0 = 1.0（落ち着いた時と同じ）にして戻る。
 [[checks]]
 name = "CameraHold0"
 function = "CameraGame_ApplyTarget"
 offset = 4
-length = 4
-
-[[checks]]
-name = "CameraHold1"
-function = "CameraGame_ApplyTarget"
-offset = 8
 length = 4
 
 [[checks]]

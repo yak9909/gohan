@@ -1608,8 +1608,8 @@ inline constexpr std::uintptr_t BsMenuTab_WaitUpdate_addr = 0x006D4444;
 using BsMenuTab_MenuOutEnter_t = void (*)(void *tab);
 inline constexpr std::uintptr_t BsMenuTab_MenuOutEnter_addr = 0x006D4EE8;
 
-using BsMenuTab_TabsInFinishUpdate_t = void (*)(void *tab);
-inline constexpr std::uintptr_t BsMenuTab_TabsInFinishUpdate_addr = 0x006D67F0;
+using BsMenuTab_MenuOutWaitUpdate_t = void (*)(void *tab);
+inline constexpr std::uintptr_t BsMenuTab_MenuOutWaitUpdate_addr = 0x006D67F0;
 
 using BsMenuTab_ChangeState_t = void (*)(void *state_machine, unsigned int calc_function, int calc_adjustor);
 inline constexpr std::uintptr_t BsMenuTab_ChangeState_addr = 0x0081B41C;
@@ -2493,10 +2493,6 @@ inline constexpr std::uint32_t HiddenIconUpdate_crc32 = 0x2EF68993;
 inline constexpr std::uintptr_t CameraHold0_addr = 0x001A5128;
 inline constexpr std::uint32_t CameraHold0_len = 4;
 inline constexpr std::uint32_t CameraHold0_crc32 = 0x89D974B2;
-
-inline constexpr std::uintptr_t CameraHold1_addr = 0x001A512C;
-inline constexpr std::uint32_t CameraHold1_len = 4;
-inline constexpr std::uint32_t CameraHold1_crc32 = 0x28D43CDB;
 
 inline constexpr std::uintptr_t PanelCall0_addr = 0x001C513C;
 inline constexpr std::uint32_t PanelCall0_len = 16;
