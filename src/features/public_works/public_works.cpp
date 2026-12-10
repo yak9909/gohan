@@ -103,7 +103,7 @@ menu::Result TryPreview(menu::u32 id) {
 menu::Result RebuildCollision() { return Settle("当たり判定を作り直す", town::Rebuild()); }
 menu::Result ShowCapacity() {
     const auto c = town::ReadCapacity();
-    if (!c.valid) { OSD::Notify("設置の余裕: 村の屋外ではありません", CTRPluginFramework::Color::Red); return menu::Result::NotReady; }
+    if (!c.valid) { OSD::Notify("設置の残り: 村の屋外ではありません", CTRPluginFramework::Color::Red); return menu::Result::NotReady; }
     // 親ヒープの空きは、役場・店を置く前に残す余裕を引いて出す（負なら置けない）。
     const long room = long(c.parent_free) - long(town::rules::ParentReserve);
     OSD::Notify("設置上限 " + std::to_string(c.used) + "/" + std::to_string(c.slots) + "・新しい種類 あと " +

@@ -1,4 +1,5 @@
 #include "features/public_works/works_editor.hpp"
+#include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "features/public_works/texts.hpp"
 #include "game/building_shapes.hpp"
@@ -10,6 +11,7 @@
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
 #include "ui/timed_repeat.hpp"
+#include "world/frame_order.hpp"
 #include "world/highlight.hpp"
 #include "world/preview.hpp"
 #include "world/unit_cursor.hpp"
@@ -199,7 +201,8 @@ bool ReadyToStart() {
 // quiet: 画面遷移の後の再開。カーソル・モード・種類は前のまま、カメラは最初からカーソルへ置く。
 menu::Result Start(bool quiet) {
     unsigned px, py;
-    if (!ReadyToStart() || !town::PlayerTile(px, py)) { if (!quiet) Error("村の屋外で使ってください"); return menu::Result::NotReady; }
+    if (!game::field_camera::Available()) { if (!quiet) Error("カメラを動かせません（ほかの改造と重なっていないか）"); return menu::Result::Unsupported; }
+    if (!town::PlayerTile(px, py)) { if (!quiet) Error("村の屋外で使ってください"); return menu::Result::NotReady; }
     if (!world::UnitCursor::Acquire(&owner_token)) { Error("グリッドカーソルを先に止めてください"); return menu::Result::Busy; }
     if (!game::field_camera::Acquire(&owner_token, CameraTarget, quiet)) {
         world::UnitCursor::Release(&owner_token);
@@ -232,6 +235,19 @@ void MoveCursor(int dx, int dy) {
     }
     UpdateTiles();
     UpdateHover();
+}
+
+// 閉じた後の、移動の置き直しの決着（読み直しになってもエディターは閉じているので何もしない）。
+bool draining = false;
+void Drain() {
+    if (town::Pending() && !running) { // 開き直したら、開いている側の Step が引き継ぐ
+
+        const auto o = town::Step();
+        if (o.pending) return;
+        if (o.result != town::Result::Ok) Error(ResultText(o.result));
+    }
+    core::frame::Global().Remove(Drain);
+    draining = false;
 }
 
 // 部屋を読み直した後は、見た目を止めて村に戻るのを待ってから再開する。
@@ -296,6 +312,8 @@ bool Wire() {
     return wired;
 }
 void Shutdown() {
+    if (draining) core::frame::Global().Remove(Drain);
+    draining = false;
     if (running) StopVisuals();
     if (wired) core::input_block::Global().Release(input_owner);
     game::field_camera::Shutdown();
@@ -319,9 +337,15 @@ void Close() {
     waiting = false;
     shapes::Forget();
     core::input_block::Global().Set(input_owner, {0, 0});
+    // 移動の置き直しを待っている途中なら、閉じた後も決着まで回す（回さないと以後の操作がずっと Busy）。
+    if (town::Pending() && !draining) {
+        const auto r = core::frame::Global().Add(Drain, world::order::Editor).result;
+        draining = r == core::frame::Result::Queued || r == core::frame::Result::Unchanged;
+    }
 }
 
-bool Step() {
+namespace {
+bool StepOpen() {
     auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
     const std::uint16_t pressed = pad.buttons & ~previous;
     previous = pad.buttons;
@@ -333,7 +357,11 @@ bool Step() {
         return true;
     }
     if (!running) return false;
-    if (town::Pending()) { const auto o = town::Step(); if (!o.pending) AfterChange(o); }
+    if (town::Pending()) {
+        const auto o = town::Step();
+        if (!o.pending) AfterChange(o);
+        if (!running) return true; // 読み直しになった: 見た目を止めたこのフレームでは、もう何も作らない
+    }
     if (game::field_camera::LostReason() != game::field_camera::Lost::None) {
         const auto why = game::field_camera::LostReason();
         StopVisuals();
@@ -370,8 +398,17 @@ bool Step() {
     }
     if (++frames % LabelFrames == 0) UpdateLabels();
     if (pressed & button::A) Execute();
+    if (!running) return true; // 実行で読み直しになった
     if ((pressed & button::X) && mode == Mode::Place) CopyKind();
     game::field_camera::Step();
     return true;
+}
+} // namespace
+
+// false を返すと、メニューは画面を閉じた扱いにする（close は呼ばない）ので、ここで片付ける。
+bool Step() {
+    if (StepOpen()) return true;
+    Close();
+    return false;
 }
 } // namespace gohan::features::public_works::editor

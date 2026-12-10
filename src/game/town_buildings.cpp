@@ -462,6 +462,17 @@ Outcome Move(unsigned index, unsigned x, unsigned y) {
     auto *slot = SlotAt(data, index);
     if (!rules::IsBuilding(slot->id)) return Fail(Result::EmptySlot);
     const Slot old = *slot;
+    {
+        // 地図に載るのはマス x が 16 以上の物だけなので、内側へ動かすと地図のアイコンが増える。動かした後で数える。
+        Slot after[Slots];
+        const auto slots = SlotsOf(data);
+        for (unsigned i = 0; i < Slots; ++i) after[i] = slots[i];
+        after[index].x = std::uint8_t(x);
+        after[index].y = std::uint8_t(y);
+        unsigned a = 0, b = 0;
+        rules::CountMapPools(after, a, b);
+        if (rules::MapWouldCrash(a, b)) return Fail(Result::MapLimit);
+    }
     ClearHighlight();
     if (rules::IsDesignStand(old.id)) StandMove(data, old.x, old.y, x, y);
     slot->x = std::uint8_t(x);

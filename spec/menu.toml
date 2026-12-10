@@ -478,7 +478,7 @@ dev = true
 [[item.item.item]]
 id = "dev.works.nearest"
 label = "近くの建物を選ぶ"
-desc = "足元に一番近い建物（役場・店・家も含む）を選びます。"
+desc = "足元に一番近い建物（役場・店・家も対象）を選びます。"
 control = "action"
 behavior = "trigger"
 dev = true
@@ -502,7 +502,7 @@ dev = true
 [[item.item.item]]
 id = "dev.works.highlight"
 label = "選んだ建物を光らせる"
-desc = "選んだ建物に青を合成し、透明度を揺らします。"
+desc = "選んだ建物の色を変え、光らせます。"
 control = "toggle"
 behavior = "state"
 dev = true
@@ -519,14 +519,14 @@ dev = true
 [[item.item.item]]
 id = "dev.works.rebuild"
 label = "当たり判定を作り直す"
-desc = "建物表は変えずに、当たり判定と占有だけを作り直します。"
+desc = "建物表は変えずに、当たり判定と置ける所の表だけを作り直します。"
 control = "action"
 behavior = "trigger"
 dev = true
 
 [[item.item.item]]
 id = "dev.works.capacity"
-label = "設置の余裕"
+label = "設置の残り"
 desc = "建物表の使用数、新しい種類の残り、建物用の空きメモリを通知します。"
 control = "action"
 behavior = "trigger"

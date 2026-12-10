@@ -82,6 +82,15 @@ void RollBack() {
         std::memcpy(reinterpret_cast<void *>(s.undo[i].addr), s.undo_data + s.undo[i].off, s.undo[i].len);
 }
 void Forget() { store.reset(); actor_ = 0; }
+// 書き戻さずに諦める時（建物が破棄中・場面が変わった）。ゲームのモデルは、差し替えた仮想表と TEV の写しを
+// 破棄が終わるまで指し続けるので、領域はすぐに返さず、十分に後のフレームで返す。
+constexpr unsigned AbandonFrames = 600;
+std::unique_ptr<Storage> abandoned;
+unsigned abandoned_frames = 0;
+void Abandon() {
+    if (store) { abandoned = std::move(store); abandoned_frames = AbandonFrames; }
+    actor_ = 0;
+}
 
 // ---- 集める ----
 Addr NodeOf(Addr proc) {
@@ -341,8 +350,9 @@ void Animate() {
 void Select(std::uint16_t id, std::uint8_t x, std::uint8_t y) { req_id = id; req_x = x; req_y = y; req = Req::Select; }
 void Clear() { req = Req::Clear; }
 void ClearNow() {
-    if (state == State::Active && Alive()) RollBack();
-    Forget();
+    if (state == State::Active && Alive()) { RollBack(); Forget(); }
+    else if (state == State::Active) Abandon();
+    else Forget();
     state = State::Off;
 }
 void SetParams(const Params &p) { params = p; if (!params.speed) params.speed = 1; }
@@ -355,9 +365,10 @@ bool Current(std::uint16_t &id, std::uint8_t &x, std::uint8_t &y) {
 }
 State GetState() { return state; }
 unsigned MaterialCount() { return store ? store->anim_count : 0; }
-bool Busy() { return req != Req::None || retry || state == State::Active; }
+bool Busy() { return req != Req::None || retry || state == State::Active || abandoned_frames; }
 
 void Step() {
+    if (abandoned_frames && !--abandoned_frames) abandoned.reset();
     if (req != Req::None) {
         const auto r = req;
         req = Req::None;
@@ -379,7 +390,7 @@ void Step() {
         }
     }
     if (state != State::Active) return;
-    if (!Alive()) { Forget(); state = State::Off; return; } // 場面が変わった・建物が消えた: 何も書かずに捨てる
+    if (!Alive()) { Abandon(); state = State::Off; return; } // 場面が変わった・建物が消えた: 何も書かずに諦める
     Animate();
 }
 } // namespace gohan::game::highlight

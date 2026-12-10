@@ -59,7 +59,7 @@ void Start(Entry &e) {
         return;
     }
     auto *job = new (std::nothrow) Load{e.id, {}, {}, false};
-    if (!job) { e.ready = true; return; }
+    if (!job) return; // 次に引いた時にもう一度
     std::snprintf(job->path, sizeof(job->path), "Strc/data/%s.bin", name);
     e.loading = core::jobs::Submit({job,
         [](void *p) {
@@ -78,13 +78,14 @@ void Start(Entry &e) {
             delete j;
         },
         [](void *p) { delete static_cast<Load *>(p); }});
-    if (!e.loading) { delete job; e.ready = true; }
+    if (!e.loading) delete job; // 待ち行列が一杯・取り合い: 次に引いた時にもう一度（ready にしない）
 }
 } // namespace
 
 const Shape &ShapeOf(std::uint16_t id) {
     auto *e = Find(id);
     if (!e) { e = &Make(id); Start(*e); }
+    else if (!e->ready && !e->loading) Start(*e);
     return e->shape;
 }
 void Preload(std::uint16_t id) { ShapeOf(id); }
