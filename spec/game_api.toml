@@ -93,6 +93,9 @@ globals = [
     "vc_DATAPOINTER", "g_BsTimeBelWindow", "g_TouchState", "g_SeadControllerMgr",
     # P4b 公共事業
     "g_BaseMgr", "vc_CAMERA1",
+    "g_BsStrcMgr", "g_BsStrcMgrParentHeap", "vc_U0DATA", "kNpcHouseBuildingIdTable", "g_BsShadowMapMgr",
+    "g_BsShadowMapCommands", "g_RoomDataTable", "g_BsStrcBridgeSpawnLift", "g_FieldOccupancyLayers",
+    "kFieldAttrCanPlantFlowerTable", "kBuildingNameMessageIndexTable",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -111,6 +114,7 @@ types = [
     "AcnlUiPoint2", "AcnlUiPoint2I", "AcnlPointerFlags",
     "CommonScrollBar", "NwFontTextWriter", "MenuFlags", "UiAnim", "ArcResAccReader", "InstSelect8", "AcnlTouchState", "SeadControllerMgrPrefix",
     "T022_GraphicMemoryMgrPrefix", "ScriptWordFix38", "AcnlMenuScreenNodeF006",
+    "BsShadowMapCommandEntry",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -723,6 +727,19 @@ name = "CatalogScrollDrag"
 function = "CommonScrollBar_UpdateDrag"
 offset = 0
 length = 16
+
+# 公共事業エディターのカメラ: 目標の適用を飛ばし、落ち着いた時と同じ 1.0 を S0 に返して戻る（2 語）。
+[[checks]]
+name = "CameraHold0"
+function = "CameraGame_ApplyTarget"
+offset = 4
+length = 4
+
+[[checks]]
+name = "CameraHold1"
+function = "CameraGame_ApplyTarget"
+offset = 8
+length = 4
 
 [[checks]]
 name = "PanelCall0"

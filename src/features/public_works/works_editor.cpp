@@ -169,13 +169,11 @@ void UpdateLabels() {
 
 void ShowList() {
     std::vector<ui::lists::Row> rows;
-    const auto *message = reinterpret_cast<const std::uint8_t *>(game::generated::g_BuildingNameMessageIndex_addr);
     for (auto id : kinds) {
         char prefix[8];
         std::snprintf(prefix, sizeof(prefix), "0x%02X", unsigned(id));
         // 名前はゲームの「STR_Fobj_name」があればそれ。無ければモデル名のまま。
-        const unsigned msg = id < town::EmptyId && message[id] != 0xFF ? message[id] : 0;
-        rows.push_back({town::NameOf(id), msg, prefix, {}});
+        rows.push_back({town::NameOf(id), town::NameMessage(id), prefix, {}});
     }
     ui::native_panels::Catalog().Show(std::move(rows), "STR_Fobj_name", false, false);
     ui::native_panels::Catalog().Select(int(kind));

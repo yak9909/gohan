@@ -18,8 +18,8 @@ const Shape single = [] { Shape s; s.count = 1; return s; }();
 
 // 花を植えられない = 属性コードごとの表が 0（0xFF 以上は 0 番を引く）。表はゲームのメモリから読む。
 bool Blocks(std::uint8_t code) {
-    const auto *table = reinterpret_cast<const std::uint8_t *>(g_FieldAttrCanPlantFlower_addr);
-    return table[code >= 0xFF ? 0 : code] == 0;
+    const auto *table = reinterpret_cast<const std::uint8_t *>(kFieldAttrCanPlantFlowerTable_addr);
+    return table[code >= sizeof(kFieldAttrCanPlantFlowerTable_t) ? 0 : code] == 0;
 }
 Entry *Find(std::uint16_t id) {
     for (auto &e : entries) if (e.id == id) return &e;

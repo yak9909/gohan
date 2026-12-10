@@ -130,8 +130,8 @@ std::uint32_t ListCapacity(std::uintptr_t mgr, std::uint32_t list) { return At<s
 std::uintptr_t *ListArray(std::uintptr_t mgr, std::uint32_t list) { return At<std::uintptr_t *>(mgr, list + 8); }
 
 bool IsNpcHouse(std::uint16_t id) {
-    const auto *table = reinterpret_cast<const std::uint8_t *>(g_NpcHouseBuildingIds_addr);
-    for (unsigned i = 0; i < 10; ++i)
+    const auto *table = reinterpret_cast<const std::uint8_t *>(kNpcHouseBuildingIdTable_addr);
+    for (unsigned i = 0; i < sizeof(kNpcHouseBuildingIdTable_t); ++i)
         if (table[i] == id) return true;
     return false;
 }
@@ -329,6 +329,12 @@ const char *NameOf(std::uint16_t id) {
     if (!rules::IsBuilding(id)) return "";
     const char *name = Fn<NameFn>(Building_GetName_addr)(id);
     return name ? name : "";
+}
+unsigned NameMessage(std::uint16_t id) {
+    // 252 種類分の符号付きの表。負は名前なし。
+    if (id >= sizeof(kBuildingNameMessageIndexTable_t) / sizeof(std::int8_t)) return 0;
+    const auto v = reinterpret_cast<const std::int8_t *>(kBuildingNameMessageIndexTable_addr)[id];
+    return v < 0 ? 0 : unsigned(v);
 }
 
 bool PlayerTile(unsigned &x, unsigned &y) { return player::WorldGrid(x, y); }

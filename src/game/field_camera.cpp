@@ -9,10 +9,12 @@ namespace {
 using namespace generated;
 constexpr std::uint32_t CameraBase = 4;     // float x, y, z: 基準位置（注視点はこの先）
 constexpr std::uint32_t PlayerPosition = 0x14;
-constexpr std::uint32_t ReturnNow = 0xE8BD81F0u; // POP {R4-R8,PC}（先頭の PUSH と同じ組。戻り値は呼び元が使わない）
+// 目標の適用は S0 に寄せ終わりの割合を返し、呼び元はそれを 0.5 と比べて分岐する。寄せ終わった時と同じ 1.0 を返す。
+constexpr std::uint32_t ReturnOne = 0xEEB70A00u; // VMOV.F32 S0, #1.0
+constexpr std::uint32_t ReturnNow = 0xE8BD81F0u; // POP {R4-R8,PC}（先頭の PUSH と同じ組）
 constexpr float Follow = 0.35f;            // 1 フレームで目標へ寄る割合
 
-const PatchWord words[] = {{CameraFollowHold_addr, ReturnNow, CameraFollowHold_crc32}};
+const PatchWord words[] = {{CameraHold0_addr, ReturnOne, CameraHold0_crc32}, {CameraHold1_addr, ReturnNow, CameraHold1_crc32}};
 PatchSet patch(NativePatchMemory(), words);
 bool wired = false;
 

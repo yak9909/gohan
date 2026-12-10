@@ -21,39 +21,47 @@ struct SeadControllerBasePrefix;
 struct RoomCameraPmf8;
 struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
+struct ArcResAccReader;
+struct BsShadowMapCommandEntry;
 struct CameraViewPrefix;
-struct DropData;
+struct NwLytPaneLink;
+struct NwLytAnimationLinkList;
+struct NwLytAnimTransform;
+struct NwLytAnimationLink;
+struct NwLytDrawContext;
+struct NwLytDrawInfoVtable;
 struct NwFontCharWidths;
 struct NwFontCmap;
-struct NwFontCmapScanPair;
-struct NwFontCmapScanPrefix;
 struct NwFontCwdh;
 struct NwFontTglp;
 struct NwFontFinf;
+struct NwFontGlyph;
 struct NwFontResFontVtable;
 struct NwFontResFont;
 struct NwFontGlyphTextureDescriptor;
-struct NwFontGlyph;
-struct NwFontTagProcessorVtable;
-struct NwFontTagProcessor;
 struct NwFontTextBatchGlyph;
 struct NwFontTextBatchPrefix;
-struct NwLytAlphaCompare;
-struct NwLytAnimTransform;
-struct NwLytPaneLink;
-struct NwLytAnimationLink;
-struct NwLytAnimationLinkList;
-struct NwLytBlendMode;
-struct NwLytDrawContext;
-struct NwLytDrawInfoVtable;
 struct NwLytTextWork;
 struct NwLytDrawInfo;
+struct NwLytPaneVtable;
+struct NwLytPane;
+struct SsysMaLayoutNodeVtable;
+struct SsysMaLayoutNode;
+struct UiAnim;
+struct CommonScrollBar;
+struct DropData;
+struct InstSelect8;
+struct NwFontCmapScanPair;
+struct NwFontCmapScanPrefix;
+struct NwFontTagProcessorVtable;
+struct NwFontTagProcessor;
+struct NwFontTextWriter;
+struct NwLytAlphaCompare;
+struct NwLytBlendMode;
 struct NwLytDrawer;
 struct NwLytMaterialVtable;
 struct NwLytTexMap;
 struct NwLytMaterial;
-struct NwLytPaneVtable;
-struct NwLytPane;
 struct NwLytTexCoordQuad;
 struct NwLytPicture;
 struct NwLytPictureVtable;
@@ -74,16 +82,9 @@ struct SeadExpHeapVtable;
 struct SeadExpHeapPrefix;
 struct SsysMaAllocatorVtable;
 struct SsysMaAllocator;
-struct SsysMaLayoutNodeVtable;
-struct SsysMaLayoutNode;
 struct SsysMaLayoutList;
 struct SsysMaLayoutMgr;
 struct T022_GraphicMemoryMgrPrefix;
-struct UiAnim;
-struct ArcResAccReader;
-struct CommonScrollBar;
-struct NwFontTextWriter;
-struct InstSelect8;
 
 enum AcnlCatalogSoundId_F015 : std::uint32_t
 {
@@ -352,7 +353,27 @@ struct AcnlTouchState
 };
 #pragma pack(pop)
 
+#pragma pack(push, 4)
+
+struct ArcResAccReader
+{
+  void *vptr;
+  void *resource_accessor;
+  void *arc_data;
+  void *accessor_vptr;
+  std::uint8_t unk_10[328];
+  void *loaded_arc;
+  std::uint8_t unk_15C[236];
+};
+#pragma pack(pop)
+
 typedef std::uint32_t u32;
+
+struct BsShadowMapCommandEntry
+{
+  unsigned int *commands;
+  unsigned int word_count;
+};
 
 #pragma pack(push, 1)
 
@@ -367,31 +388,48 @@ struct CameraViewPrefix
 
 typedef std::uint8_t u8;
 
-#pragma pack(push, 2)
-struct DropData
+#pragma pack(push, 1)
+
+struct NwLytPaneLink
 {
-  struct ItemID ItemToReplace;
-  struct ItemID ItemToPlace;
-  struct ItemID ItemToShow;
-  std::uint8_t wX;
-  std::uint8_t wY;
-  std::uint8_t DropType;
-  std::uint8_t State;
-  std::uint8_t Slot;
-  std::uint8_t Flags;
+  NwLytPaneLink *next;                  
+  NwLytPaneLink *prev;
 };
 #pragma pack(pop)
 
-enum MenuFlags : std::uint32_t
+#pragma pack(push, 1)
+
+struct NwLytAnimationLinkList
 {
-  MenuFlags_MapEnterStarted = 0x1,
-  MenuFlags_MapEnterDone = 0x2,
-  MenuFlags_MapOutDone = 0x4,
-  MenuFlags_EnterStarted = 0x8,
-  MenuFlags_EnterDone = 0x10,
-  MenuFlags_CloseRequested = 0x20,
+  unsigned int count;
+  NwLytPaneLink sentinel;
 };
-static_assert(sizeof(MenuFlags) == 4);
+#pragma pack(pop)
+
+struct NwLytAnimTransform;
+
+#pragma pack(push, 1)
+
+struct NwLytAnimationLink
+{
+  NwLytPaneLink link;
+  NwLytAnimTransform *transform;
+  std::uint16_t target_index;
+  std::uint8_t disabled;
+  std::uint8_t unk_F;
+};
+#pragma pack(pop)
+
+struct NwLytDrawContext;
+
+#pragma pack(push, 1)
+
+struct NwLytDrawInfoVtable
+{
+  void *unk_0;                          
+  void *unk_4;
+};
+#pragma pack(pop)
 
 #pragma pack(push, 1)
 
@@ -412,25 +450,6 @@ struct NwFontCmap
   std::uint16_t method;
   std::uint8_t unk_6[2];
   NwFontCmap *next;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwFontCmapScanPair
-{
-  std::uint16_t character;
-  std::uint16_t glyph;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwFontCmapScanPrefix
-{
-  NwFontCmap cmap;
-  std::uint16_t pair_count;
-  NwFontCmapScanPair pairs[];
 };
 #pragma pack(pop)
 
@@ -481,6 +500,23 @@ struct NwFontFinf
   std::uint8_t width;
   std::uint8_t ascent;
   std::uint8_t unk_17[1];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwFontGlyph
+{
+  void *sheet_data;                     
+  NwFontCharWidths widths;
+  std::uint8_t height;
+  std::uint16_t sheet_width;
+  std::uint16_t sheet_height;
+  std::uint16_t cell_x;
+  std::uint16_t cell_y;
+  std::uint16_t sheet_format;
+  std::uint8_t unk_12[2];
+  NwFontGlyphTextureDescriptor *texture_descriptor;
 };
 #pragma pack(pop)
 
@@ -548,42 +584,6 @@ struct NwFontGlyphTextureDescriptor
 
 #pragma pack(push, 1)
 
-struct NwFontGlyph
-{
-  void *sheet_data;                     
-  NwFontCharWidths widths;
-  std::uint8_t height;
-  std::uint16_t sheet_width;
-  std::uint16_t sheet_height;
-  std::uint16_t cell_x;
-  std::uint16_t cell_y;
-  std::uint16_t sheet_format;
-  std::uint8_t unk_12[2];
-  NwFontGlyphTextureDescriptor *texture_descriptor;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwFontTagProcessorVtable
-{
-  void *unk_0;                          
-  void *unk_4;
-  int ( *process)(NwFontTagProcessor *processor, std::uint16_t character, void *context);
-  int ( *calc_rect)(NwFontTagProcessor *processor, float *rectangle, std::uint16_t character, void *context);
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwFontTagProcessor
-{
-  NwFontTagProcessorVtable *vptr;       
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
 struct NwFontTextBatchGlyph
 {
   float width;
@@ -624,70 +624,6 @@ struct NwFontTextBatchPrefix
 
 #pragma pack(push, 1)
 
-struct NwLytAlphaCompare
-{
-  std::uint8_t compare_function;
-  std::uint8_t unk_1[3];
-  float reference;
-};
-#pragma pack(pop)
-
-struct NwLytAnimTransform;
-
-#pragma pack(push, 1)
-
-struct NwLytPaneLink
-{
-  NwLytPaneLink *next;                  
-  NwLytPaneLink *prev;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytAnimationLink
-{
-  NwLytPaneLink link;
-  NwLytAnimTransform *transform;
-  std::uint16_t target_index;
-  std::uint8_t disabled;
-  std::uint8_t unk_F;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytAnimationLinkList
-{
-  unsigned int count;
-  NwLytPaneLink sentinel;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytBlendMode
-{
-  std::uint8_t operation;
-  std::uint8_t source_factor;
-  std::uint8_t destination_factor;
-  std::uint8_t logical_operation;
-};
-#pragma pack(pop)
-
-struct NwLytDrawContext;
-
-#pragma pack(push, 1)
-
-struct NwLytDrawInfoVtable
-{
-  void *unk_0;                          
-  void *unk_4;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
 struct NwLytTextWork
 {
   std::uint8_t unk_0[316];           
@@ -711,6 +647,309 @@ struct NwLytDrawInfo
   std::uint8_t unk_84[4];
   std::uint8_t flags;
   std::uint8_t unk_89[3];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytPaneVtable
+{
+  void *unk_0;                          
+  void *unk_4;
+  void *unk_8;
+  void *unk_C;
+  void *unk_10;
+  void *unk_14;
+  void *unk_18;
+  void *unk_1C;
+  void *unk_20;
+  void *unk_24;
+  void *unk_28;
+  void *unk_2C;
+  void *unk_30;
+  void ( *animate_recursive)(NwLytPane *pane, unsigned int flags);
+  void ( *animate_self)(NwLytPane *pane, unsigned int flags);
+  void *unk_3C;
+  void *unk_40;
+  void *unk_44;
+  void ( *unbind_own_animations)(NwLytPane *pane, NwLytAnimTransform *transform);
+  NwLytAnimationLink *( *find_animation_link)(NwLytPane *pane, NwLytAnimTransform *transform);
+  void *unk_50;
+  void *unk_54;
+  void *unk_58;
+  void ( *calculate_mtx)(NwLytPane *pane, NwLytDrawInfo *draw_info);
+  void *unk_60;
+  void *unk_64;
+  unsigned int *( *draw_self)(NwLytPane *pane, unsigned int *cursor, NwLytDrawInfo *draw_info, NwLytDrawContext *draw_context);
+  void *unk_6C;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytPane
+{
+  NwLytPaneVtable *vptr;                
+  NwLytPaneLink sibling_link;
+  NwLytPane *parent;
+  std::uint8_t unk_10[4];
+  NwLytPaneLink children;
+  NwLytAnimationLinkList animation_links;
+  float translate[3];
+  float rotate[3];
+  float scale[2];
+  float width;
+  float height;
+  float local_mtx[3][4];
+  float global_mtx[3][4];
+  std::uint8_t unk_B0[4];
+  std::uint8_t alpha;
+  std::uint8_t global_alpha;
+  std::uint8_t base_position;
+  std::uint8_t flags;
+  std::uint8_t unk_B8[28];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct SsysMaLayoutNodeVtable
+{
+  void *unk_0;
+  void *unk_4;
+  void ( *replay_recorded_list)(SsysMaLayoutNode *layout);
+  void ( *calculate)(SsysMaLayoutNode *layout);
+  bool ( *build)(SsysMaLayoutNode *layout, const char *name, void *resource_holder, unsigned int command_bytes);
+  void ( *record_pane_tree)(SsysMaLayoutNode *layout);
+  void ( *setup_projection_matrix)(SsysMaLayoutNode *layout);
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+
+struct SsysMaLayoutNode
+{
+  SsysMaLayoutNodeVtable *vptr;         
+  SsysMaLayoutNode *prev;
+  SsysMaLayoutNode *next;
+  std::uint8_t priority;
+  std::uint8_t unk_D[19];
+  NwLytPane *root;
+  std::uint8_t unk_24[4];
+  float width;
+  float height;
+  NwLytDrawInfo draw_info;
+  float inverse_view_mtx[3][4];
+  std::uint8_t unk_EC[4];
+  float view_eye[3];
+  unsigned int animation_flags;
+  unsigned int command_list_id;
+  unsigned int record_offset;
+  unsigned int record_bytes;
+  unsigned int record_gx_offset;
+  unsigned int record_gx_count;
+  unsigned int replay_state_mask;
+  unsigned int command_capacity_bytes;
+  std::uint8_t replay_option;
+  std::uint8_t record_dirty;
+  std::uint8_t unk_11E[1];
+  std::uint8_t projection_ready;
+  std::uint8_t stereo_enabled;
+  std::uint8_t projection_mode;
+  std::uint8_t unk_122[18];
+  unsigned int display;
+  std::uint8_t unk_138[20];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+
+struct UiAnim
+{
+  void *vptr;
+  float total_frames;
+  float cur_time;
+  float prev_time;
+  float rate;
+  std::uint8_t flags;
+  std::uint8_t unk_15[3];
+  NwLytAnimTransform *transform;
+  std::uint8_t bound;
+  std::uint8_t unk_1D[1];
+  std::uint16_t content_count;
+  void *content_work;
+  std::uint8_t unk_24[4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+
+struct CommonScrollBar
+{
+  void *vptr;                           
+  ArcResAccReader arc_reader;           
+  SsysMaLayoutNode layout;              
+  UiAnim select_anim;                   
+  UiAnim touch_anim;                    
+  UiAnim kind_anim;                     
+  UiAnim ng_anim;                       
+  std::uint8_t unk_438[704];
+  std::uint8_t input_disabled;       
+  std::uint8_t unk_6F9[1];
+  std::uint8_t drag_active;          
+  std::uint8_t drag_blocked_this_frame; 
+  std::uint8_t unk_6FC[32];
+  int top_row;                          
+  int max_top_row;                      
+  float row_offset;                     
+  std::uint8_t unk_728[28];
+  std::uint8_t input_mode;           
+  std::uint8_t unk_745[3];
+  float row_pitch;                      
+  unsigned int row_limit;               
+  unsigned int item_count;              
+  std::uint8_t unk_754[12];
+  void *callback_context;               
+  NwLytPane *knob_pane;                 
+  std::uint8_t unk_768[32];
+  NwLytPane *all_pane;                  
+  std::uint8_t unk_78C[12];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct DropData
+{
+  struct ItemID ItemToReplace;
+  struct ItemID ItemToPlace;
+  struct ItemID ItemToShow;
+  std::uint8_t wX;
+  std::uint8_t wY;
+  std::uint8_t DropType;
+  std::uint8_t State;
+  std::uint8_t Slot;
+  std::uint8_t Flags;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+
+struct InstSelect8
+{
+  void *vptr;                           
+  std::uint8_t unk_4[40];
+  SsysMaLayoutNode layout;              
+  UiAnim enter_anim;                    
+  UiAnim leave_anim;                    
+  std::uint8_t unk_1C8[80];
+  NwLytPane *frame_pane;                
+  void *row_messages;                   
+  void *row_layouts;                    
+  CommonScrollBar scroll_bar;           
+  std::uint8_t scroll_kind;          
+  std::uint8_t unk_9BD[3];
+  int row_count;                        
+  int item_count;                       
+  unsigned int text_capacity;           
+  float row_pitch;                      
+  std::uint8_t animation_active;     
+  std::uint8_t input_disabled;       
+  std::uint8_t unk_9D2[42];
+  void *row_nodes;                      
+  std::uint8_t unk_A00[228];
+  NwLytPane *selection_pane;            
+  int selected_index;                   
+  std::uint8_t unk_AEC[2016];
+};
+#pragma pack(pop)
+
+enum MenuFlags : std::uint32_t
+{
+  MenuFlags_MapEnterStarted = 0x1,
+  MenuFlags_MapEnterDone = 0x2,
+  MenuFlags_MapOutDone = 0x4,
+  MenuFlags_EnterStarted = 0x8,
+  MenuFlags_EnterDone = 0x10,
+  MenuFlags_CloseRequested = 0x20,
+};
+static_assert(sizeof(MenuFlags) == 4);
+
+#pragma pack(push, 1)
+
+struct NwFontCmapScanPair
+{
+  std::uint16_t character;
+  std::uint16_t glyph;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwFontCmapScanPrefix
+{
+  NwFontCmap cmap;
+  std::uint16_t pair_count;
+  NwFontCmapScanPair pairs[];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwFontTagProcessorVtable
+{
+  void *unk_0;                          
+  void *unk_4;
+  int ( *process)(NwFontTagProcessor *processor, std::uint16_t character, void *context);
+  int ( *calc_rect)(NwFontTagProcessor *processor, float *rectangle, std::uint16_t character, void *context);
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwFontTagProcessor
+{
+  NwFontTagProcessorVtable *vptr;       
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+
+struct NwFontTextWriter
+{
+  std::uint8_t unk_0[36];
+  float scale_x;                        
+  float scale_y;                        
+  std::uint8_t unk_2C[16];
+  void *font;                           
+  std::uint8_t unk_40[12];
+  float width_limit;                    
+  float char_spacing;                   
+  float line_spacing;                   
+  std::uint8_t unk_58[4];
+  unsigned int draw_flags;              
+  NwFontTagProcessor *tag_processor;    
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytAlphaCompare
+{
+  std::uint8_t compare_function;
+  std::uint8_t unk_1[3];
+  float reference;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytBlendMode
+{
+  std::uint8_t operation;
+  std::uint8_t source_factor;
+  std::uint8_t destination_factor;
+  std::uint8_t logical_operation;
 };
 #pragma pack(pop)
 
@@ -784,67 +1023,6 @@ enum NwLytMaterialCountMask : std::uint32_t
   NwLytMaterialCountMask_BlendMode = 0x400,
 };
 static_assert(sizeof(NwLytMaterialCountMask) == 4);
-
-#pragma pack(push, 1)
-
-struct NwLytPaneVtable
-{
-  void *unk_0;                          
-  void *unk_4;
-  void *unk_8;
-  void *unk_C;
-  void *unk_10;
-  void *unk_14;
-  void *unk_18;
-  void *unk_1C;
-  void *unk_20;
-  void *unk_24;
-  void *unk_28;
-  void *unk_2C;
-  void *unk_30;
-  void ( *animate_recursive)(NwLytPane *pane, unsigned int flags);
-  void ( *animate_self)(NwLytPane *pane, unsigned int flags);
-  void *unk_3C;
-  void *unk_40;
-  void *unk_44;
-  void ( *unbind_own_animations)(NwLytPane *pane, NwLytAnimTransform *transform);
-  NwLytAnimationLink *( *find_animation_link)(NwLytPane *pane, NwLytAnimTransform *transform);
-  void *unk_50;
-  void *unk_54;
-  void *unk_58;
-  void ( *calculate_mtx)(NwLytPane *pane, NwLytDrawInfo *draw_info);
-  void *unk_60;
-  void *unk_64;
-  unsigned int *( *draw_self)(NwLytPane *pane, unsigned int *cursor, NwLytDrawInfo *draw_info, NwLytDrawContext *draw_context);
-  void *unk_6C;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytPane
-{
-  NwLytPaneVtable *vptr;                
-  NwLytPaneLink sibling_link;
-  NwLytPane *parent;
-  std::uint8_t unk_10[4];
-  NwLytPaneLink children;
-  NwLytAnimationLinkList animation_links;
-  float translate[3];
-  float rotate[3];
-  float scale[2];
-  float width;
-  float height;
-  float local_mtx[3][4];
-  float global_mtx[3][4];
-  std::uint8_t unk_B0[4];
-  std::uint8_t alpha;
-  std::uint8_t global_alpha;
-  std::uint8_t base_position;
-  std::uint8_t flags;
-  std::uint8_t unk_B8[28];
-};
-#pragma pack(pop)
 
 #pragma pack(push, 1)
 
@@ -1112,58 +1290,6 @@ struct SsysMaAllocator
 
 #pragma pack(push, 1)
 
-struct SsysMaLayoutNodeVtable
-{
-  void *unk_0;
-  void *unk_4;
-  void ( *replay_recorded_list)(SsysMaLayoutNode *layout);
-  void ( *calculate)(SsysMaLayoutNode *layout);
-  bool ( *build)(SsysMaLayoutNode *layout, const char *name, void *resource_holder, unsigned int command_bytes);
-  void ( *record_pane_tree)(SsysMaLayoutNode *layout);
-  void ( *setup_projection_matrix)(SsysMaLayoutNode *layout);
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-
-struct SsysMaLayoutNode
-{
-  SsysMaLayoutNodeVtable *vptr;         
-  SsysMaLayoutNode *prev;
-  SsysMaLayoutNode *next;
-  std::uint8_t priority;
-  std::uint8_t unk_D[19];
-  NwLytPane *root;
-  std::uint8_t unk_24[4];
-  float width;
-  float height;
-  NwLytDrawInfo draw_info;
-  float inverse_view_mtx[3][4];
-  std::uint8_t unk_EC[4];
-  float view_eye[3];
-  unsigned int animation_flags;
-  unsigned int command_list_id;
-  unsigned int record_offset;
-  unsigned int record_bytes;
-  unsigned int record_gx_offset;
-  unsigned int record_gx_count;
-  unsigned int replay_state_mask;
-  unsigned int command_capacity_bytes;
-  std::uint8_t replay_option;
-  std::uint8_t record_dirty;
-  std::uint8_t unk_11E[1];
-  std::uint8_t projection_ready;
-  std::uint8_t stereo_enabled;
-  std::uint8_t projection_mode;
-  std::uint8_t unk_122[18];
-  unsigned int display;
-  std::uint8_t unk_138[20];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
 struct SsysMaLayoutList
 {
   std::uint8_t unk_0[4];             
@@ -1196,125 +1322,6 @@ struct T022_GraphicMemoryMgrPrefix
   void *vramAHeap;
   void *vramBHeap;
 };
-
-#pragma pack(push, 4)
-
-struct UiAnim
-{
-  void *vptr;
-  float total_frames;
-  float cur_time;
-  float prev_time;
-  float rate;
-  std::uint8_t flags;
-  std::uint8_t unk_15[3];
-  NwLytAnimTransform *transform;
-  std::uint8_t bound;
-  std::uint8_t unk_1D[1];
-  std::uint16_t content_count;
-  void *content_work;
-  std::uint8_t unk_24[4];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-
-struct ArcResAccReader
-{
-  void *vptr;
-  void *resource_accessor;
-  void *arc_data;
-  void *accessor_vptr;
-  std::uint8_t unk_10[328];
-  void *loaded_arc;
-  std::uint8_t unk_15C[236];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-
-struct CommonScrollBar
-{
-  void * vptr; 
-  ArcResAccReader arc_reader; 
-  SsysMaLayoutNode layout; 
-  UiAnim select_anim; 
-  UiAnim touch_anim; 
-  UiAnim kind_anim; 
-  UiAnim ng_anim; 
-  std::uint8_t unk_438[704];
-  std::uint8_t input_disabled; 
-  std::uint8_t unk_6F9[1];
-  std::uint8_t drag_active; 
-  std::uint8_t drag_blocked_this_frame; 
-  std::uint8_t unk_6FC[32];
-  int top_row; 
-  int max_top_row; 
-  float row_offset; 
-  std::uint8_t unk_728[28];
-  std::uint8_t input_mode; 
-  std::uint8_t unk_745[3];
-  float row_pitch; 
-  unsigned int row_limit; 
-  unsigned int item_count; 
-  std::uint8_t unk_754[12];
-  void * callback_context; 
-  NwLytPane * knob_pane; 
-  std::uint8_t unk_768[32];
-  NwLytPane * all_pane; 
-  std::uint8_t unk_78C[12];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-
-struct NwFontTextWriter
-{
-  std::uint8_t unk_0[36];
-  float scale_x; 
-  float scale_y; 
-  std::uint8_t unk_2C[16];
-  void * font; 
-  std::uint8_t unk_40[12];
-  float width_limit; 
-  float char_spacing; 
-  float line_spacing; 
-  std::uint8_t unk_58[4];
-  unsigned int draw_flags; 
-  NwFontTagProcessor * tag_processor; 
-};
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-
-struct InstSelect8
-{
-  void * vptr; 
-  std::uint8_t unk_4[40];
-  SsysMaLayoutNode layout; 
-  UiAnim enter_anim; 
-  UiAnim leave_anim; 
-  std::uint8_t unk_1C8[80];
-  NwLytPane * frame_pane; 
-  void * row_messages; 
-  void * row_layouts; 
-  CommonScrollBar scroll_bar; 
-  std::uint8_t scroll_kind; 
-  std::uint8_t unk_9BD[3];
-  int row_count; 
-  int item_count; 
-  unsigned int text_capacity; 
-  float row_pitch; 
-  std::uint8_t animation_active; 
-  std::uint8_t input_disabled; 
-  std::uint8_t unk_9D2[42];
-  void * row_nodes; 
-  std::uint8_t unk_A00[228];
-  NwLytPane * selection_pane; 
-  int selected_index; 
-  std::uint8_t unk_AEC[2016];
-};
-#pragma pack(pop)
 
 // プロトタイプ未設定
 inline constexpr std::uintptr_t HeapAllocator_Ctor_addr = 0x005667E8;
@@ -1427,7 +1434,7 @@ inline constexpr std::uintptr_t Inventory_GetSlot_addr = 0x00723878;
 // プロトタイプ未設定
 inline constexpr std::uintptr_t ItemName_ResolvePhrase_addr = 0x0056D274;
 
-using script_WordRes_Ctor_t = void * (*)(void *self, const unsigned short *text);
+using script_WordRes_Ctor_t = void * (*)(void *self, const std::uint16_t *text);
 inline constexpr std::uintptr_t script_WordRes_Ctor_addr = 0x005FC344;
 
 // プロトタイプ未設定
@@ -1670,7 +1677,7 @@ inline constexpr std::uintptr_t gfx_MaterialActivator_Activate_addr = 0x0049C08C
 // プロトタイプ未設定
 inline constexpr std::uintptr_t nwgfx_SimpleMaterialActivator_Activate_addr = 0x004A17B8;
 
-// プロトタイプ未設定
+using Building_GetFootprint_t = const std::uint8_t * (*)(unsigned int x, unsigned int y, unsigned int building_id);
 inline constexpr std::uintptr_t Building_GetFootprint_addr = 0x001B1720;
 
 using MenuFlow_IsCurrentKind_t = bool (*)(unsigned int kind, bool require_running);
@@ -2035,6 +2042,39 @@ inline constexpr std::uintptr_t g_BaseMgr_addr = 0x0096F2A4;
 
 using vc_CAMERA1_t = AcnlRoomCameraPrefix *;
 inline constexpr std::uintptr_t vc_CAMERA1_addr = 0x0094A880;
+
+using g_BsStrcMgr_t = void *;
+inline constexpr std::uintptr_t g_BsStrcMgr_addr = 0x0094A6C0;
+
+using g_BsStrcMgrParentHeap_t = SeadExpHeapPrefix *;
+inline constexpr std::uintptr_t g_BsStrcMgrParentHeap_addr = 0x0094CC68;
+
+using vc_U0DATA_t = const std::uint16_t[3];
+inline constexpr std::uintptr_t vc_U0DATA_addr = 0x0096FC06;
+
+using kNpcHouseBuildingIdTable_t = const std::uint8_t[10];
+inline constexpr std::uintptr_t kNpcHouseBuildingIdTable_addr = 0x008887A0;
+
+using g_BsShadowMapMgr_t = void *;
+inline constexpr std::uintptr_t g_BsShadowMapMgr_addr = 0x0094A44C;
+
+using g_BsShadowMapCommands_t = BsShadowMapCommandEntry *;
+inline constexpr std::uintptr_t g_BsShadowMapCommands_addr = 0x0094A458;
+
+using g_RoomDataTable_t = unsigned int[42];
+inline constexpr std::uintptr_t g_RoomDataTable_addr = 0x009AEA04;
+
+using g_BsStrcBridgeSpawnLift_t = float;
+inline constexpr std::uintptr_t g_BsStrcBridgeSpawnLift_addr = 0x006DE560;
+
+using g_FieldOccupancyLayers_t = std::uint8_t *[4];
+inline constexpr std::uintptr_t g_FieldOccupancyLayers_addr = 0x00AB1DE4;
+
+using kFieldAttrCanPlantFlowerTable_t = const std::uint8_t[255];
+inline constexpr std::uintptr_t kFieldAttrCanPlantFlowerTable_addr = 0x00957A35;
+
+using kBuildingNameMessageIndexTable_t = const std::int8_t[252];
+inline constexpr std::uintptr_t kBuildingNameMessageIndexTable_addr = 0x00887B94;
 
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
@@ -2449,6 +2489,14 @@ inline constexpr std::uint32_t HiddenIconFind_crc32 = 0xC31DF273;
 inline constexpr std::uintptr_t HiddenIconUpdate_addr = 0x004B9830;
 inline constexpr std::uint32_t HiddenIconUpdate_len = 4;
 inline constexpr std::uint32_t HiddenIconUpdate_crc32 = 0x2EF68993;
+
+inline constexpr std::uintptr_t CameraHold0_addr = 0x001A5128;
+inline constexpr std::uint32_t CameraHold0_len = 4;
+inline constexpr std::uint32_t CameraHold0_crc32 = 0x89D974B2;
+
+inline constexpr std::uintptr_t CameraHold1_addr = 0x001A512C;
+inline constexpr std::uint32_t CameraHold1_len = 4;
+inline constexpr std::uint32_t CameraHold1_crc32 = 0x28D43CDB;
 
 inline constexpr std::uintptr_t PanelCall0_addr = 0x001C513C;
 inline constexpr std::uint32_t PanelCall0_len = 16;
