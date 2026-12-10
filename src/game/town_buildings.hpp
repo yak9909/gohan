@@ -68,7 +68,7 @@ bool HasFreeSlot(std::span<const Slot> slots);
 bool InVillage();
 bool ReadSlots(Slot (&out)[Slots]);
 const char *NameOf(std::uint16_t id); // ゲームの表の名前。無ければ ""
-unsigned NameMessage(std::uint16_t id); // 建物名の文の番号（STR_Fobj_name の中）。無ければ 0
+int NameMessage(std::uint16_t id); // 建物名の文の番号（STR_Fobj_name の中）。無ければ -1
 bool PlayerTile(unsigned &x, unsigned &y);
 int SlotAtTile(unsigned x, unsigned y); // 占有マップから。無ければ -1
 Capacity ReadCapacity();

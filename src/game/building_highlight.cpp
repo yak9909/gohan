@@ -1,9 +1,11 @@
 #include "game/building_highlight.hpp"
 #include "game/generated/api.hpp"
 #include "game/memory.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace gohan::game::highlight {
 namespace {
@@ -84,12 +86,21 @@ void RollBack() {
 void Forget() { store.reset(); actor_ = 0; }
 // 書き戻さずに諦める時（建物が破棄中・場面が変わった）。ゲームのモデルは、差し替えた仮想表と TEV の写しを
 // 破棄が終わるまで指し続けるので、領域はすぐに返さず、十分に後のフレームで返す。
+// 待ちの間にもう一度諦めても前の領域を早く返さないよう、1 つずつ自分の残りフレームを持つ。
 constexpr unsigned AbandonFrames = 600;
-std::unique_ptr<Storage> abandoned;
-unsigned abandoned_frames = 0;
+struct Abandoned {
+    std::unique_ptr<Storage> store;
+    unsigned frames;
+};
+std::vector<Abandoned> abandoned;
 void Abandon() {
-    if (store) { abandoned = std::move(store); abandoned_frames = AbandonFrames; }
+    if (store) abandoned.push_back({std::move(store), AbandonFrames});
     actor_ = 0;
+}
+void StepAbandoned() {
+    for (auto &a : abandoned) --a.frames;
+    abandoned.erase(std::remove_if(abandoned.begin(), abandoned.end(), [](const Abandoned &a) { return !a.frames; }),
+                    abandoned.end());
 }
 
 // ---- 集める ----
@@ -365,10 +376,10 @@ bool Current(std::uint16_t &id, std::uint8_t &x, std::uint8_t &y) {
 }
 State GetState() { return state; }
 unsigned MaterialCount() { return store ? store->anim_count : 0; }
-bool Busy() { return req != Req::None || retry || state == State::Active || abandoned_frames; }
+bool Busy() { return req != Req::None || retry || state == State::Active || !abandoned.empty(); }
 
 void Step() {
-    if (abandoned_frames && !--abandoned_frames) abandoned.reset();
+    StepAbandoned();
     if (req != Req::None) {
         const auto r = req;
         req = Req::None;

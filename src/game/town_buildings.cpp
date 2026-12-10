@@ -330,11 +330,11 @@ const char *NameOf(std::uint16_t id) {
     const char *name = Fn<NameFn>(Building_GetName_addr)(id);
     return name ? name : "";
 }
-unsigned NameMessage(std::uint16_t id) {
-    // 252 種類分の符号付きの表。負は名前なし。
-    if (id >= sizeof(kBuildingNameMessageIndexTable_t) / sizeof(std::int8_t)) return 0;
+int NameMessage(std::uint16_t id) {
+    // 252 種類分の符号付きの表。負は名前なし（番号 0 は本物の 1 件目）。
+    if (id >= sizeof(kBuildingNameMessageIndexTable_t) / sizeof(std::int8_t)) return -1;
     const auto v = reinterpret_cast<const std::int8_t *>(kBuildingNameMessageIndexTable_addr)[id];
-    return v < 0 ? 0 : unsigned(v);
+    return v < 0 ? -1 : int(v);
 }
 
 bool PlayerTile(unsigned &x, unsigned &y) { return player::WorldGrid(x, y); }
@@ -511,6 +511,12 @@ bool Pending() { return move_wait.active; }
 
 Outcome Step() {
     if (!move_wait.active) return {};
+    // 待ちの間に村の外へ出た（部屋が替わった）時は、置き直しも読み直しもせずに手を引く。
+    // 建物表は書き換え済みなので、次に村を読み込んだ時に新しい位置で出る。
+    if (!InVillage() || !Data()) {
+        move_wait.active = false;
+        return Fail(Result::NotInVillage);
+    }
     ++move_wait.frames;
     ReloadWhy why = ReloadWhy::None;
     if (SpawnVisual(move_wait.id, move_wait.x, move_wait.y, why)) {
