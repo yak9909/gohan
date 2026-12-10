@@ -32,5 +32,9 @@ bool IsClass(std::uintptr_t object, const char *name) {
     if (!frame_cache) reader.BeginFrame();
     return reader.IsClass(object, name);
 }
+bool ClassStartsWith(std::uintptr_t object, const char *prefix) {
+    if (!frame_cache) reader.BeginFrame();
+    return reader.ClassStartsWith(object, prefix);
+}
 const core::Feature &Feature() { return feature; }
 } // namespace gohan::game::memory

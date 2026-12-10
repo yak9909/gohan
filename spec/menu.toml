@@ -361,6 +361,14 @@ desc = "あなたは勝手に空を見上げて呆けることはありません
 control = "toggle"
 behavior = "state"
 
+[[item.item]]
+id = "town.works_editor"
+label = "公共事業エディター"
+desc = "好きな場所に建造物を建てましょう。カメラだけを動かして置く・動かす・消すができ、プレイヤーは動けません。スライドパッドでカーソル、L/R でモード、十字で建物、X でカーソルの建物をコピー、A で実行、B または再実行で閉じます。"
+control = "action"
+behavior = "mode"
+group = "editor"
+
 [[item]]
 id = "game"
 label = "ゲーム"
@@ -446,6 +454,80 @@ dev = true
 id = "dev.desktop"
 label = "デスクトップを試す"
 desc = "一覧を閉じた後に、窓とカーソルの試しの画面を開きます。下画面をなぞってカーソルを動かします。SELECT で閉じます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+# 公共事業の操作（置く・消す・動かす・当たり判定の作り直し）を、エディター無しで試す。
+[[item.item]]
+id = "dev.works"
+label = "公共事業"
+desc = "建物を置く・消す・動かす操作を試します。村の屋外で使います。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.place"
+label = "足元に置く"
+desc = "入力した番号の建物を足元に置きます。その場で作れない建物は部屋を読み直します。"
+control = "action"
+behavior = "trigger"
+input = "hex"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.nearest"
+label = "近くの建物を選ぶ"
+desc = "足元に一番近い建物（役場・店・家も対象）を選びます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.remove"
+label = "選んだ建物を消す"
+desc = "選んだ建物を消し、当たり判定を直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.move"
+label = "選んだ建物を足元へ"
+desc = "選んだ建物を足元へ動かし、当たり判定を直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.highlight"
+label = "選んだ建物を光らせる"
+desc = "選んだ建物の色を変え、光らせます。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.preview"
+label = "プレビューを試す"
+desc = "入力した番号の建物のプレビューを足元に出します。同じ番号でもう一度実行すると消します。"
+control = "action"
+behavior = "trigger"
+input = "hex"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.rebuild"
+label = "当たり判定を作り直す"
+desc = "建物表は変えずに、当たり判定と置ける所の表だけを作り直します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.works.capacity"
+label = "設置の残り"
+desc = "建物表の使用数、新しい種類の残り、建物用の空きメモリを通知します。"
 control = "action"
 behavior = "trigger"
 dev = true

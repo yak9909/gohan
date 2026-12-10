@@ -134,7 +134,7 @@ PanelBuild CatalogContent::Build() {
             core::ToUtf16(rows_[i].text, reinterpret_cast<char16_t *>(w.fixed.text), 38);
             w.extra = Utf(rows_[i].prefix + rows_[i].extra);
             if (message && rows_[i].message && !label_.empty())
-                CALL(vc_NPC_2_SETUP)(message, &w.fixed, label_.c_str(), rows_[i].message);
+                CALL(vc_NPC_2_SETUP)(message, &w.fixed, label_.c_str(), rows_[i].message - 1);
         }
         void *mem = CALL(Heap_Alloc)(sizeof(InstSelect8), alloc->heap, 4);
         if (!mem) return PanelBuild::Failed;

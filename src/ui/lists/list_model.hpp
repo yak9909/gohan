@@ -10,7 +10,7 @@
 namespace gohan::ui::lists {
 struct Row {
     std::string text;           // 行の文字
-    std::uint32_t message = 0;  // メッセージ番号（0 は無し）
+    std::uint32_t message = 0;  // メッセージ番号 + 1（0 は無し。番号 0 の文も指せるように 1 ずらす）
     std::string prefix;         // 前置き
     std::string extra;          // 追加テキスト
 };

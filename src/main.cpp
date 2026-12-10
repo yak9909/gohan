@@ -9,6 +9,7 @@
 #include "features/player/player.hpp"
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
+#include "features/public_works/public_works.hpp"
 #include "features/gameplay/gameplay.hpp"
 #include "features/resources/resources.hpp"
 #include "game/frame_hook.hpp"
@@ -22,6 +23,7 @@
 #include "ui/native_panels.hpp"
 #include "world/fgobj_draw_hook.hpp"
 #include "world/unit_cursor.hpp"
+#include "world/preview.hpp"
 #include "features/world_dev/world_dev.hpp"
 #include <CTRPluginFramework.hpp>
 
@@ -87,6 +89,7 @@ int main() {
     features.Add(gohan::ui::native_panels::Feature());
     features.Add(gohan::world::FgobjDrawHook::Feature());
     features.Add(gohan::world::UnitCursor::Feature());
+    features.Add(gohan::world::Preview::Feature());
     features.Add(gohan::game::items::NamesFeature());
     features.Add(gohan::features::pocket_items::Feature());
     features.Add(gohan::features::hidden_items::Feature());
@@ -94,6 +97,7 @@ int main() {
     features.Add(gohan::features::player::Feature());
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
+    features.Add(gohan::features::public_works::Feature());
     features.Add(gohan::features::gameplay::Feature());
     features.Add(gohan::features::resources::Feature());
     features.Add(gohan::features::movement::Feature());
@@ -105,7 +109,8 @@ int main() {
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::keep_items::Bindings(),
                           gohan::features::shizue_skip::Bindings(), gohan::features::pocket_items::Bindings(),
-                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings()}) {
+                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
+                          gohan::features::public_works::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
     features.Add(gohan::features::menu_screen::Feature());

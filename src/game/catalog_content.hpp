@@ -8,7 +8,7 @@
 namespace gohan::game {
 struct CatalogRow {
     std::string text, prefix, extra;
-    unsigned message = 0;
+    unsigned message = 0; // メッセージ番号 + 1（0 は無し）
 };
 class CatalogContent final : public PanelContent {
   public:

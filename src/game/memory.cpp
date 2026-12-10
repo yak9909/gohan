@@ -32,13 +32,16 @@ bool Reader::Readable(std::uintptr_t address, std::size_t length) {
 bool Reader::Copy(std::uintptr_t address, void *out, std::size_t size) {
     return Readable(address, size) && access_.copy(address, out, size);
 }
-bool Reader::IsClass(std::uintptr_t object, const char *name) {
+bool Reader::IsClass(std::uintptr_t object, const char *name) { return MatchClass(object, name, false); }
+bool Reader::ClassStartsWith(std::uintptr_t object, const char *prefix) { return MatchClass(object, prefix, true); }
+bool Reader::MatchClass(std::uintptr_t object, const char *name, bool prefix) {
     if (!name || !IsHeapPointer(object)) return false;
     std::uint32_t table, info, text;
     if (!Copy(object, &table, 4) || table < 4 || !Copy(table - 4, &info, 4) ||
         info > 0xFFFFFFFBu || !Copy(info + 4, &text, 4)) return false;
     // 型名を無制限に走査しない。終端を含め、1 バイトずつ読めることを確かめる。
     for (unsigned i = 0; i < 128; ++i) {
+        if (prefix && !name[i]) return true;
         char c;
         if (text > 0xFFFFFFFFu - i || !Copy(text + i, &c, 1) || c != name[i]) return false;
         if (!c) return true;

@@ -21,6 +21,8 @@ class Native final : public Backend, public instance::Backend {
     void ResetMatrixCache(std::uintptr_t) override;
     void Meshes(std::uintptr_t) override;
     bool Material(material::View &);
+    // 自前の体の材質（本体は体ごとの写し）。型を確かめた物だけ、先頭から最大 out の数。
+    unsigned Materials(std::uintptr_t *out, unsigned capacity);
     void Animate();
     static bool PositionMatrix(const std::array<float, 3> &, instance::Matrix &);
     static bool PlayerPosition(std::array<float, 3> &);

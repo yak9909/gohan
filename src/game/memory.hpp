@@ -15,7 +15,10 @@ class Reader {
     void BeginFrame() { count_ = next_ = 0; }
     bool Readable(std::uintptr_t address, std::size_t length);
     bool IsClass(std::uintptr_t object, const char *name);
+    // RTTI の型名がこの文字列で始まるか（hobj:: の型をまとめて見る時など）。
+    bool ClassStartsWith(std::uintptr_t object, const char *prefix);
   private:
+    bool MatchClass(std::uintptr_t object, const char *name, bool prefix);
     bool Copy(std::uintptr_t address, void *out, std::size_t size);
     Access access_;
     Region cache_[core::limits::ReadableRegions]{};
@@ -25,5 +28,6 @@ bool IsHeapPointer(std::uintptr_t address);
 void BeginFrame();
 bool Readable(std::uintptr_t address, std::size_t length);
 bool IsClass(std::uintptr_t object, const char *name);
+bool ClassStartsWith(std::uintptr_t object, const char *prefix);
 const core::Feature &Feature();
 } // namespace gohan::game::memory
