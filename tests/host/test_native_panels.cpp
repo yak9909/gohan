@@ -186,6 +186,10 @@ void Labels() {
     assert(labels.Declare(1, {{"changed", 0, true}}));
     for (int i = 0; i < 10; ++i) labels.Step({});
     assert(label_sets == sets && label_retexts == 1 && label_lines[2].text == "changed" && label_lines[2].alert);
+    // 片付けで引っ込んだ後は、宣言が同じままでも出し直す。
+    labels.Cleanup();
+    for (int i = 0; i < 60; ++i) labels.Step({});
+    assert(label_sets == sets + 1 && label_shown && label_lines.size() == 3);
     assert(!labels.Declare(8, {{"bad owner", 0}}));
     assert(!labels.Declare(2, std::vector<ui::LabelLine>(6)));
     assert(labels.Declare(0, {}));

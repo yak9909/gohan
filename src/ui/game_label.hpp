@@ -19,7 +19,8 @@ class GameLabel {
     std::array<std::vector<LabelLine>, 8> owners_;
     game::LabelContent content_;
     BottomScreenPanel panel_;
-    unsigned revision_ = 0, applied_ = 0;
+    static constexpr unsigned RetryFrames = 15;
+    unsigned revision_ = 0, applied_ = 0, retry_ = 0;
     bool stopping_ = false, closing_ = false; // closing_: 組み直しのために閉じている途中
 };
 }

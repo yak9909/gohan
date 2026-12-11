@@ -17,11 +17,18 @@ bool GameLabel::Drained() { core::LockGuard lock(mutex_); return panel_.Drained(
 bool GameLabel::Cleanup() { core::LockGuard lock(mutex_); panel_.Request(false); return panel_.Drained(); }
 void GameLabel::Step(const LeaseStatus &lease) {
     if (!mutex_.TryLock()) return;
+    // 宣言があるのに箱が出ていない（片付け・組み立ての失敗で引っ込んだ）なら、約 0.5 秒ごとに出し直す。
+    bool any = false;
+    for (const auto &o : owners_) any = any || !o.empty();
+    if (revision_ == applied_ && any && !stopping_ && !closing_ && !panel_.Wanted() && panel_.Drained()) {
+        if (++retry_ >= RetryFrames) { retry_ = 0; ++revision_; }
+    } else retry_ = 0;
     if (revision_ != applied_) {
         std::vector<LabelLine> lines;
         for (const auto &o : owners_) lines.insert(lines.end(), o.begin(), o.end());
         // 出ている箱の数と段が同じなら、出したまま文字と色だけ書き換える（出入りをやり直さない）。
-        if (!stopping_ && !closing_ && panel_.Visible() && !lines.empty() && content_.Retext(lines)) applied_ = revision_;
+        if (!stopping_ && !closing_ && panel_.Visible() && panel_.Wanted() && !lines.empty() && content_.Retext(lines))
+            applied_ = revision_;
         else if (!panel_.Drained()) { panel_.Request(false); closing_ = true; }
         else if (!stopping_) {
             closing_ = false;

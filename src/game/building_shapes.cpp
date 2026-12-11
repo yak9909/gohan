@@ -12,7 +12,7 @@ namespace gohan::game::shapes {
 namespace {
 using namespace generated;
 constexpr unsigned MaxShapes = 64;
-struct Entry { std::uint16_t id; bool ready, loading; Shape shape; };
+struct Entry { std::uint16_t id; bool ready, loading, failed; Shape shape; }; // failed: 読めず 1 マスのまま
 std::vector<Entry> entries;
 unsigned revision = 0; // 形を読み終えるたびに進む
 const Shape single = [] { Shape s; s.count = 1; return s; }();
@@ -33,7 +33,7 @@ Entry &Make(std::uint16_t id) {
         for (auto it = entries.begin(); it != entries.end(); ++it)
             if (!it->loading) { entries.erase(it); break; }
     }
-    entries.push_back({id, false, false, single});
+    entries.push_back({id, false, false, false, single});
     return entries.back();
 }
 struct Load { std::uint16_t id; char path[96]; std::uint8_t data[FootprintBytes]; bool ok; };
@@ -55,7 +55,8 @@ void Start(Entry &e) {
     const char *name = town::NameOf(e.id);
     if (!*name) {
         Shape s;
-        if (FromGame(e.id, s)) e.shape = s;
+        e.failed = !FromGame(e.id, s);
+        if (!e.failed) e.shape = s;
         e.ready = true;
         return;
     }
@@ -73,13 +74,18 @@ void Start(Entry &e) {
             auto *j = static_cast<Load *>(p);
             if (auto *e = Find(j->id)) {
                 if (j->ok) FromFootprint(j->data, Blocks, e->shape);
+                e->failed = !j->ok;
                 e->ready = true;
                 e->loading = false;
                 ++revision;
             }
             delete j;
         },
-        [](void *p) { delete static_cast<Load *>(p); }});
+        [](void *p) {
+            auto *j = static_cast<Load *>(p);
+            if (auto *e = Find(j->id)) e->loading = false; // 取り消された: 次に引いた時にもう一度
+            delete j;
+        }});
     if (!e.loading) delete job; // 待ち行列が一杯・取り合い: 次に引いた時にもう一度（ready にしない）
 }
 } // namespace
@@ -92,4 +98,7 @@ const Shape &ShapeOf(std::uint16_t id) {
 }
 void Preload(std::uint16_t id) { ShapeOf(id); }
 unsigned Revision() { return revision; }
+void ForgetFailed() {
+    for (auto it = entries.begin(); it != entries.end();) it = it->failed && !it->loading ? entries.erase(it) : it + 1;
+}
 } // namespace gohan::game::shapes

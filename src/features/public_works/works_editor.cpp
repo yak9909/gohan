@@ -58,13 +58,19 @@ unsigned shapes_seen = 0;         // 読み終えた形で置き直した時の�
 bool recount = false;             // 操作の直後に箱を数え直す
 int preview_noticed = -1;         // プレビューについて知らせた建物
 
-void Notify(const char *text) {
+// 通知の受け渡しは 1 枠。満杯で送れなかった失敗の知らせは持ち越して、次のフレームで出し直す。
+menu::Notice pending{};
+bool has_pending = false;
+bool Notify(const char *text) {
     menu::Notice n{};
     std::snprintf(n.title, sizeof(n.title), "%s", "公共事業エディター");
     std::snprintf(n.message, sizeof(n.message), "%s", text);
     n.red = true;
-    menu::PostNotice(n);
+    if (menu::PostNotice(n)) return true;
+    if (!has_pending) { pending = n; has_pending = true; }
+    return false;
 }
+void FlushNotice() { if (has_pending && menu::PostNotice(pending)) has_pending = false; }
 void Error(const char *text) { Notify(text); }
 
 const shapes::Shape *ShapeOf(std::uint16_t id) { return &shapes::ShapeOf(id); }
@@ -187,11 +193,13 @@ void WatchPreview() {
     if (mode != Mode::Place || kinds.empty()) return;
     const auto s = world::Preview::Get();
     if (s.id != int(kinds[kind]) || s.id == preview_noticed) return;
-    if (s.unavailable) { Notify("この建物にはプレビューがありません"); preview_noticed = s.id; }
+    // 送れなかった時は知らせたことにせず、次のフレームでもう一度（持ち越しの枠は失敗の知らせに使う）。
+    if (has_pending) return;
+    if (s.unavailable) { if (Notify("この建物にはプレビューがありません")) preview_noticed = s.id; else has_pending = false; }
     else if (s.failed) {
         const bool memory = s.failure == 2 || s.failure == 3; // 空きが足りない・確保できない
-        Notify(memory ? "メモリの空きが足りないのでプレビューを出しません" : "プレビューを作れませんでした");
-        preview_noticed = s.id;
+        if (Notify(memory ? "メモリの空きが足りないのでプレビューを出しません" : "プレビューを作れませんでした")) preview_noticed = s.id;
+        else has_pending = false;
     } else if (s.ready) preview_noticed = s.id;
 }
 
@@ -269,6 +277,7 @@ void MoveCursor(int dx, int dy) {
 // 閉じた後の、移動の置き直しの決着（読み直しになってもエディターは閉じているので何もしない）。
 bool draining = false;
 void Drain() {
+    FlushNotice();
     if (town::Pending() && !running) { // 開き直したら、開いている側の Step が引き継ぐ
 
         const auto o = town::Step();
@@ -365,7 +374,8 @@ menu::Result Open() {
 void Close() {
     if (running) StopVisuals();
     waiting = false;
-    // 形は閉じても覚えておく（開き直した時に 1 マスから始めない。最大 64 種類）。
+    // 形は閉じても覚えておく（開き直した時に 1 マスから始めない。最大 64 種類）。読めなかった形だけ捨てて次に読み直す。
+    shapes::ForgetFailed();
     core::input_block::Global().Set(input_owner, {0, 0});
     // 移動の置き直しを待っている途中なら、閉じた後も決着まで回す（回さないと以後の操作がずっと Busy）。
     if (town::Pending() && !draining) {
@@ -379,6 +389,7 @@ bool StepOpen() {
     auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
     const std::uint16_t pressed = pad.buttons & ~previous;
     previous = pad.buttons;
+    FlushNotice();
     if (pressed & button::B) return false; // 閉じる（再開を待つ間も）
     if (waiting) {
         // 画面遷移の後: 村の屋外に戻ってカメラとプレイヤーが揃ったら再開する。
