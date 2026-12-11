@@ -8,7 +8,7 @@
 namespace gohan::game::material {
 using Tev = std::array<std::uint32_t, 61>;
 enum class Plan { Free, Compact, Replace };
-struct Colour { std::uint32_t rgb = 0; std::uint8_t strength = 0, alpha = 255; };
+struct Colour { std::uint32_t rgb = 0; std::uint8_t strength = 0; };
 // View は材質の写しにも、描画コールバック中の一時変更にも使える。
 // 書き戻すまで、指す全領域を生かしておくこと。
 struct View {
@@ -22,7 +22,7 @@ Plan Prepare(Tev &, std::span<const std::uint32_t, 55> palette);
 // 検査済みの材質から TEV を写し、LUT の相対参照を写しの置き場へ合わせる。
 bool CopyTev(const View &, Tev &copy);
 void ScaleAlpha(Tev &, bool tint);
-std::uint32_t Constant(Colour, bool premultiplied, bool scale_alpha = false);
+std::uint32_t Constant(Colour, bool premultiplied);
 class Patch {
   public:
     Patch() = default;

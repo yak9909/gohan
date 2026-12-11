@@ -5,12 +5,12 @@
 #include "game/building_shapes.hpp"
 #include "game/field_camera.hpp"
 #include "game/generated/api.hpp"
-#include "game/input_hook.hpp"
 #include "game/town_buildings.hpp"
+#include "menu/notice.hpp"
+#include "ui/cursor_repeat.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
-#include "ui/timed_repeat.hpp"
 #include "world/frame_order.hpp"
 #include "world/highlight.hpp"
 #include "world/preview.hpp"
@@ -27,7 +27,6 @@ namespace town = game::town;
 namespace shapes = game::shapes;
 namespace hl = game::highlight;
 namespace button = ui::input::button;
-using CTRPluginFramework::OSD;
 
 constexpr int TilesX = 112, TilesY = 96;
 constexpr unsigned LabelOwner = 1;
@@ -49,10 +48,30 @@ bool bridge_anchor = false;
 unsigned anchor_x = 0, anchor_y = 0;
 ui::native_panels::InputGate gate;
 std::uint16_t previous = 0;
-// スライドパッドの押し続け: 最初は 200 ms、以後 64 ms ごと。方向を足した直後は 48 ms 待つ（斜めの入れ始め）。
-ui::TimedRepeat repeat({200, 64, 0, 64, 48});
+// スライドパッドの押し続け（向きごと。ui::CursorRepeat）。1 ティックは利用者と合わせた時の長さ（約 16 ms、
+// 12 ティック ≒ 200 ms）。エディターの 1 回はゲームの 1 フレーム（村の屋外は約 33 ms）なので、経った時間の分だけ回す。
+constexpr std::uint32_t TickMs = 16;
+constexpr unsigned MaxTicks = 4; // 1 回で回す上限（長く止まった直後にカーソルが何マスも飛ばないように）
+ui::CursorRepeat repeat;
+std::uint32_t tick_at = 0;
+unsigned shapes_seen = 0;         // 読み終えた形で置き直した時の番号
+bool recount = false;             // 操作の直後に箱を数え直す
+int preview_noticed = -1;         // プレビューについて知らせた建物
 
-void Error(const char *text) { OSD::Notify(std::string("公共事業エディター: ") + text, CTRPluginFramework::Color::Red); }
+// 通知の受け渡しは 1 枠。満杯で送れなかった失敗の知らせは持ち越して、次のフレームで出し直す。
+menu::Notice pending{};
+bool has_pending = false;
+bool Notify(const char *text) {
+    menu::Notice n{};
+    std::snprintf(n.title, sizeof(n.title), "%s", "公共事業エディター");
+    std::snprintf(n.message, sizeof(n.message), "%s", text);
+    n.red = true;
+    if (menu::PostNotice(n)) return true;
+    if (!has_pending) { pending = n; has_pending = true; }
+    return false;
+}
+void FlushNotice() { if (has_pending && menu::PostNotice(pending)) has_pending = false; }
+void Error(const char *text) { Notify(text); }
 
 const shapes::Shape *ShapeOf(std::uint16_t id) { return &shapes::ShapeOf(id); }
 bool ReadSlot(int index, town::Slot &out) {
@@ -93,12 +112,12 @@ void PutShape(std::uint16_t id, int ax, int ay, std::uint32_t colour, std::uint8
         const float h = bridge_anchor ? height : town::CursorHeight(id, anchor_x, anchor_y);
         positions.push_back({float(32 * x + 16), h, float(32 * y + 16)});
     }
-    world::UnitCursor::Desired(&owner_token, true, positions, {colour, strength, 255});
+    world::UnitCursor::Desired(&owner_token, true, positions, {colour, strength});
 }
 void PutSingle(std::uint32_t colour, std::uint8_t strength) {
     bridge_anchor = false;
     const world::UnitCursor::Position p{float(32 * cx + 16), std::nanf(""), float(32 * cy + 16)};
-    world::UnitCursor::Desired(&owner_token, true, std::span<const world::UnitCursor::Position>(&p, 1), {colour, strength, 255});
+    world::UnitCursor::Desired(&owner_token, true, std::span<const world::UnitCursor::Position>(&p, 1), {colour, strength});
 }
 
 // 今のモードで、カーソルの形と設置のプレビューを置き直す。
@@ -164,7 +183,24 @@ void UpdateLabels() {
     }
     if (c.parent_total) std::snprintf(m, sizeof(m), "%ld/%ldKB", long(c.parent_free / 1024) - reserve_kb, long(c.parent_total / 1024) - reserve_kb);
     else std::snprintf(m, sizeof(m), "-");
-    ui::native_panels::Labels().Declare(LabelOwner, {{a, 0}, {b, 0}, {m, 0}});
+    // 上限に届いた・足りない時は赤く。中身が同じ宣言は出し直さない（GameLabel が比べる）。
+    ui::native_panels::Labels().Declare(LabelOwner, {{a, 0, c.valid && c.used >= c.slots},
+                                                     {b, 0, c.valid && c.kinds_left == 0},
+                                                     {m, 0, c.parent_total != 0 && long(c.parent_free / 1024) < reserve_kb}});
+}
+// 配置モードで、出せないプレビューを知らせる（種類ごとに 1 回）。
+void WatchPreview() {
+    if (mode != Mode::Place || kinds.empty()) return;
+    const auto s = world::Preview::Get();
+    if (s.id != int(kinds[kind]) || s.id == preview_noticed) return;
+    // 送れなかった時は知らせたことにせず、次のフレームでもう一度（持ち越しの枠は失敗の知らせに使う）。
+    if (has_pending) return;
+    if (s.unavailable) { if (Notify("この建物にはプレビューがありません")) preview_noticed = s.id; else has_pending = false; }
+    else if (s.failed) {
+        const bool memory = s.failure == 2 || s.failure == 3; // 空きが足りない・確保できない
+        if (Notify(memory ? "メモリの空きが足りないのでプレビューを出しません" : "プレビューを作れませんでした")) preview_noticed = s.id;
+        else has_pending = false;
+    } else if (s.ready) preview_noticed = s.id;
 }
 
 void ShowList() {
@@ -216,6 +252,8 @@ menu::Result Start(bool quiet) {
     if (!quiet) { cx = int(px); cy = int(py); mode = Mode::Place; }
     selected = hover_shown = -1;
     repeat.Reset();
+    tick_at = ui::input::NowMs();
+    shapes_seen = shapes::Revision();
     world::Highlight::Clear();
     running = true;
     UpdateTiles();
@@ -239,6 +277,7 @@ void MoveCursor(int dx, int dy) {
 // 閉じた後の、移動の置き直しの決着（読み直しになってもエディターは閉じているので何もしない）。
 bool draining = false;
 void Drain() {
+    FlushNotice();
     if (town::Pending() && !running) { // 開き直したら、開いている側の Step が引き継ぐ
 
         const auto o = town::Step();
@@ -251,6 +290,7 @@ void Drain() {
 
 // 部屋を読み直した後は、見た目を止めて村に戻るのを待ってから再開する。
 void AfterChange(const town::Outcome &o) {
+    recount = true; // 置いた・消した・動かした直後に箱を数え直す
     if (o.result != town::Result::Ok) { Error(ResultText(o.result)); return; }
     if (o.reloaded) { StopVisuals(); waiting = true; restart_frames = 0; }
 }
@@ -334,7 +374,8 @@ menu::Result Open() {
 void Close() {
     if (running) StopVisuals();
     waiting = false;
-    shapes::Forget();
+    // 形は閉じても覚えておく（開き直した時に 1 マスから始めない。最大 64 種類）。読めなかった形だけ捨てて次に読み直す。
+    shapes::ForgetFailed();
     core::input_block::Global().Set(input_owner, {0, 0});
     // 移動の置き直しを待っている途中なら、閉じた後も決着まで回す（回さないと以後の操作がずっと Busy）。
     if (town::Pending() && !draining) {
@@ -348,6 +389,7 @@ bool StepOpen() {
     auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
     const std::uint16_t pressed = pad.buttons & ~previous;
     previous = pad.buttons;
+    FlushNotice();
     if (pressed & button::B) return false; // 閉じる（再開を待つ間も）
     if (waiting) {
         // 画面遷移の後: 村の屋外に戻ってカメラとプレイヤーが揃ったら再開する。
@@ -368,18 +410,27 @@ bool StepOpen() {
         Error(why == game::field_camera::Lost::Foreign ? "カメラの関数がほかの改造で書き換わっています" : "カメラが取れません");
         return false;
     }
-    const auto slide = game::ReadInputSnapshot();
-
-    // スライドパッド（画面の上 = マスの -y）。
-    std::uint32_t dirs = 0;
-    if (!ui::native_panels::PanelInput().Blocked()) {
-        if (slide.slide_y > 0.5f) dirs |= 1;
-        if (slide.slide_y < -0.5f) dirs |= 2;
-        if (slide.slide_x < -0.5f) dirs |= 4;
-        if (slide.slide_x > 0.5f) dirs |= 8;
+    // 形を読み終えたら、読み終えた形で置き直す（読み終わるまでは基点の 1 マス）。
+    if (shapes::Revision() != shapes_seen) {
+        shapes_seen = shapes::Revision();
+        if (mode == Mode::Remove && Hovered() != selected) Select(Hovered());
+        else { hover_shown = -1; UpdateTiles(); UpdateHover(); }
     }
-    if (repeat.Step(dirs, ui::input::NowMs()))
-        MoveCursor((dirs & 8 ? 1 : 0) - (dirs & 4 ? 1 : 0), (dirs & 2 ? 1 : 0) - (dirs & 1 ? 1 : 0));
+
+    // スライドパッド（CPad の向き。画面の上 = マスの -y）。下画面の一覧が入力を取っている間は 0。
+    {
+        const std::uint32_t now = ui::input::NowMs();
+        unsigned ticks = (now - tick_at) / TickMs;
+        if (ticks > MaxTicks) { ticks = MaxTicks; tick_at = now; }
+        else tick_at += ticks * TickMs;
+        for (unsigned i = 0; i < ticks && running; ++i) {
+            const std::uint32_t fire = repeat.Step(pad.pad);
+            if (fire & ui::CursorRepeat::Up) MoveCursor(0, -1);
+            if (fire & ui::CursorRepeat::Down) MoveCursor(0, +1);
+            if (fire & ui::CursorRepeat::Left) MoveCursor(-1, 0);
+            if (fire & ui::CursorRepeat::Right) MoveCursor(+1, 0);
+        }
+    }
 
     if (pressed & (button::L | button::R)) {
         const unsigned count = unsigned(Mode::Count), now = unsigned(mode);
@@ -395,10 +446,11 @@ bool StepOpen() {
         if (mode != Mode::Place) { mode = Mode::Place; Select(-1); }
         else UpdateTiles();
     }
-    if (++frames % LabelFrames == 0) UpdateLabels();
     if (pressed & button::A) Execute();
     if (!running) return true; // 実行で読み直しになった
     if ((pressed & button::X) && mode == Mode::Place) CopyKind();
+    if (++frames % LabelFrames == 0 || recount) { recount = false; UpdateLabels(); }
+    WatchPreview();
     game::field_camera::Step();
     return true;
 }

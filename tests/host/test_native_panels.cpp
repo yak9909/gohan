@@ -3,6 +3,7 @@
 #include "ui/native_panel_input.hpp"
 #include "ui/lists/catalog_list.hpp"
 #include "ui/game_label.hpp"
+#include "ui/cursor_repeat.hpp"
 #include "game/panel_math.hpp"
 #include "game/catalog_layout.hpp"
 #include "game/catalog_content_selection.hpp"
@@ -63,7 +64,7 @@ void Panel() {
 }
 std::vector<game::CatalogRow> catalog_rows;
 std::vector<game::LabelLine> label_lines;
-int selected = 0, picked = -1, extra_calls = 0, label_draws = 0;
+int selected = 0, picked = -1, extra_calls = 0, label_draws = 0, label_sets = 0, label_retexts = 0;
 bool catalog_shown = false, label_shown = false;
 void Lists() {
     // 実際の選択判定を使い、ゲームの選択更新・音だけを代役にする。
@@ -176,11 +177,24 @@ void Labels() {
     assert(labels.Declare(1, {{"another owner", 0}}));
     labels.Step({});
     assert(label_lines.size() == 3 && label_lines[1].row == 1 && label_lines[2].text == "another owner");
+    for (int i = 0; i < 10; ++i) labels.Step({});
+    // 出ている間に同じ中身を宣言しても組み直さない。文字と赤だけ変われば、出したまま書き換える。
+    const int sets = label_sets;
+    assert(labels.Declare(1, {{"another owner", 0}}));
+    for (int i = 0; i < 10; ++i) labels.Step({});
+    assert(label_sets == sets && label_retexts == 0);
+    assert(labels.Declare(1, {{"changed", 0, true}}));
+    for (int i = 0; i < 10; ++i) labels.Step({});
+    assert(label_sets == sets && label_retexts == 1 && label_lines[2].text == "changed" && label_lines[2].alert);
+    // 片付けで引っ込んだ後は、宣言が同じままでも出し直す。
+    labels.Cleanup();
+    for (int i = 0; i < 60; ++i) labels.Step({});
+    assert(label_sets == sets + 1 && label_shown && label_lines.size() == 3);
     assert(!labels.Declare(8, {{"bad owner", 0}}));
     assert(!labels.Declare(2, std::vector<ui::LabelLine>(6)));
     assert(labels.Declare(0, {}));
     for (int i = 0; i < 10; ++i) labels.Step({});
-    assert(label_lines.size() == 1 && label_lines[0].text == "another owner");
+    assert(label_lines.size() == 1 && label_lines[0].text == "changed");
     labels.Stop(); for (int i = 0; i < 10; ++i) labels.Step({});
     assert(labels.Drained() && !labels.Declare(0, {{"stopped", 0}}));
 }
@@ -203,7 +217,12 @@ void CatalogContent::Select(int n) { selected = n; }
 int CatalogContent::Selected() const { return selected; }
 int CatalogContent::VisibleRows() const { return 6; }
 int CatalogContent::TakeDecision() { const int n = picked; picked = -1; return n; }
-bool LabelContent::Set(std::vector<LabelLine> lines) { label_lines = std::move(lines); return true; }
+bool LabelContent::Set(std::vector<LabelLine> lines) { label_lines = std::move(lines); ++label_sets; return true; }
+bool LabelContent::Retext(const std::vector<LabelLine> &lines) {
+    if (lines.size() != label_lines.size()) return false;
+    for (unsigned i = 0; i < lines.size(); ++i) if (lines[i].row != label_lines[i].row) return false;
+    label_lines = lines; ++label_retexts; return true;
+}
 PanelBuild LabelContent::Build() { return PanelBuild::Ready; }
 void LabelContent::Show(bool b) { label_shown = b; }
 void LabelContent::Update() {}
@@ -242,5 +261,17 @@ int main() {
     assert(game::HalfDrag(-15, 25) == 5 && game::HalfDrag(10, 4) == 7);
     assert(game::LabelWidth(10) == 98.0f * 1.3f && game::LabelWidth(200) == 260);
     assert(game::LabelNext(-192, 100) > -192);
+    // 箱の文字幅の見積もり: 半角 9・全角 15。
+    assert(game::LabelTextWidth(u"ab設置", 4) == 9 * 2 + 15 * 2);
+    {   // 押し続け: 押した瞬間に 1 回、12 ティック後から 4 ティックごと。連続中に足した向きは待たない。
+        ui::CursorRepeat r;
+        unsigned fired[40]{};
+        for (unsigned t = 0; t < 40; ++t) fired[t] = r.Step(ui::CursorRepeat::Up);
+        assert(fired[0] == ui::CursorRepeat::Up && fired[1] == 0 && fired[11] == 0);
+        assert(fired[15] == ui::CursorRepeat::Up && fired[19] == ui::CursorRepeat::Up && fired[16] == 0);
+        assert(r.Step(ui::CursorRepeat::Up | ui::CursorRepeat::Right) & ui::CursorRepeat::Right);
+        r.Reset(); r.Step(0);
+        assert(r.Step(ui::CursorRepeat::Left) == ui::CursorRepeat::Left && r.Step(ui::CursorRepeat::Left) == 0);
+    }
     std::puts("test_native_panels: OK");
 }

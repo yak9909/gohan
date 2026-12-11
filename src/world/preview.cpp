@@ -105,6 +105,7 @@ void Step() {
         s.quiet = 0;
         s.resources.Step();
         const auto stage = s.resources.State();
+        status.id = s.id;
         status.failed = stage == SceneResources::Stage::Failed;
         status.failure = unsigned(s.resources.Failure());
         status.ready = stage == SceneResources::Stage::Ready;
@@ -129,12 +130,12 @@ void Step() {
         return;
     }
     const auto *src = Find(want_id);
-    if (!src) { status = {}; Resolve(want_id); return; }
-    if (!src->ok) { status = {}; status.unavailable = true; return; }
+    if (!src) { status = {}; status.id = want_id; Resolve(want_id); return; }
+    if (!src->ok) { status = {}; status.id = want_id; status.unavailable = true; return; }
     session = std::make_unique<Session>();
     auto &s = *session;
     s.id = want_id;
-    status = {};
+    status = {}; status.id = want_id;
     if (!s.resources.Start(PlanFor(*src), SceneResources::Shortage::Stop)) { status.failed = true; session.reset(); }
 }
 bool Wire() { wired = true; return true; }

@@ -26,6 +26,10 @@ Snapshot Read() {
     const std::uint32_t keys = CTRPluginFramework::Controller::GetKeysDown(true);
     for (const Mapping &mapping : kMap)
         if (keys & mapping.source) snapshot.buttons = static_cast<std::uint16_t>(snapshot.buttons | mapping.bit);
+    if (keys & Key::CPadUp) snapshot.pad |= pad::Up;
+    if (keys & Key::CPadDown) snapshot.pad |= pad::Down;
+    if (keys & Key::CPadLeft) snapshot.pad |= pad::Left;
+    if (keys & Key::CPadRight) snapshot.pad |= pad::Right;
     snapshot.touching = CTRPluginFramework::Touch::IsDown();
     if (snapshot.touching) {
         const auto position = CTRPluginFramework::Touch::GetPosition();

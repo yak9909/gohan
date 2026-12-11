@@ -63,22 +63,21 @@ void ScaleAlpha(Tev &b, bool tint) {
     s[3] = tint ? 0x10 : 0;
     s[4] = tint ? 0x00010008u : 0x00010000u; s[6] = 0;
 }
-std::uint32_t Constant(Colour c, bool premultiplied, bool scale_alpha) {
+std::uint32_t Constant(Colour c, bool premultiplied) {
     std::uint32_t rgb = c.rgb & 0xFFFFFF;
     if (premultiplied) {
         rgb = 0;
         for (unsigned n = 0; n < 3; ++n) rgb |= (((c.rgb >> (8 * n)) & 255) * c.strength / 255) << (8 * n);
     }
-    return rgb | (static_cast<std::uint32_t>(scale_alpha ? c.alpha : c.strength) << 24);
+    return rgb | (static_cast<std::uint32_t>(c.strength) << 24);
 }
+// カーソルの色付け。最終段を「定数色と前段を定数のアルファで補間」にし（全段使用なら前乗算の積和）、
+// Constant5 に色と強さを書くだけ。ブレンド・深度・フラグメントには触らない（強さ 0 = 元の見た目）。
+// 半透明の材質をスクリーン合成にすると赤・青の見え方が変わるので、ブレンドの有無で手順を変えない。
 bool Patch::Push(View v, Colour c) {
     if (Active() || !v.tev || !v.palette || !v.tev_key || !v.lut_valid) return false;
     auto block = *v.tev;
     const auto plan = Prepare(block, std::span<const std::uint32_t, 55>(v.palette, 55));
-    const bool blended = v.blend && (((*v.blend >> 16) & 15) != 1 || ((*v.blend >> 20) & 15) != 0);
-    // 全段使用の半透明材質は元の最終段のアルファを保って掛けられないので変更しない。
-    if (blended && plan == Plan::Replace) return false;
-    if (blended) ScaleAlpha(block, true);
     auto log = std::make_unique<WriteLog<12>>();
     // TEV は64Bずつ控えられる単位に分ける。LUT の相対ポインタは動かさない。
     for (unsigned n = 0; n < 6; ++n) {
@@ -87,13 +86,7 @@ bool Patch::Push(View v, Colour c) {
         log->Write(reinterpret_cast<std::array<std::uint32_t, 7> *>(Stage(*v.tev, n)), s);
     }
     log->Write<std::uint32_t>(v.tev_key, 0u);
-    log->Write<std::uint32_t>(v.palette + 54, Constant(c, blended || plan == Plan::Replace, blended));
-    if (!blended && v.blend && v.fb_read && v.blend_colour && v.frag_key) {
-        log->Write<std::uint32_t>(v.fb_read, 0u);
-        log->Write<std::uint32_t>(v.blend, (12u << 16) | (13u << 20) | (1u << 24) | (13u << 28));
-        log->Write<std::uint32_t>(v.blend_colour, static_cast<std::uint32_t>(c.alpha) << 24);
-        log->Write<std::uint32_t>(v.frag_key, 0u);
-    }
+    log->Write<std::uint32_t>(v.palette + 54, Constant(c, plan == Plan::Replace));
     log_ = std::move(log);
     return true;
 }

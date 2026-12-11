@@ -25,5 +25,6 @@ int Hovered(const town::Slot (&slots)[town::Slots], const Shape *(*shape_of)(std
 // ゲーム（ゲームのスレッド）。形は使う時に作業のスレッドで読み、読み終わるまでは基点の 1 マス。
 const Shape &ShapeOf(std::uint16_t id);
 void Preload(std::uint16_t id); // 先に読み始める（村にある種類など）
-void Forget();                  // 覚えた形を捨てる（エディターを閉じる時）
+unsigned Revision();            // 形を読み終えるたびに進む番号（読み終えた形でカーソルを置き直すため）
+void ForgetFailed();            // 読めなかった形を捨てる（エディターを閉じる時。開き直した時に読み直す）
 } // namespace gohan::game::shapes

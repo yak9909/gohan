@@ -20,6 +20,7 @@ class BottomScreenPanel {
     void Step(const LeaseStatus &);
     bool Drained() const { return stage_ == Stage::Empty && !held_; }
     bool Visible() const { return stage_ == Stage::Visible; }
+    bool Wanted() const { return wanted_; }
     Stage State() const { return stage_; }
   private:
     game::PanelContent &content_;

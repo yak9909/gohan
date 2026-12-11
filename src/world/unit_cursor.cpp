@@ -13,6 +13,7 @@
 namespace gohan::world {
 namespace {
 using Native = game::scene::Native;
+constexpr unsigned RetryFrames = 15;
 struct Wanted {
     const void *owner = nullptr;
     bool shown = false;
@@ -28,7 +29,7 @@ struct Session {
     game::scene::Identity identity{};
     std::vector<game::instance::Matrix> matrices;
     game::material::Colour colour;
-    unsigned quiet = 0, drawn = 0;
+    unsigned quiet = 0, drawn = 0, failed = 0;
 };
 core::SpinMutex requests, execution;
 UnitCursor::Ownership ownership;
@@ -49,10 +50,10 @@ void Draw(std::uintptr_t ctx, void *data) {
     if (!execution.TryLock()) return;
     auto &s = *static_cast<Session *>(data);
     game::material::View view;
-    if (s.native.Material(view) && s.tint.Push(view, s.colour)) {
-        s.drawn = s.drawer.Draw(ctx, s.matrices);
-        s.tint.Restore();
-    }
+    // 色を付けられない時も、カーソルは元の見た目で描く。
+    const bool tinted = s.native.Material(view) && s.tint.Push(view, s.colour);
+    s.drawn = s.drawer.Draw(ctx, s.matrices);
+    if (tinted) s.tint.Restore();
     execution.Unlock();
 }
 game::scene::Plan Plan() {
@@ -95,6 +96,10 @@ void Step() {
             if (used && ++s.quiet < 4) { SaveReport(); execution.Unlock(); return; }
             s.resources.Cancel();
         } else s.quiet = 0;
+        // 組み立てに失敗したら、黙って約 0.5 秒後に組み直す（片付けは失敗の時に済んでいる）。
+        if (want && s.resources.State() == SceneResources::Stage::Failed) {
+            if (++s.failed >= RetryFrames) { s.failed = 0; s.resources.Cancel(); }
+        } else s.failed = 0;
         s.resources.Step();
         const auto stage = s.resources.State();
         if (want && stage == SceneResources::Stage::Off) {
