@@ -117,19 +117,18 @@ void Tint() {
     View v{&tev, material.data() + 9, material.data() + 178,
         material.data() + 75, material.data() + 82, material.data() + 84, material.data() + 180, true};
     world::MaterialTint tint;
-    assert(tint.Push(v, {0x000000FF, 128, 99}));
-    assert(tev[46] == 5 && (tev[47] & 65535) == 0xEFE && (tev[50] & 65535) == 4);
-    assert(material[70] == 3 && material[84] == 99u << 24);
-    assert(!tint.Push(v, {}));
-    tint.Restore(); assert(material == old_material && tev == old_tev);
-    // 半透明の元のブレンド式・深度・読み込みフラグは変更しない。
-    material[82] = (6u << 16) | (7u << 20);
-    old_material = material;
-    assert(tint.Push(v, {255, 128, 77}));
-    assert(tev[47] == 0x00EF0EEF && tev[50] == 0x00010008);
-    assert(material[82] == old_material[82] && material[70] == 3 && material[75] == old_material[75]);
-    assert(material[63] >> 24 == 77 && (material[63] & 255) == 128);
-    tint.Restore(); assert(material == old_material && tev == old_tev);
+    // 不透明でも半透明でも、最終段の補間と Constant5 だけ。ブレンド・深度・読み込みフラグには触らない。
+    for (const std::uint32_t blend : {1u << 16, (6u << 16) | (7u << 20)}) {
+        material[82] = blend;
+        old_material = material;
+        assert(tint.Push(v, {0x000000FF, 128}));
+        assert(tev[46] == 5 && (tev[47] & 65535) == 0xEFE && (tev[50] & 65535) == 4);
+        assert(material[63] == (0x000000FFu | 128u << 24));
+        assert(material[82] == blend && material[70] == 3 && material[75] == old_material[75] &&
+            material[84] == old_material[84] && material[180] == old_material[180]);
+        assert(!tint.Push(v, {}));
+        tint.Restore(); assert(material == old_material && tev == old_tev);
+    }
     v.lut_valid = false;
     assert(!tint.Push(v, {})); assert(tev == old_tev && material == old_material);
     v.lut_valid = true;
@@ -148,10 +147,12 @@ void Tint() {
     const auto plan = Prepare(compact, std::span<const std::uint32_t, 55>(v.palette, 55));
     assert(plan == Plan::Compact);
     for (unsigned i = 0; i < 6; ++i) assert(compact[11 + 7 * i + 2] == 100 + i);
-    // 全段使用の半透明材質は変更を断り、元のアルファを壊さない。
+    // 全段使用なら最終段を積和にし、Constant5 は前乗算。戻すと元どおり。
     for (unsigned i = 0; i < 6; ++i) tev[11 + 7 * i + 4] = 1;
     const auto full = tev;
-    assert(!tint.Push(v, {})); assert(tev == full && material == old_material);
+    assert(tint.Push(v, {0x000000FF, 128}));
+    assert((tev[50] & 65535) == 8 && material[63] == (0x00000080u | 128u << 24));
+    tint.Restore(); assert(tev == full && material == old_material);
     auto replace = tev;
     assert(Prepare(replace, std::span<const std::uint32_t, 55>(v.palette, 55)) == Plan::Replace);
     assert((replace[50] & 65535) == 8);

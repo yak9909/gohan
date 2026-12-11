@@ -12,6 +12,7 @@ struct Status {
     bool unavailable = false; // この建物には出せるプレビューが無い（ファイルが無い・fobj_ / sobj_ でない）
     bool ready = false, failed = false;
     unsigned failure = 0;     // 失敗の理由（SceneResources の Error）
+    int id = -1;              // この状態がどの建物の物か（-1 = まだ何も見ていない）
 };
 Status Get();
 void SetWave(std::uint8_t alpha, std::uint8_t wave, std::uint8_t speed);

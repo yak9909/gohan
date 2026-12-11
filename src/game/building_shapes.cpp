@@ -14,6 +14,7 @@ using namespace generated;
 constexpr unsigned MaxShapes = 64;
 struct Entry { std::uint16_t id; bool ready, loading; Shape shape; };
 std::vector<Entry> entries;
+unsigned revision = 0; // 形を読み終えるたびに進む
 const Shape single = [] { Shape s; s.count = 1; return s; }();
 
 // 花を植えられない = 属性コードごとの表が 0（0xFF 以上は 0 番を引く）。表はゲームのメモリから読む。
@@ -74,6 +75,7 @@ void Start(Entry &e) {
                 if (j->ok) FromFootprint(j->data, Blocks, e->shape);
                 e->ready = true;
                 e->loading = false;
+                ++revision;
             }
             delete j;
         },
@@ -89,7 +91,5 @@ const Shape &ShapeOf(std::uint16_t id) {
     return e->shape;
 }
 void Preload(std::uint16_t id) { ShapeOf(id); }
-void Forget() {
-    for (auto it = entries.begin(); it != entries.end();) it = it->loading ? it + 1 : entries.erase(it);
-}
+unsigned Revision() { return revision; }
 } // namespace gohan::game::shapes

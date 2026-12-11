@@ -77,6 +77,10 @@ enum Key {
     Y = 1 << 11,
     ZL = 1 << 14,
     ZR = 1 << 15,
+    CPadRight = 1 << 28,
+    CPadLeft = 1 << 29,
+    CPadUp = 1 << 30,
+    CPadDown = 1u << 31,
 };
 struct Controller {
     static std::uint32_t GetKeysDown(bool = true) {

@@ -15,7 +15,7 @@ std::vector<world::UnitCursor::Position> positions;
 bool Declare() {
     // 色の形式は下位バイトから赤・緑・青。
     constexpr std::uint32_t colours[] = {16711680, 255, 16777215};
-    return world::UnitCursor::Desired(&owner, true, positions, {colours[colour], 128, 255});
+    return world::UnitCursor::Desired(&owner, true, positions, {colours[colour], 128});
 }
 }
 void Toggle(CTRPluginFramework::MenuEntry *) {
