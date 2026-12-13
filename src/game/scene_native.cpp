@@ -1,5 +1,6 @@
 #include "game/scene_native.hpp"
 #include "game/scene_build.hpp"
+#include "game/fgobj_ground.hpp"
 #include "game/generated/api.hpp"
 #include "game/memory.hpp"
 #include "game/draw_slots.hpp"
@@ -178,6 +179,15 @@ bool Native::Prepare(A ctx, const instance::Matrix &matrix) {
         fake.data(), reinterpret_cast<const float *>(g_FgobjRenderCamera_addr + 164));
     return true;
 }
+bool Native::Submit(const instance::Matrix &matrix) {
+    if (!state_ || !Heap(state_->holder[1])) return false;
+    auto &s = *state_;
+    Call<void(void *, const float *)>(TransformNodeHolder_SetMatrix3x4_addr)(s.holder.data(), matrix.data());
+    Call<void(void *)>(TransformNodeHolder_UpdateWorldAndSkeleton_addr)(s.holder.data());
+    // 0 = 通常の描画。毎フレーム出し直さないと描かれない。
+    Call<void(void *, int)>(Scene_SubmitNode_addr)(s.holder.data(), 0);
+    return true;
+}
 void Native::ResetMatrixCache(A ctx) {
     instance::ResetCache(ctx, Word, Read, Put);
 }
@@ -274,6 +284,18 @@ Slots CurrentSlots() {
     if (!Read(node, 0x154) || Word(node) != g3d_FuncNode_vtable) return {};
     return {reinterpret_cast<A *>(node + 0x148), reinterpret_cast<A *>(node + 0x14C),
         reinterpret_cast<void *>(proc), reinterpret_cast<void *>(Word(proc + 52))};
+}
+void DrawGroundFirst(A ctx, A proc) {
+    // 層 0 の差し込みの中から呼ぶ。いまの場面の村の物体だけを扱う。
+    if (!Heap(proc) || proc != Word(g_FgobjProc_addr)) return;
+    constexpr A layer1_list = 13752;
+    alignas(4) static U own[3];
+    const auto moved = fgobj::MoveMyDesigns(proc + layer1_list, own, Word,
+        [](A a) { std::uint16_t v = 0; if (Read(a, 2)) std::memcpy(&v, reinterpret_cast<void *>(a), 2); return v; },
+        [](A a, A v) { Put(a, static_cast<U>(v)); },
+        [](A p) { return Heap(p) && Read(p, 16); });
+    // 移したノードはここで必ず描く。ゲームの描画関数が描いた後に一覧を空にする。
+    if (moved) Call<void(A, A, A)>(fgobj_DrawList_addr)(proc, ctx, At(own));
 }
 Callback Original0() { return Call<void(A, A)>(fgobj_DrawCallbackLayer0_addr); }
 Callback Original1() { return Call<void(A, A)>(fgobj_DrawCallbackLayer1_addr); }

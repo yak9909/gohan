@@ -112,12 +112,14 @@ void PutShape(std::uint16_t id, int ax, int ay, std::uint32_t colour, std::uint8
         const float h = bridge_anchor ? height : town::CursorHeight(id, anchor_x, anchor_y);
         positions.push_back({float(32 * x + 16), h, float(32 * y + 16)});
     }
-    world::UnitCursor::Desired(&owner_token, true, positions, {colour, strength});
+    // マイデザインより上・ほかの村の物体より下（エディターの間だけ描く順を変える）。
+    world::UnitCursor::Desired(&owner_token, true, positions, {colour, strength}, true);
 }
 void PutSingle(std::uint32_t colour, std::uint8_t strength) {
     bridge_anchor = false;
     const world::UnitCursor::Position p{float(32 * cx + 16), std::nanf(""), float(32 * cy + 16)};
-    world::UnitCursor::Desired(&owner_token, true, std::span<const world::UnitCursor::Position>(&p, 1), {colour, strength});
+    world::UnitCursor::Desired(&owner_token, true, std::span<const world::UnitCursor::Position>(&p, 1), {colour, strength},
+        true);
 }
 
 // 今のモードで、カーソルの形と設置のプレビューを置き直す。

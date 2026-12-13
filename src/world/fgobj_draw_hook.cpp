@@ -13,6 +13,12 @@ void Deliver(std::uintptr_t ctx, FgobjDrawHook::Where where) {
     for (auto e : entries) if (e.owner && e.where == where) e.draw(ctx, e.data);
 }
 void First(std::uintptr_t ctx, std::uintptr_t data) {
+    bool over = false;
+    for (auto e : entries) over = over || (e.owner && e.where == FgobjDrawHook::Where::OverGround);
+    if (over) {
+        game::draw::DrawGroundFirst(ctx, data);
+        Deliver(ctx, FgobjDrawHook::Where::OverGround);
+    }
     Deliver(ctx, FgobjDrawHook::Where::Before);
     game::draw::Original0()(ctx, data);
     Deliver(ctx, FgobjDrawHook::Where::After);

@@ -24,6 +24,9 @@ class Native final : public Backend, public instance::Backend {
     // 自前の体の材質（本体は体ごとの写し）。型を確かめた物だけ、先頭から最大 out の数。
     unsigned Materials(std::uintptr_t *out, unsigned capacity);
     void Animate();
+    // 体をそのフレームの通常の描画へ出す（行列を書いて世界行列を更新してから）。毎フレーム呼ぶ。
+    // 出すのをやめてから壊すまで、2 フレーム以上あけること。
+    bool Submit(const instance::Matrix &);
     static bool PositionMatrix(const std::array<float, 3> &, instance::Matrix &);
     static bool PlayerPosition(std::array<float, 3> &);
     static void Pause();

@@ -6,6 +6,7 @@
 #include "game/draw_slots.hpp"
 #include "game/scene_native.hpp"
 #include "game/scene_build.hpp"
+#include "game/fgobj_ground.hpp"
 #include <utility>
 #include "game/memory.hpp"
 #include "core/frame.hpp"
@@ -237,6 +238,14 @@ void Hook() {
     reinterpret_cast<game::draw::Callback>(first)(0, 0);
     reinterpret_cast<game::draw::Callback>(second)(0, 0);
     assert((calls == std::vector<int>{1, 2, 3, 4, 5}));
+    // OverGround の登録があるフレームだけ、マイデザインを先に描いてから配る（0 = DrawGroundFirst）。
+    int g = 8; calls.clear();
+    assert(H::Add(&g, H::Where::OverGround, Client, &g));
+    reinterpret_cast<game::draw::Callback>(first)(0, 0);
+    assert((calls == std::vector<int>{0, 8, 1, 2, 3}));
+    H::Remove(&g); calls.clear();
+    reinterpret_cast<game::draw::Callback>(first)(0, 0);
+    assert((calls == std::vector<int>{1, 2, 3}));
     int d = 6, e = 7;
     assert(H::Add(&d, H::Where::Before, Client, &d));
     const auto wrapped0 = first, wrapped1 = second;
@@ -322,6 +331,67 @@ void CursorBuild() {
         if (mode != 1) assert(words.at(0x20000 + 280) == 5 && words.at(0x20000 + 720) == 0);
     }
 }
+// 一覧 0x1000、ノード 0x2000 + 0x100*i、物体 0x8000 + 0x100*i。items の 0x9D がマイデザイン。
+struct GroundList {
+    std::map<std::uintptr_t, std::uint32_t> w;
+    std::uintptr_t bad = 0;
+    explicit GroundList(std::vector<std::uint16_t> items) {
+        const unsigned n = unsigned(items.size());
+        w[0x1000 + 4] = n ? 0x2000 : 0; w[0x1000 + 8] = n ? 0x2000 + 0x100 * (n - 1) : 0;
+        for (unsigned i = 0; i < n; ++i) {
+            const std::uintptr_t node = 0x2000 + 0x100 * i;
+            w[node + 4] = i ? node - 0x100 : 0; w[node + 8] = i + 1 < n ? node + 0x100 : 0;
+            w[node + 12] = 0x8000 + 0x100 * i; w[0x8000 + 0x100 * i + 100] = items[i];
+        }
+    }
+    unsigned Move(std::uint32_t *own) {
+        return game::fgobj::MoveMyDesigns(0x1000, own, [&](std::uintptr_t a) { return w.at(a); },
+            [&](std::uintptr_t a) { return std::uint16_t(w.at(a)); },
+            [&](std::uintptr_t a, std::uintptr_t v) { w[a] = std::uint32_t(v); },
+            [&](std::uintptr_t p) { return p >= 0x1000 && p < 0x10000 && !(p & 3) && p != bad; });
+    }
+    // 先頭から辿った番地の並び。逆向きのつながりも確かめる。
+    std::vector<std::uintptr_t> Walk(std::uintptr_t first, std::uintptr_t last) {
+        std::vector<std::uintptr_t> out;
+        std::uintptr_t prev = 0;
+        for (std::uintptr_t n = first; n; n = w.at(n + 8)) { assert(w.at(n + 4) == prev); out.push_back(n); prev = n; }
+        assert(prev == last);
+        return out;
+    }
+};
+void Ground() {
+    using V = std::vector<std::uintptr_t>;
+    {
+        GroundList g({0x9D, 1, 0x809D, 0x9D, 2});
+        std::uint32_t own[3] = {9, 9, 9};
+        assert(g.Move(own) == 3);
+        assert((g.Walk(g.w[0x1004], g.w[0x1008]) == V{0x2100, 0x2400}));
+        assert((g.Walk(own[1], own[2]) == V{0x2000, 0x2200, 0x2300}));
+    }
+    {
+        GroundList g({1, 2});
+        std::uint32_t own[3] = {9, 9, 9};
+        assert(g.Move(own) == 0 && own[1] == 0 && own[2] == 0);
+        assert((g.Walk(g.w[0x1004], g.w[0x1008]) == V{0x2000, 0x2100}));
+    }
+    {
+        GroundList g({0x9D, 1, 0x9D, 0x9D});
+        g.bad = 0x2200;  // 3 番目で辿るのをやめる。それまでに移した分は own に残る。
+        std::uint32_t own[3] = {};
+        assert(g.Move(own) == 1);
+        assert((g.Walk(own[1], own[2]) == V{0x2000}));
+        assert(g.w[0x1004] == 0x2100 && g.w.at(0x2100 + 4) == 0);
+    }
+    {
+        // 移す物の次が壊れている。外さず、どこにも書かずにやめる。
+        GroundList g({1, 0x9D, 2});
+        g.w[0x2100 + 8] = 0x3F800000;
+        const auto before = g.w;
+        std::uint32_t own[3] = {};
+        assert(g.Move(own) == 0 && own[1] == 0);
+        assert(g.w == before);
+    }
+}
 void Ownership() {
     world::UnitCursor::Ownership o;
     int a, b;
@@ -333,6 +403,7 @@ void Ownership() {
 }
 namespace gohan::game::draw {
 Slots CurrentSlots() { return available ? Slots{&first, &second, &node, &scene_token} : Slots{}; }
+void DrawGroundFirst(std::uintptr_t, std::uintptr_t) { calls.push_back(0); }
 Callback Original0() { return OriginalFirst; }
 Callback Original1() { return OriginalSecond; }
 bool Wire() { return true; }
@@ -369,6 +440,7 @@ void Native::ResetMatrixCache(std::uintptr_t) {}
 void Native::Meshes(std::uintptr_t) {}
 bool Native::Material(material::View &) { return false; }
 void Native::Animate() {}
+bool Native::Submit(const instance::Matrix &) { return true; }
 bool Native::PositionMatrix(const std::array<float, 3> &, instance::Matrix &) { return true; }
 bool Native::PlayerPosition(std::array<float, 3> &) { return true; }
 void Native::Pause() {}
@@ -384,10 +456,14 @@ void CursorLifetime() {
     assert(H::Feature().Wire() && C::Feature().Wire());
     int owner;
     std::array<C::Position, 1> positions{};
-    assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}));
+    assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}, true));
     for (unsigned i = 0; i < 8; ++i) core::frame::Global().Dispatch();
     assert(native_creates == 1 && native_destroys == 0);
     assert(C::Status().stage == static_cast<unsigned>(world::SceneResources::Stage::Ready));
+    // マイデザインの上に出す指定なら、先にマイデザインを描かせてからカーソルを描く。
+    calls.clear();
+    reinterpret_cast<game::draw::Callback>(first)(0, 0);
+    assert((calls == std::vector<int>{0, 2}));
     assert(C::Release(&owner));
     for (unsigned i = 0; i < 3; ++i) {
         core::frame::Global().Dispatch();
@@ -409,6 +485,6 @@ void CursorLifetime() {
 }
 int main() {
     Resources(); Tint(); MatrixCache(); DrawInstances(); Hook(); ReadMemory(); Ownership();
-    CursorBuild(); CursorLifetime();
+    CursorBuild(); CursorLifetime(); Ground();
     std::cout << "P4a-2: OK\n";
 }
