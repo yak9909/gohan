@@ -1,10 +1,11 @@
 #include "features/menu_screen/dev_panels.hpp"
 #ifdef GOHAN_DEV
+#include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panels.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "features/menu_screen/menu_screen.hpp"
-#include <CTRPluginFramework.hpp>
+#include <string>
 
 namespace gohan::features::menu_screen::dev_panels {
 namespace {
@@ -37,7 +38,7 @@ menu::Result ToggleLease() {
 
 menu::Result OpenDesktop() {
     RequestDesktopForDev();
-    CTRPluginFramework::OSD::Notify("一覧を閉じるとデスクトップを開きます");
+    menu::PostText("デスクトップ", "一覧を閉じるとデスクトップを開きます");
     return menu::Result::Ok;
 }
 
@@ -50,7 +51,7 @@ const menu::Bound bindings[] = {
 } // namespace
 void PollCatalogDecision() {
     const int n = ui::native_panels::Catalog().TakeDecision();
-    if (n >= 0) CTRPluginFramework::OSD::Notify("選んだ行: " + std::to_string(n));
+    if (n >= 0) menu::PostText("選んだ行", std::to_string(n).c_str());
 }
 
 std::span<const menu::Bound> Bindings() { return bindings; }

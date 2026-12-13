@@ -12,6 +12,8 @@ struct Notice {
 // 機能からメニューへ一つの通知を渡す。満杯なら false。表示側がフレームごとに受け取る。
 bool PostNotice(const Notice &notice);
 bool TakeNotice(Notice &notice);
+// 機能が自分の文言で知らせる時に使う。長い文は字の境目で切る。満杯なら false。
+bool PostText(const char *title, const char *message, bool red = false);
 
 void NoticeEffect(Notice &notice, const char *label, bool on); // 〈名前〉を有効／無効にしました（無効は赤）
 void NoticeExecuted(Notice &notice, const char *label);        // ACTION / 〈名前〉を実行しました

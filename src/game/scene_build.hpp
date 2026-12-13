@@ -4,8 +4,10 @@
 
 namespace gohan::game::scene {
 // GridCursor と同じく評価器のキャッシュを追加確保しない。
+// 必ずその場に展開する。展開されずに番地の定数が引数で届くと、GCC は「関数でない物への呼び出し」と見て
+// 呼び出しを到達しない扱いにし、以後の組み立てを丸ごと消す（-Os。カーソルが一度も組み上がらなかった）。
 template<class Build>
-bool BuildCursorAnimation(Build build, void *animation, void *holder, void *resource, void *allocator) {
+[[gnu::always_inline]] inline bool BuildCursorAnimation(Build build, void *animation, void *holder, void *resource, void *allocator) {
     return build(animation, holder, resource, allocator, char{0}) != 0;
 }
 // InstancedDraw::DisableDepthWrite と同じ欄・上限。ゲームの型と番地はこの層だけで扱う。
