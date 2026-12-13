@@ -1,19 +1,18 @@
 #include "features/public_works/public_works.hpp"
 #include "core/frame.hpp"
 #include "game/town_buildings.hpp"
+#include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "world/frame_order.hpp"
 #include "world/highlight.hpp"
 #include "world/preview.hpp"
 #include "features/public_works/texts.hpp"
 #include "features/public_works/works_editor.hpp"
-#include <CTRPluginFramework.hpp>
 #include <string>
 
 namespace gohan::features::public_works {
 namespace {
 namespace town = game::town;
-using CTRPluginFramework::OSD;
 
 int selected = -1;     // 選んだ建物のスロット
 bool watching = false; // 移動の置き直しを毎フレーム見ている
@@ -27,12 +26,12 @@ void LightSelected() {
 }
 
 void Report(const char *title, const town::Outcome &o) {
-    if (o.result != town::Result::Ok) { OSD::Notify(std::string(title) + ": " + ResultText(o.result), CTRPluginFramework::Color::Red); return; }
+    if (o.result != town::Result::Ok) { menu::PostText(title, ResultText(o.result), true); return; }
     const char *how = o.reloaded ? "完了（部屋を読み直しました）"
         : o.map == town::MapState::Refreshed ? "完了（その場で反映・地図も更新）"
         : o.map == town::MapState::Full ? "完了（その場で反映・地図は更新せず）"
                                          : "完了（その場で反映・地図は開いた時に更新）";
-    OSD::Notify(std::string(title) + ": " + how + (o.reloaded ? std::string(" ") + WhyText(o.why) : ""));
+    menu::PostText(title, (std::string(how) + (o.reloaded ? std::string(" ") + WhyText(o.why) : "")).c_str());
 }
 
 // 移動の置き直しを待つ間だけ毎フレーム見る。終わったら外す。
@@ -65,10 +64,10 @@ menu::Result PickNearest() {
     unsigned x, y;
     if (!town::ReadSlots(slots) || !town::PlayerTile(x, y)) return menu::Result::NotReady;
     selected = town::rules::NearestTo(slots, x, y);
-    if (selected < 0) { OSD::Notify("近くに建物がありません", CTRPluginFramework::Color::Red); return menu::Result::Failed; }
+    if (selected < 0) { menu::PostText("建物を選ぶ", "近くに建物がありません", true); return menu::Result::Failed; }
     const auto &s = slots[selected];
-    OSD::Notify("選んだ建物: " + std::string(town::NameOf(s.id)) + "（番号 " + std::to_string(s.id) + "・マス " +
-                std::to_string(s.x) + "," + std::to_string(s.y) + "）");
+    menu::PostText("選んだ建物", (std::string(town::NameOf(s.id)) + "（番号 " + std::to_string(s.id) + "・マス " +
+                                  std::to_string(s.x) + "," + std::to_string(s.y) + "）").c_str());
     LightSelected();
     return menu::Result::Ok;
 }
@@ -103,12 +102,12 @@ menu::Result TryPreview(menu::u32 id) {
 menu::Result RebuildCollision() { return Settle("当たり判定を作り直す", town::Rebuild()); }
 menu::Result ShowCapacity() {
     const auto c = town::ReadCapacity();
-    if (!c.valid) { OSD::Notify("設置の残り: 村の屋外ではありません", CTRPluginFramework::Color::Red); return menu::Result::NotReady; }
+    if (!c.valid) { menu::PostText("設置の残り", "村の屋外ではありません", true); return menu::Result::NotReady; }
     // 親ヒープの空きは、役場・店を置く前に残す余裕を引いて出す（負なら置けない）。
     const long room = long(c.parent_free) - long(town::rules::ParentReserve);
-    OSD::Notify("設置上限 " + std::to_string(c.used) + "/" + std::to_string(c.slots) + "・新しい種類 あと " +
-                std::to_string(c.kinds_left) + "・空き " + std::to_string(room / 1024) + "/" +
-                std::to_string(c.parent_total / 1024) + " KB");
+    menu::PostText("設置の残り", ("上限 " + std::to_string(c.used) + "/" + std::to_string(c.slots) + "・新種類 あと " +
+                                  std::to_string(c.kinds_left) + "・空き " + std::to_string(room / 1024) + "/" +
+                                  std::to_string(c.parent_total / 1024) + "KB").c_str());
     return menu::Result::Ok;
 }
 

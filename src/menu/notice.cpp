@@ -7,6 +7,23 @@ namespace { core::Request<Notice> pending_notice; }
 bool PostNotice(const Notice &notice) { return pending_notice.TrySubmit(notice); }
 bool TakeNotice(Notice &notice) { return pending_notice.TryTake(notice); }
 namespace {
+// UTF-8 の字の途中で切らずに写す（入らない分は捨てる）。
+void CopyText(char (&out)[core::limits::MenuText], const char *text) {
+    std::size_t n = 0;
+    while (text && text[n] && n + 1 < sizeof(out)) ++n;
+    if (text && text[n]) while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
+    for (std::size_t i = 0; i < n; ++i) out[i] = text[i];
+    out[n] = '\0';
+}
+} // namespace
+bool PostText(const char *title, const char *message, bool red) {
+    Notice n{};
+    CopyText(n.title, title);
+    CopyText(n.message, message);
+    n.red = red;
+    return PostNotice(n);
+}
+namespace {
 void Fill(Notice &notice, const char *title, bool red) {
     core::TextWriter(notice.title, sizeof(notice.title)).Append(title);
     notice.message[0] = '\0';
