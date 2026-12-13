@@ -5,7 +5,6 @@
 #include "game/scene_native.hpp"
 #include "world/fgobj_draw_hook.hpp"
 #include "world/frame_order.hpp"
-#include "world/instanced_draw.hpp"
 #include "world/scene_resources.hpp"
 #include <cmath>
 #include <cstring>
@@ -23,7 +22,6 @@ constexpr unsigned MaxSources = 64, TeardownFrames = 2;
 struct Session {
     Native native;
     SceneResources resources{native};
-    InstancedDraw drawer{native};
     std::uint16_t id = 0;
     unsigned x = 0, y = 0, quiet = 0;
     bool translucent = false;
@@ -78,10 +76,6 @@ game::scene::Plan PlanFor(const pv::Source &s) {
     p.kind = game::scene::ModelKind::ModelOrSkeletal;
     return p;
 }
-void Draw(std::uintptr_t ctx, void *data) {
-    auto &s = *static_cast<Session *>(data);
-    s.drawer.Draw(ctx, std::span<const game::instance::Matrix>(&s.matrix, 1));
-}
 void Step();
 bool Register() {
     if (registered) return true;
@@ -93,9 +87,9 @@ void Step() {
     const bool active = want && owner_ && FgobjDrawHook::Available();
     if (session) {
         auto &s = *session;
-        // 読み込みの途中は切れ目まで進める。種類が変わった・止める時は、描くのをやめて数フレーム後に返す。
+        // 読み込みの途中は切れ目まで進める。種類が変わった・止める時は、出すのをやめて数フレーム後に返す
+        // （ゲームの公共事業のプレビューは、最後に出した 1 フレーム後に壊す。こちらは 2 フレーム）。
         if (!active || s.id != want_id) {
-            FgobjDrawHook::Remove(&s);
             if (!s.resources.Loading() && ++s.quiet >= TeardownFrames) s.resources.Cancel();
             s.resources.Step();
             if (s.resources.State() == SceneResources::Stage::Off ||
@@ -121,7 +115,8 @@ void Step() {
         const float t = float(phase % 1000u) * (6.2831853f / 1000.0f);
         int a = int(alpha_) + int(std::sin(t) * float(wave_));
         pv::SetAlpha(s.tint, std::uint8_t(a < 0 ? 0 : a > 255 ? 255 : a));
-        FgobjDrawHook::Add(&s, FgobjDrawHook::Where::Before, Draw, &s);
+        // 体をゲームの描画へ出す（材質は層 1。村の物体の後に描かれ、マイデザインの上に重なる）。
+        s.native.Submit(s.matrix);
         return;
     }
     if (!active) {
@@ -142,9 +137,8 @@ bool Wire() { wired = true; return true; }
 void Shutdown() {
     want = false; owner_ = nullptr; wired = false;
     if (session) {
-        Native::Pause();
-        FgobjDrawHook::Remove(session.get());
-        Native::Resume();
+        // 出すのをやめ、出した物を描き終わるまで待ってから返す。I/O は別の読み込み係が進める。
+        if (!session->resources.Loading()) for (unsigned i = 0; i < TeardownFrames; ++i) session->native.Wait();
         if (!session->resources.Shutdown(core::limits::WorldShutdownPolls)) session.release(); // 読み込み中は残す
         else session.reset();
     }

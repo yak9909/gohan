@@ -24,8 +24,9 @@ class UnitCursor {
     };
     static bool Acquire(const void *owner);
     static bool Release(const void *owner);
+    // over_ground: マイデザインより上・ほかの村の物体より下に描く（エディターだけ。マイデザインを先に描かせる）。
     static bool Desired(const void *owner, bool shown, std::span<const Position>,
-                        game::material::Colour colour = {});
+                        game::material::Colour colour = {}, bool over_ground = false);
     static bool Busy(const void *owner);
     static bool PlayerPosition(Position &);
     static const core::Feature &Feature();

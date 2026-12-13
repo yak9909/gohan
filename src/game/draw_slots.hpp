@@ -41,6 +41,9 @@ class Pair {
 };
 using Callback = void (*)(std::uintptr_t, std::uintptr_t);
 Slots CurrentSlots();
+// 層 1 の一覧からマイデザインだけを抜き、先に描く（地面の後・村の物体の前に置きたい物のため）。
+// 層 0 の差し込みの中で、渡された userdata（村の物体の持ち主）と描画コンテキストで呼ぶ。
+void DrawGroundFirst(std::uintptr_t ctx, std::uintptr_t proc);
 Callback Original0();
 Callback Original1();
 bool Wire();

@@ -1413,6 +1413,12 @@ inline constexpr std::uintptr_t fgobj_DrawCallbackLayer0_addr = 0x0059A900;
 // プロトタイプ未設定
 inline constexpr std::uintptr_t fgobj_DrawCallbackLayer1_addr = 0x0059BFEC;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t fgobj_DrawList_addr = 0x0059A918;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Scene_SubmitNode_addr = 0x004ED630;
+
 using SsysMaLayoutNode_FindPicture_t = NwLytPicture * (*)(SsysMaLayoutNode *node, const char *name);
 inline constexpr std::uintptr_t SsysMaLayoutNode_FindPicture_addr = 0x00567E44;
 

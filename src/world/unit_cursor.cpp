@@ -16,7 +16,7 @@ using Native = game::scene::Native;
 constexpr unsigned RetryFrames = 15;
 struct Wanted {
     const void *owner = nullptr;
-    bool shown = false;
+    bool shown = false, over_ground = false;
     std::vector<UnitCursor::Position> positions;
     game::material::Colour colour;
 };
@@ -111,7 +111,8 @@ void Step() {
                 Native::PositionMatrix(desired.positions[i], s.matrices[i]);
             s.colour = desired.colour;
             s.native.Animate();
-            FgobjDrawHook::Add(&s, FgobjDrawHook::Where::Before, Draw, &s);
+            FgobjDrawHook::Add(&s, desired.over_ground ? FgobjDrawHook::Where::OverGround : FgobjDrawHook::Where::Before,
+                Draw, &s);
         }
         SaveReport();
         if (stage == SceneResources::Stage::Off && !want) session.reset();
@@ -160,11 +161,12 @@ bool UnitCursor::Release(const void *owner) {
     if (!ownership.Release(owner)) return false;
     wanted = {}; return true;
 }
-bool UnitCursor::Desired(const void *owner, bool shown, std::span<const Position> positions, game::material::Colour colour) {
+bool UnitCursor::Desired(const void *owner, bool shown, std::span<const Position> positions, game::material::Colour colour,
+                         bool over_ground) {
     core::LockGuard lock(requests);
     if (!wired || stopping || !ownership.Is(owner) || positions.size() > core::limits::WorldPositions) return false;
     if (shown && !Register()) return false;
-    wanted.owner = owner; wanted.shown = shown; wanted.colour = colour;
+    wanted.owner = owner; wanted.shown = shown; wanted.colour = colour; wanted.over_ground = over_ground;
     wanted.positions.assign(positions.begin(), positions.end()); return true;
 }
 bool UnitCursor::Busy(const void *owner) { core::LockGuard lock(requests); return ownership.Get() && !ownership.Is(owner); }
