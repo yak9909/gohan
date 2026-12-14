@@ -177,10 +177,23 @@ void Touch::Sample(const Input &in, World &w) {
     }
 }
 
+void Touch::Cancel(World &w) {
+    if (!down_) return;
+    if (kind_ == Kind::Pick || kind_ == Kind::Hold) w.HideName();
+    Release();
+    wait_up_ = true; // その指は離すまで使わない
+}
+
 void Touch::Step(const Input &in, World &w) {
     // 前のフレームでモード一覧へ渡した指の後始末（押したことを 1 フレーム以上渡してから離す）。
     if (list_held_) list_shown_down_ = true;
     if (list_up_next_) { list_held_ = false; list_up_next_ = false; }
+    if (in.cancel || (in.busy && down_)) { // 指を取り上げられた: 確定せずに止める
+        Cancel(w);
+        if (list_stroke_) { list_stroke_ = false; list_held_ = false; list_up_next_ = false; }
+        return;
+    }
+    if (wait_up_) { if (!in.down) wait_up_ = false; return; }
     if (list_stroke_) {
         if (in.down) { list_x_ = in.px; list_y_ = in.py; }
         else {
