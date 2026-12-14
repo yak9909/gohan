@@ -35,19 +35,63 @@ void EmptyCallback(A, A) {}
 
 namespace scene {
 struct Native::State {
-    alignas(32) std::array<U, 4> resource_allocator{}, instance_allocator{}, holder{}, drawer{};
+    alignas(32) std::array<U, 4> resource_allocator{}, instance_allocator{}, drawer{};
     struct alignas(32) Resource { std::array<U, 66> holder{}; };
     struct alignas(32) Animation { std::array<U, 8> words{}; bool built = false; };
+    // 体（同じモデルから作った実体）。体ごとに材質の写しを持つ。
+    struct alignas(32) Body {
+        alignas(32) std::array<U, 4> holder{};
+        Animation normal, rotate;
+        bool safe = false, ready = false;
+    };
     std::vector<Resource> resources;
     std::vector<std::string> paths;
     std::vector<std::array<A, 2>> safe_paths;
     std::vector<std::pair<std::size_t, std::size_t>> links;
     std::array<A, 2> resource_name{}, instance_name{};
-    Animation normal, rotate;
+    std::array<Body, MaxBodies> bodies{};
+    unsigned body_count = 1, current = 0;
     A model = 0;
     std::size_t model_file = 0;
-    bool constructed = false, instance_safe = false, cursor_animations = false;
+    bool constructed = false, cursor_animations = false;
+    std::array<U, 4> &holder() { return bodies[current].holder; }
 };
+namespace {
+// 体を 1 つ作る。失敗しても作りかけの物は Destroy が片付ける。
+bool BuildBody(Native::State &s, Native::State::Body &b) {
+    // 生成関数は確保失敗をすべて検査するとは限らない。連続した空きを先に見る。
+    if (Contiguous(s.instance_allocator[1]) < 6144) return false;
+    Call<void(void *)>(g3d_SkeletalModel_Ctor_addr)(b.holder.data());
+    const int result = Call<int(void *, void *, void *, void *, U, U, U)>(ModelInstance_Create_addr)(
+        b.holder.data(), reinterpret_cast<void *>(s.model), s.instance_allocator.data(), s.instance_allocator.data(), 0x834, 1, 3);
+    const A node = b.holder[1];
+    if (!Heap(node) || !Read(node, 0x1F0)) return false;
+    b.safe = Word(node + 0x170) != Word(node + 0x174) &&
+        (memory::IsClass(node, "N2nw3gfx13SkeletalModelE") || memory::IsClass(node, "N2nw3gfx5ModelE"));
+    if (result != 1 || !b.safe || !Heap(Word(node + 0x1EC))) return false;
+    if (s.cursor_animations) {
+        const A res = s.resources[s.model_file].holder[2];
+        const U offsets[] = {0x1148, 0x161C};
+        Native::State::Animation *anims[] = {&b.normal, &b.rotate};
+        for (unsigned i = 0; i < 2; ++i) {
+            if (Contiguous(s.instance_allocator[1]) < 2048 || !Read(res + offsets[i], 8)) return false;
+            auto &a = *anims[i];
+            Call<void(void *)>(g3d_MaterialAnim_Ctor_addr)(a.words.data());
+            a.built = BuildCursorAnimation(Call<int(void *, void *, void *, void *, char)>(g3d_MaterialAnim_BuildFromRes_addr),
+                a.words.data(), b.holder.data(), reinterpret_cast<void *>(res + offsets[i]), s.instance_allocator.data());
+            if (!a.built) return false;
+            Call<void(void *, void *, int)>(ModelInstance_BindAnimSlot_addr)(b.holder.data(), a.words.data(), i ? 2 : 0);
+            Call<void(void *, float)>(Anim_SetRate_addr)(a.words.data(), i ? 0.0f : 1.0f);
+            Call<void(void *, float)>(Anim_SetFrame_addr)(a.words.data(), 0.0f);
+        }
+        // アニメの結び付け後、自前のカーソルの体だけを変更する。
+        DisableCursorDepthWrite(node, Word, Read,
+            [](A material) { return memory::IsClass(material, "N2nw3gfx8MaterialE"); }, Put);
+    }
+    b.ready = true;
+    return true;
+}
+}
 Identity Native::Current() {
     const A proc = Word(g_FgobjProc_addr);
     const U room = Read(g_CurrentRoomId_addr, 1) ? *reinterpret_cast<const unsigned char *>(g_CurrentRoomId_addr) : 255;
@@ -66,6 +110,7 @@ bool Native::Create(const Plan &plan, U bytes) {
     if (!state_) return false;
     auto &s = *state_;
     s.model_file = plan.model_file; s.cursor_animations = plan.cursor_animations; s.links = plan.links;
+    s.body_count = std::clamp(plan.bodies, 1u, MaxBodies);
     s.resources.resize(plan.files.size()); s.paths.reserve(plan.files.size());
     for (const auto &f : plan.files) s.paths.push_back(f.path);
     for (const auto &path : s.paths) s.safe_paths.push_back(Safe(path.c_str()));
@@ -107,35 +152,11 @@ bool Native::Find(const Plan &plan) {
 }
 bool Native::Build() {
     auto &s = *state_;
-    // 生成関数は確保失敗をすべて検査するとは限らない。連続した空きを先に見る。
-    if (Contiguous(s.instance_allocator[1]) < 6144) return false;
-    Call<void(void *)>(g3d_SkeletalModel_Ctor_addr)(s.holder.data());
-    const int result = Call<int(void *, void *, void *, void *, U, U, U)>(ModelInstance_Create_addr)(
-        s.holder.data(), reinterpret_cast<void *>(s.model), s.instance_allocator.data(), s.instance_allocator.data(), 0x834, 1, 3);
-    const A node = s.holder[1];
-    if (!Heap(node) || !Read(node, 0x1F0)) return false;
-    s.instance_safe = Word(node + 0x170) != Word(node + 0x174) &&
-        (memory::IsClass(node, "N2nw3gfx13SkeletalModelE") || memory::IsClass(node, "N2nw3gfx5ModelE"));
-    if (result != 1 || !s.instance_safe || !Heap(Word(node + 0x1EC))) return false;
-    if (s.cursor_animations) {
-        const A res = s.resources[s.model_file].holder[2];
-        const U offsets[] = {0x1148, 0x161C};
-        State::Animation *anims[] = {&s.normal, &s.rotate};
-        for (unsigned i = 0; i < 2; ++i) {
-            if (Contiguous(s.instance_allocator[1]) < 2048 || !Read(res + offsets[i], 8)) return false;
-            auto &a = *anims[i];
-            Call<void(void *)>(g3d_MaterialAnim_Ctor_addr)(a.words.data());
-            a.built = BuildCursorAnimation(Call<int(void *, void *, void *, void *, char)>(g3d_MaterialAnim_BuildFromRes_addr),
-                a.words.data(), s.holder.data(), reinterpret_cast<void *>(res + offsets[i]), s.instance_allocator.data());
-            if (!a.built) return false;
-            Call<void(void *, void *, int)>(ModelInstance_BindAnimSlot_addr)(s.holder.data(), a.words.data(), i ? 2 : 0);
-            Call<void(void *, float)>(Anim_SetRate_addr)(a.words.data(), i ? 0.0f : 1.0f);
-            Call<void(void *, float)>(Anim_SetFrame_addr)(a.words.data(), 0.0f);
-        }
-        // アニメの結び付け後、自前のカーソルの体だけを変更する。
-        DisableCursorDepthWrite(node, Word, Read,
-            [](A material) { return memory::IsClass(material, "N2nw3gfx8MaterialE"); }, Put);
-    }
+    s.current = 0;
+    if (!BuildBody(s, s.bodies[0])) return false;
+    // 1 番以降の体は作れなくても続ける（使う側が 0 番で代わりに描く）。描画ノードの分は残す。
+    for (unsigned i = 1; i < s.body_count; ++i)
+        if (Contiguous(s.instance_allocator[1]) < 6144 + 2048 || !BuildBody(s, s.bodies[i])) break;
     if (Contiguous(s.instance_allocator[1]) < 2048) return false;
     Call<void(void *, void *)>(g3d_FuncNode_Create_addr)(s.drawer.data(), s.instance_allocator.data());
     if (!Heap(s.drawer[1])) return false;
@@ -148,9 +169,12 @@ void Native::Destroy() {
     auto &s = *state_;
     ReleaseInOrder([&] {
         if (s.drawer[1]) Call<void(void *)>(SceneNodeHolder_Destroy_addr)(s.drawer.data());
-        if (s.instance_safe && s.holder[1]) Call<void(void *)>(ModelInstance_Destroy_addr)(s.holder.data());
-        if (s.normal.built) Call<void(void *)>(g3d_MaterialAnim_ReleaseBuilt_addr)(s.normal.words.data());
-        if (s.rotate.built) Call<void(void *)>(g3d_MaterialAnim_ReleaseBuilt_addr)(s.rotate.words.data());
+        for (auto i = s.bodies.size(); i-- > 0;) {
+            auto &b = s.bodies[i];
+            if (b.safe && b.holder[1]) Call<void(void *)>(ModelInstance_Destroy_addr)(b.holder.data());
+            if (b.normal.built) Call<void(void *)>(g3d_MaterialAnim_ReleaseBuilt_addr)(b.normal.words.data());
+            if (b.rotate.built) Call<void(void *)>(g3d_MaterialAnim_ReleaseBuilt_addr)(b.rotate.words.data());
+        }
     }, [&] {
         if (s.constructed) for (auto i = s.resources.size(); i-- > 0;)
             Call<void(void *)>(G3dResHolder_Dtor_addr)(s.resources[i].holder.data());
@@ -164,36 +188,46 @@ void Native::Wait() { svcSleepThread(33333334); }
 void Native::Pause() { CTRPluginFramework::Process::Pause(); }
 void Native::Resume() { CTRPluginFramework::Process::Play(); }
 void Native::Animate() {
-    if (state_ && state_->holder[1]) Call<void(void *)>(ModelInstance_EvaluateAndApplyAnims_addr)(state_->holder.data());
+    if (!state_) return;
+    for (auto &b : state_->bodies)
+        if (b.ready && b.holder[1]) Call<void(void *)>(ModelInstance_EvaluateAndApplyAnims_addr)(b.holder.data());
+}
+bool Native::Use(unsigned body) {
+    if (!state_ || body >= state_->body_count || !state_->bodies[body].ready) return false;
+    state_->current = body;
+    return true;
+}
+bool Native::Has(unsigned body) const {
+    return state_ && body < state_->body_count && state_->bodies[body].ready;
 }
 bool Native::Prepare(A ctx, const instance::Matrix &matrix) {
-    if (!state_ || !Heap(state_->holder[1]) || !Read(ctx, 12) || !Read(Word(ctx + 8) + 28)) return false;
+    if (!state_ || !Heap(state_->holder()[1]) || !Read(ctx, 12) || !Read(Word(ctx + 8) + 28)) return false;
     const A ptr = Word(g_GpuCmdPtr_addr), end = Word(g_GpuCmdEnd_addr);
     if (!ptr || end < ptr || end - ptr < 4096 || !Read(g_FgobjRenderCamera_addr + 164, 48)) return false;
-    auto &s = *state_;
-    Call<void(void *, const float *)>(TransformNodeHolder_SetMatrix3x4_addr)(s.holder.data(), matrix.data());
-    Call<void(void *)>(TransformNodeHolder_UpdateWorldAndSkeleton_addr)(s.holder.data());
+    auto &holder = state_->holder();
+    Call<void(void *, const float *)>(TransformNodeHolder_SetMatrix3x4_addr)(holder.data(), matrix.data());
+    Call<void(void *)>(TransformNodeHolder_UpdateWorldAndSkeleton_addr)(holder.data());
     alignas(8) std::array<U, 68> fake{};
-    fake[66] = s.holder[1]; // obj+264 = 体、obj+268 = アニメ無し
+    fake[66] = holder[1]; // obj+264 = 体、obj+268 = アニメ無し
     Call<void(const void *, const float *)>(fgobj_Object_SetModelView_addr)(
         fake.data(), reinterpret_cast<const float *>(g_FgobjRenderCamera_addr + 164));
     return true;
 }
 bool Native::Submit(const instance::Matrix &matrix) {
-    if (!state_ || !Heap(state_->holder[1])) return false;
-    auto &s = *state_;
-    Call<void(void *, const float *)>(TransformNodeHolder_SetMatrix3x4_addr)(s.holder.data(), matrix.data());
-    Call<void(void *)>(TransformNodeHolder_UpdateWorldAndSkeleton_addr)(s.holder.data());
+    if (!state_ || !Heap(state_->holder()[1])) return false;
+    auto &holder = state_->holder();
+    Call<void(void *, const float *)>(TransformNodeHolder_SetMatrix3x4_addr)(holder.data(), matrix.data());
+    Call<void(void *)>(TransformNodeHolder_UpdateWorldAndSkeleton_addr)(holder.data());
     // 0 = 通常の描画。毎フレーム出し直さないと描かれない。
-    Call<void(void *, int)>(Scene_SubmitNode_addr)(s.holder.data(), 0);
+    Call<void(void *, int)>(Scene_SubmitNode_addr)(holder.data(), 0);
     return true;
 }
 void Native::ResetMatrixCache(A ctx) {
     instance::ResetCache(ctx, Word, Read, Put);
 }
 void Native::Meshes(A ctx) {
-    if (!state_ || !state_->holder[1]) return;
-    const A node = state_->holder[1], res = Word(node + 8);
+    if (!state_ || !state_->holder()[1]) return;
+    const A node = state_->holder()[1], res = Word(node + 8);
     A it = Word(node + 0x170), end = Word(node + 0x174);
     if (it == end) { it = Rel(res + 184); end = it + 4 * Word(res + 180); }
     if (end < it || (end - it) % 4 || (end - it) / 4 > 1024 || !Read(it, end - it)) return;
@@ -213,12 +247,12 @@ void Native::Meshes(A ctx) {
 }
 bool Native::Material(material::View &view) {
     if (!state_) return false;
-    const A array = Word(state_->holder[1] + 0x164);
+    const A array = Word(state_->holder()[1] + 0x164);
     return Read(array) && material::Resolve(Word(array), view);
 }
 unsigned Native::Materials(A *out, unsigned capacity) {
-    if (!state_ || !Heap(state_->holder[1])) return 0;
-    const A array = Word(state_->holder[1] + 0x164);
+    if (!state_ || !Heap(state_->holder()[1])) return 0;
+    const A array = Word(state_->holder()[1] + 0x164);
     if (!Read(array, 4 * capacity)) return 0;
     unsigned n = 0;
     for (; n < capacity; ++n) {

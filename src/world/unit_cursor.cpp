@@ -16,6 +16,11 @@ using Native = game::scene::Native;
 constexpr unsigned RetryFrames = 15;
 constexpr unsigned Dims = 3;                              // 薄さの種類
 constexpr std::uint8_t DimAlpha[Dims] = {90, 120, 60};     // 薄さごとの濃さ
+// 体: 0 = 普通、1〜3 = 薄い（薄さの種類ごと）、4 = 印。体ごとに材質が別なので、続けて描いても
+// ゲームが材質の書き出しを省かない（同じ材質を続けて描くと前の書き出しのまま描かれる）。
+constexpr unsigned MarkBody = 1 + Dims;
+constexpr unsigned Bodies = MarkBody + 1;
+static_assert(Bodies <= game::scene::MaxBodies);
 struct Wanted {
     const void *owner = nullptr;
     bool shown = false, over_ground = false;
@@ -57,34 +62,35 @@ void Draw(std::uintptr_t ctx, void *data) {
     if (!execution.TryLock()) return;
     auto &s = *static_cast<Session *>(data);
     game::material::View view;
-    // 印（単色の板）はカーソルより先に。描く間だけ材質を単色にし、戻してからカーソルを描く。
-    bool refresh = false;
+    // 印（単色の板）はカーソルより先に、印の体で。描く間だけ印の体の材質を単色にする。
     if (!s.marks.empty()) {
-        if (!s.native.Material(view)) s.mark_failure = 101;
+        if (!s.native.Use(MarkBody)) s.mark_failure = 107;
+        else if (!s.native.Material(view)) s.mark_failure = 101;
         else if (!s.mark.PushMark(view, s.mark_rgb, s.mark_alpha)) s.mark_failure = 102;
         else {
             s.mark_failure = 0;
             s.drawer.Draw(ctx, s.marks);
             s.mark.Restore();
-            refresh = true; // フラグメントの設定を書き換えて描いたので、カーソルでは書き出し直させる
         }
     }
-    // 普通 → 薄い 1 → 2 → 3。色を付けられない時も、カーソルは元の見た目で描く。薄く描けなければ普通に描く。
+    // 普通 → 薄い 1 → 2 → 3（束 g は体 g。作れなかった薄い体の分は Step が普通の束へ入れる）。
+    // 色を付けられない時も、カーソルは元の見た目で描く。薄く描けなければ普通の濃さで描く。
     s.drawn = 0;
     for (unsigned g = 0; g <= Dims; ++g) {
-        if (s.matrices[g].empty()) continue;
+        if (s.matrices[g].empty() || !s.native.Use(g)) continue;
         const bool ok = s.native.Material(view);
-        bool tinted = ok && s.tint.Push(view, s.colour, g ? DimAlpha[g - 1] : 0xFF, refresh);
-        if (ok && !tinted && g) tinted = s.tint.Push(view, s.colour, 0xFF, refresh);
+        bool tinted = ok && s.tint.Push(view, s.colour, g ? DimAlpha[g - 1] : 0xFF);
+        if (ok && !tinted && g) tinted = s.tint.Push(view, s.colour, 0xFF);
         s.drawn += s.drawer.Draw(ctx, s.matrices[g]);
         if (tinted) s.tint.Restore();
     }
+    s.native.Use(0);
     execution.Unlock();
 }
 game::scene::Plan Plan() {
     game::scene::Plan p;
     p.files = {{"Ftr/Chip/UnitCursor.bcres", 16256}};
-    p.model = "UnitCursor"; p.resource_bytes = core::limits::WorldResourceBytes;
+    p.model = "UnitCursor"; p.resource_bytes = core::limits::WorldResourceBytes; p.bodies = Bodies;
     p.instance_bytes = core::limits::WorldInstanceBytes;
     p.reserve_bytes = core::limits::WorldParentReserveBytes; p.cursor_animations = true;
     return p;
@@ -136,7 +142,8 @@ void Step() {
         } else if (want && stage == SceneResources::Stage::Ready) {
             for (auto &m : s.matrices) m.clear();
             for (unsigned i = 0; i < desired.positions.size(); ++i) {
-                const unsigned g = i < desired.dims.size() && desired.dims[i] <= Dims ? desired.dims[i] : 0;
+                unsigned g = i < desired.dims.size() && desired.dims[i] <= Dims ? desired.dims[i] : 0;
+                if (!s.native.Has(g)) g = 0; // 薄い体が無ければ普通の体で描く
                 game::instance::Matrix m;
                 Native::PositionMatrix(desired.positions[i], m);
                 s.matrices[g].push_back(m);

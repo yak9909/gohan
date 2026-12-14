@@ -14,7 +14,8 @@ inline constexpr std::size_t GameHooks = 9;
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;
 inline constexpr std::size_t WorldResourceBytes = 32768;
-inline constexpr std::size_t WorldInstanceBytes = 32768;
+// カーソルの体 5 つ（普通・薄い 3 種・印、1 つ 6 KB）＋描画ノード 2 KB×2＋余裕 16 KB。
+inline constexpr std::size_t WorldInstanceBytes = 6144 * 5 + 2048 * 2 + 16384;
 inline constexpr std::size_t WorldParentReserveBytes = 49152;
 inline constexpr std::size_t WorldPositions = 256;
 inline constexpr unsigned WorldShutdownPolls = 120;
