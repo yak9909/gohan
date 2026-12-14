@@ -242,6 +242,18 @@ void ListBlocksTouch() {
     t.Step(In(Mode::Select, false), w);
     t.Step(In(Mode::Select, true, Px(0), Py(0)), w); // 新しい指: 範囲の外を押したので選択を解く
     assert(!t.Selected(VX + 2, VY + 2) && w.sounds.back() == sound::SelectOff);
+    t.Step(In(Mode::Select, false), w);
+    // 一覧を窓の外（モード一覧の上）のタッチで閉じた指は、閉じた後もモード一覧へ渡さない。
+    w.list = true;
+    auto in = In(Mode::Select, true, 20, 80); in.list = true;
+    t.Step(in, w);
+    w.list = false;
+    t.Step(in, w);
+    int x, y;
+    assert(!t.ListHeld(x, y));
+    t.Step(In(Mode::Select, false), w);
+    t.Step(in, w); // 新しい指はモード一覧へ
+    assert(t.ListHeld(x, y));
 }
 void LiftMoveDrop() {
     Fake w; Touch t;

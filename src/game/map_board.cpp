@@ -468,9 +468,11 @@ void MapBoard::Assign() {
 void MapBoard::Calc(Chip &c, std::uint8_t look) {
     auto *node = c.layout.Node();
     if (c.kind >= Building || (look == Plain && c.look == Plain)) { node->vptr->calculate(node); return; }
-    Anim ids[3];
-    float frames[3];
+    Anim ids[4];
+    float frames[4];
     unsigned n = 0;
+    // 持ち上げたコマを普通・選択のコマに回した時は、drag が動かした値を先頭へ戻す（drag の最後の見た目を残さない）。
+    if (c.look == Carried && look != Carried) { ids[n] = Drag; frames[n++] = 0.0f; }
     const float loop = float(frame_ % AnimLoopLength);
     switch (look) {
     case Plain: // 解除 = touch・select の先頭
