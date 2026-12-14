@@ -55,7 +55,7 @@ constexpr float Lift = 6.0f;                     // 世界の長さ（1 マス =
 // ---- ヒープと体 ----
 constexpr U HeapBig = 0x40000, HeapSmall = 0x20000, ParentReserve = 0x10000, HeapLow = 0x1000;
 constexpr U BodyRoom = 0x3000, DrawerRoom = 2048, CommandRoom = 0x1000;
-constexpr unsigned MaxSlots = 32, CreatesPerFrame = 3, QuietFrames = 4, MaxLayerUndo = 64;
+constexpr unsigned MaxSlots = 32, CreatesPerFrame = 3, QuietFrames = 4, MaxLayerUndo = 64, MaxShared = 64, MaxFragUndo = 3 * MaxShared;
 constexpr std::uint8_t NoSlot = 0xFF;
 
 struct Slot {
@@ -74,6 +74,13 @@ struct State {
     std::array<Slot, MaxSlots> slots{};
     std::array<LayerUndo, MaxLayerUndo> layers{};
     unsigned layer_count = 0;
+    // 体ごとでないフラグメントの部分に書いた語の元の値（片付けで戻す）。
+    std::array<LayerUndo, MaxFragUndo> frags{};
+    std::array<A, MaxShared> shared{};
+    unsigned frag_count = 0, shared_count = 0;
+    // 体を作れなかった資源（片付けまで試さない。毎フレーム作り直して枠とヒープを使い切らない）。
+    std::array<A, MaxSlots> failed{};
+    unsigned failed_count = 0;
     std::array<Want, MaxClones> wants{};
     unsigned want_count = 0;
     std::array<Matrix, MaxClones> matrices{}; // 描画ノードがこのフレームの描画で読む
@@ -253,10 +260,31 @@ void SetLayer(State &s, A res) {
 void RestoreLayers(State &s, bool write) {
     if (write) for (unsigned i = s.layer_count; i-- > 0;) Put(s.layers[i].res + ResLayer, s.layers[i].old);
     s.layer_count = 0;
+    if (write) {
+        for (unsigned i = s.frag_count; i-- > 0;) Put(s.frags[i].res, s.frags[i].old);
+        // 鍵は元へ戻さず 0 にする（前回の書き出しと同じ鍵のままだと、ゲームが戻した設定を書き出さない）。
+        for (unsigned i = 0; i < s.shared_count; ++i) Put(s.shared[i] + FragKey, 0);
+    }
+    s.frag_count = s.shared_count = 0;
+}
+// 体ごとでないフラグメントの部分 frag の 3 語を書き換える（元の値を覚える。同じ部分は 1 回だけ）。
+bool RewriteShared(State &s, A frag) {
+    for (unsigned i = 0; i < s.shared_count; ++i) if (s.shared[i] == frag) return true; // 書き換え済み
+    if (s.shared_count >= MaxShared || s.frag_count + 3 > MaxFragUndo) return false;
+    s.shared[s.shared_count++] = frag;
+    const std::pair<U, U> writes[3] = {{FragFbRead, 0}, {FragBlend, BlendConstAlpha}, {FragBlendColour, U(Alpha) << 24}};
+    for (const auto &w : writes) {
+        s.frags[s.frag_count++] = {frag + w.first, Word(frag + w.first)};
+        Put(frag + w.first, w.second);
+    }
+    Put(frag + FragKey, 0);
+    return true;
 }
 
-bool Blends(A frag) {
-    const U blend = Word(frag + FragBlend);
+bool Blends(const State &s, A frag) {
+    U blend = Word(frag + FragBlend);
+    // 共有のフラグメントを自分で書き換えた後は、元の値で判定する（自分の定数アルファを半透明と見ない）。
+    for (unsigned i = 0; i < s.frag_count; ++i) if (s.frags[i].res == frag + FragBlend) blend = s.frags[i].old;
     return !(((blend >> 16) & 15) == 1 && ((blend >> 20) & 15) == 0);
 }
 // 材質 1 つ: 体ごとの色の部分に TEV の写しを結び、白を混ぜて半透明にする。false なら汎用へ替えない。
@@ -280,7 +308,7 @@ bool PrepareMaterial(State &s, A m) {
     Put(m + MatTev, U(colour));
     Put(m + MatLighting, U(colour)); // 参照表も色の部分の +648 の先（安全な表）から読ませる
     auto &tev = *reinterpret_cast<material::Tev *>(buf);
-    const bool blended = Blends(frag);
+    const bool blended = Blends(s, frag);
     const auto plan = material::Prepare(tev, std::span<const U, 55>(reinterpret_cast<const U *>(colour + ResColours), 55));
     const material::Colour white{White, WhiteTint};
     U c5;
@@ -292,12 +320,20 @@ bool PrepareMaterial(State &s, A m) {
     }
     Put(colour + ResColours + 4 * 54, c5);
     if (!blended && Word(frag + FragCheckA) == 0x00E40100u && Word(frag + FragCheckB) == 0x803F0100u) {
-        Put(frag + FragFbRead, 0);
-        Put(frag + FragBlend, BlendConstAlpha);
-        Put(frag + FragBlendColour, U(Alpha) << 24);
-        Put(colour + FragKey, 0);
-        if (frag != colour) Put(frag + FragKey, 0);
-        SetLayer(s, res); // 層 1 = 不透明の後
+        // 旧版との差: フラグメントの部分が体ごとでなければ（同じモデルの村の物体と共有）、書いた語を覚えて片付けで戻す
+        // （旧版は戻さず、村の物体が半透明のまま残るおそれがあった）。覚えきれなければ書かない。
+        bool written = true;
+        if (frag == colour) {
+            Put(frag + FragFbRead, 0);
+            Put(frag + FragBlend, BlendConstAlpha);
+            Put(frag + FragBlendColour, U(Alpha) << 24);
+        } else {
+            written = RewriteShared(s, frag);
+        }
+        if (written) {
+            Put(colour + FragKey, 0);
+            SetLayer(s, res); // 層 1 = 不透明の後
+        }
     }
     return true;
 }
@@ -414,13 +450,20 @@ void StepSlots(State &s) {
         Slot *slot = nullptr;
         for (auto &t : s.slots) if (!slot && t.live && t.res == w.res) slot = &t;
         if (!slot) {
-            if (creates >= CreatesPerFrame) continue;
-            for (auto &t : s.slots) if (!slot && !t.made) slot = &t;
+            bool failed = false;
+            for (unsigned i = 0; i < s.failed_count && !failed; ++i) failed = s.failed[i] == w.res;
+            if (failed || creates >= CreatesPerFrame) continue;
+            // 空きの枠（作りかけで壊せない枠は使わない。作れずに何も残っていない枠は使い回す）。
+            for (auto &t : s.slots) if (!slot && (!t.made || (!t.live && !t.broken))) slot = &t;
             for (auto &t : s.slots) // 空きが無ければ、しばらく描いていない体を作り直す
                 if (!slot && t.live && !t.used && t.idle >= QuietFrames) { DestroySlot(s, t); slot = &t; }
             if (!slot) continue;
             ++creates;
-            if (!BuildSlot(s, *slot, w.res)) continue;
+            if (!BuildSlot(s, *slot, w.res)) {
+                // 旧版との差: 作れなかった資源は片付けまで試さない（旧版は毎フレーム作り直して 32 の枠を使い切った）。
+                if (s.heap && s.failed_count < MaxSlots) s.failed[s.failed_count++] = w.res;
+                continue;
+            }
         }
         slot->used = true;
         slot->idle = 0;

@@ -347,7 +347,7 @@ void Touch::Step(const Input &in, World &w) {
             list_stroke_ = false;
             if (list_shown_down_) list_held_ = false; else list_up_next_ = true;
         }
-    } else if (in.down && !in.busy && !down_ && !list_busy_ && in.list) {
+    } else if (in.down && !in.busy && !down_ && !list_busy_ && !wait_up_ && in.list) { // 旧版との差: 範囲の一覧が使った指は離すまで渡さない（旧版は閉じ終わった時にモード一覧の押下になった）
         list_stroke_ = list_held_ = true;
         list_shown_down_ = list_up_next_ = false;
         list_x_ = in.px; list_y_ = in.py;
