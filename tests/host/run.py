@@ -129,6 +129,9 @@ def main() -> int:
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_town_rules.cpp', 'src/game/town_buildings_rules.cpp'], 'test_town_rules')
+    run(['tests/host/test_map_editor_rules.cpp', 'src/features/map_editor/rules.cpp'], 'test_map_editor_rules')
+    run(['tests/host/test_map_editor_touch.cpp', 'src/features/map_editor/touch.cpp', 'src/features/map_editor/rules.cpp'],
+        'test_map_editor_touch')
     run(['tests/host/test_building_shapes.cpp', 'src/game/building_shapes_rules.cpp', 'src/game/town_buildings_rules.cpp'],
         'test_building_shapes')
     run(['tests/host/test_game_font.cpp', 'src/game/game_font.cpp'], 'test_game_font')
@@ -234,7 +237,7 @@ def main() -> int:
     run(['tests/host/test_menu_save.cpp', 'src/features/menu_screen/persist_policy.cpp',
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
-    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/input/buttons.cpp',
+    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'src/menu/sample_items.cpp', *renderer,
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',

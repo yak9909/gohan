@@ -2,11 +2,13 @@
 #include "world/frame_order.hpp"
 #include "core/frame.hpp"
 #include "game/draw_slots.hpp"
+#include "game/fgobj_tint.hpp"
 #include <array>
 namespace gohan::world {
 namespace {
 struct Entry { const void *owner = nullptr; FgobjDrawHook::Where where{}; FgobjDrawHook::Draw draw = nullptr; void *data = nullptr; };
 std::array<Entry, 4> entries;
+const void *tint_owner = nullptr;
 game::draw::Pair pair;
 bool wired = false, registered = false;
 void Deliver(std::uintptr_t ctx, FgobjDrawHook::Where where) {
@@ -52,6 +54,7 @@ bool Wire() { wired = game::draw::Wire(); return wired; }
 void Shutdown() {
     game::draw::Suspend();
     entries = {};
+    if (tint_owner) { game::fgobj_tint::Clear(); tint_owner = nullptr; }
     // このサービスのラッパーは静的寿命。他者が保持していても呼び出し先を失わない。
     Step();
     game::draw::Unwire(); wired = false;
@@ -78,6 +81,19 @@ bool FgobjDrawHook::Add(const void *owner, Where where, Draw draw, void *data) {
 void FgobjDrawHook::Remove(const void *owner) {
     for (auto &e : entries) if (e.owner == owner) e = {};
     Step();
+}
+bool FgobjDrawHook::Tint(const void *owner, const std::uint8_t *kinds, const Colour (&colours)[3]) {
+    if (!owner || !wired || (tint_owner && tint_owner != owner)) return false;
+    game::fgobj_tint::Style styles[3];
+    for (unsigned i = 0; i < 3; ++i) styles[i] = {colours[i].rgb, colours[i].strength};
+    if (!game::fgobj_tint::Set(kinds, styles)) return false;
+    tint_owner = owner;
+    return true;
+}
+void FgobjDrawHook::ClearTint(const void *owner) {
+    if (!owner || tint_owner != owner) return;
+    game::fgobj_tint::Clear();
+    tint_owner = nullptr;
 }
 const core::Feature &FgobjDrawHook::Feature() {
     static const core::Feature f{"fgobj_draw", Wire, Shutdown, core::ShutdownStage::DrawHooks}; return f;

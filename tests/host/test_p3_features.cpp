@@ -76,6 +76,25 @@ int main() {
     assert(menu::ReadSetting(drop, setting) && setting == 0xFFFF);
     assert(engine.SetValue(drop, 0x2000) && menu::ReadSetting(drop, setting) && setting == 0xFFFF);
     assert(engine.Commit(drop, 1) && menu::ReadSetting(drop, setting) && setting == 0x2000);
+    // マップエディターのスポイトの書き込み: 通知を出さず、固定していれば固定値も変わって保存に入る（メニューで変えた時と同じ）。
+    {
+        menu::Notice extra;
+        while (menu::TakeNotice(extra)) {}
+        assert(menu::WriteSetting(drop, 0x1234) && menu::ReadSetting(drop, setting) && setting == 0x1234);
+        assert(!menu::TakeNotice(extra));
+        assert(engine.SetFixed(drop, true, 1));
+        while (menu::TakeNotice(extra)) {}
+        const auto before = engine.Revision();
+        assert(menu::WriteSetting(drop, 0x0567) && engine.Revision() != before && !menu::TakeNotice(extra));
+        menu::persist::Saved saved;
+        engine.Capture(saved);
+        bool found = false;
+        for (std::size_t i = 0; i < saved.count; ++i)
+            if (saved.records[i].item == drop) found = (saved.records[i].fields & menu::persist::kValue) && saved.records[i].value == 0x0567;
+        assert(found);
+        assert(engine.SetFixed(drop, false, 1) && menu::WriteSetting(drop, 0x2000));
+        while (menu::TakeNotice(extra)) {}
+    }
     assert(!menu::ReadSetting(pocket, setting));
     for (int next : {1, 2, 0}) {
         if (next == 1) {

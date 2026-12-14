@@ -18,6 +18,7 @@
 #include "menu/shell.hpp"
 #include "menu_ids.hpp"
 #include "ui/input/buttons.hpp"
+#include "ui/pick_bar.hpp"
 #include "ui/renderer/renderer.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cstdint>
@@ -237,11 +238,13 @@ void FrameStep() {
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
         if (renderer::Commit(canvas, kScreen)) drawn = need;
     }
-    // 下画面: デスクトップの数値の入力欄をクリックした時の数字のキー。しまったら空の画面を 1 回確定する。
-    const bool need_bottom = desktop.BottomVisible();
+    // 下画面: デスクトップの数値の入力欄をクリックした時の数字のキーと、長押しの進み具合のバー（マップエディター）。
+    // しまったら空の画面を 1 回確定する。
+    const bool need_bottom = desktop.BottomVisible() || ui::pick_bar::Visible();
     if (need_bottom || bottom_drawn) {
         bottom_canvas.Begin(renderer::Screen::Bottom);
-        if (need_bottom) desktop.DrawBottom(bottom_canvas);
+        if (desktop.BottomVisible()) desktop.DrawBottom(bottom_canvas);
+        ui::pick_bar::Draw(bottom_canvas);
         if (renderer::Commit(bottom_canvas, renderer::Screen::Bottom)) bottom_drawn = need_bottom;
     }
     SaveStep(now);

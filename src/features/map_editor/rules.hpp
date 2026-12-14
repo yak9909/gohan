@@ -1,0 +1,96 @@
+#pragma once
+#include <cstdint>
+
+// マップエディターの判断（PC でも試す）。ゲームのメモリには触れない。
+// 座標: 下画面の画素 (px, py) は左上が原点。盤面の中心 origin は下画面の中心を原点に y が上へ正（ゲームの Layout の大域位置）。
+// 盤面の左上のマスが (vx, vy)、盤面は View × View マス。
+namespace gohan::features::map_editor::rules {
+inline constexpr int View = 7;
+inline constexpr int TilesX = 112, TilesY = 96; // 村のマス
+inline constexpr float Tile = 20.0f;            // 盤面の 1 マスの画素
+inline constexpr float WorldTile = 32.0f;       // 村の 1 マスの世界の長さ
+inline constexpr float HoldSlop = 24.0f;        // 押した点からこれだけ動いたら長押しをやめる
+inline constexpr unsigned PickFrames = 15;      // スポイトの長押し
+inline constexpr unsigned PickShowFrames = 6;   // 進み具合のバーを出し始める
+inline constexpr unsigned TraceSteps = 64;      // なぞった線 1 回で進むマスの上限（始めのマスは別）
+inline constexpr unsigned MaxCursor = 128;      // 上画面のカーソルのマス
+inline constexpr int NearMargin = 1;            // 盤面の周り何マスまで上画面に出すか
+inline constexpr int MaxRange = 7;              // 実行範囲の一辺の上限
+inline constexpr std::uint16_t EmptyItem = 0x7FFE, FgobjMax = 0xFD, MyDesignItem = 0x9D;
+inline constexpr std::uint32_t NoPlaceItem = 0xFFFF; // 配置するアイテムが未設定（メニューの値）
+
+enum class Mode : std::uint8_t { Place, Erase, Select, Pick, Count };
+// 十字上下: 上（down = false）は一つ前、下は次。
+Mode Cycle(Mode, bool down);
+// 実行範囲の一辺。L（grow = false）で −2、R で +2、1〜MaxRange。
+int StepRange(int side, bool grow);
+// その時の一辺（スポイトは 1）。
+int RangeSide(int side, Mode);
+
+struct Origin { float x = 0, y = 0; };
+struct Cell { int x = 0, y = 0; };
+inline bool operator==(Cell a, Cell b) { return a.x == b.x && a.y == b.y; }
+// 両端を含む村のマスの四角。
+struct Rect {
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+    bool Has(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+};
+inline bool operator==(Rect a, Rect b) { return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1; }
+
+// 画素 → 盤面のマス座標（小数、盤面の左上が 0。盤面の外でもそのまま）。
+void TileCoord(Origin, int px, int py, float &fx, float &fy);
+// 画素 → 村のマス。盤面の外なら false。
+bool TouchTile(Origin, int vx, int vy, int px, int py, Cell &out);
+// 盤面のマス座標の 2 点を結ぶ線がまたぐマス（盤面のマス番号、盤面の外も含む）を通る順に out へ。始めのマスを含む。
+// 進むのは TraceSteps マスまで。書いた数を返す。
+unsigned Trace(float ax, float ay, float bx, float by, Cell *out, unsigned capacity);
+// 範囲の点の吸着（盤面の中心からの位置 u → 最寄りの格子線の位置）。
+float SnapLine(float u);
+// 画素 → 吸着した格子線の番号（村のマス。格子線 i = マス i の左・上の辺）。盤面の辺までに収める。
+Cell GridAt(Origin, int vx, int vy, int px, int py);
+// 2 本の格子線で囲む四角に丸ごと入るマス。幅か高さが 0 なら false。
+bool RectFromGrid(Cell a, Cell b, Rect &out);
+// 盤面の真ん中を中心に一辺 side の四角。
+Rect CenterRange(int vx, int vy, int side);
+// 2 つの四角を囲む四角（A の押し続けで選択を広げる）。
+Rect Bounding(Rect a, Rect b);
+// 盤面の周り（±NearMargin）で村の中か。
+bool NearView(int vx, int vy, int x, int y);
+
+// 盤面のコマの種類（色）。Building は最後（>= で見分ける）。
+enum class Chip : std::uint8_t { Item, Fgobj, Rock, Flower, Yellow, Buried, Design, Building, Count };
+inline constexpr unsigned CategoryWeed = 9, CategoryRock = 10, CategoryWilted = 19, CategoryClover = 21, CategoryDesign = 24;
+// アイテムの値（上位の旗ごと）から。category と flower はゲームの分類関数の結果。
+Chip Classify(std::uint32_t value, unsigned category, bool flower);
+bool IsEmpty(std::uint32_t value);
+// スポイトで取る値（埋めた印と上位の旗を落とす）。
+std::uint16_t PickValue(std::uint32_t value);
+
+// 上画面の印: 盤面のうち、中心から 5×5 の輪郭と中心を除いたマス（村の外は除く）。書いた数を返す（最大 View × View）。
+unsigned MarkCells(int vx, int vy, Cell *out);
+
+// 盤面の左上が動ける範囲。
+struct Bounds { int x0 = 0, y0 = 0, x1 = TilesX - View, y1 = TilesY - View; };
+// アイテムのあるエーカーの範囲（エーカーの番号、両端を含む）から。おかしな値なら村全体。
+Bounds BoundsFromAcres(int ax0, int ay0, int ax1, int ay1);
+void ClampView(const Bounds &, int &vx, int &vy);
+
+// 上画面のカーソルと色付けを決める今の状態（P5a の範囲）。
+struct View3D {
+    Mode mode = Mode::Place;
+    int vx = 0, vy = 0;
+    bool finger = false; Cell finger_cell; // 指が盤面のマスに触れている
+    bool dragging = false;                 // 範囲を引いている途中
+    bool name = false; Cell name_cell;     // 名前の吹き出しを出しているアイテムのマス
+    bool selection = false; Rect selected; // 見せる選択（引いている途中は今の四角）
+    bool center = false; int side = 1;     // 真ん中の実行範囲を出すか・一辺（RangeSide 済み）
+};
+struct CursorCell { Cell cell; std::uint8_t dims = 0; }; // dims: 0 普通、1 実行範囲の真ん中以外
+// 上画面のカーソルのマス（重複を足さない、MaxCursor まで）。マイデザインの薄さは呼ぶ側が DesignDims で足す。
+unsigned CursorCells(const View3D &, CursorCell *out, unsigned capacity);
+// マイデザインのマスの薄さ: 実行範囲の薄いのと重なれば 3、ほかは 2。
+std::uint8_t DesignDims(std::uint8_t dims);
+// 物体の色付けの種類。
+enum class Tint : std::uint8_t { None, Red, Blue, White };
+Tint TintAt(const View3D &, int x, int y);
+} // namespace gohan::features::map_editor::rules

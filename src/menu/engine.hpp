@@ -162,6 +162,8 @@ class Engine {
     const ItemState &State(u16 item) const;
     s32 Applied(u16 item) const { return state_[item].applied; }
     bool ReadSetting(u16 item, s32 &value) const;
+    // 設定の値を機能から書く（範囲外は false）。メニューで決めた時と同じく適用する（覚えるかは項目の決まりのまま）。
+    bool WriteSetting(u16 item, s32 value);
     std::size_t Depth() const { return depth_; }
     u16 Folder() const { return stack_[depth_]; }
     // 入ったフォルダの道筋。level 0 は根（kNoItem）、1 以降は入った順（お気に入りの中のフォルダは仮のフォルダを経由する）。
@@ -292,6 +294,7 @@ class Engine {
 
 namespace gohan::menu {
 // 構成の接続点が一つのエンジンを結ぶ。照会はゲームのスレッドだけ。
-void SetSettingsEngine(const Engine *engine);
+void SetSettingsEngine(Engine *engine);
 bool ReadSetting(u16 item, s32 &value);
+bool WriteSetting(u16 item, s32 value);
 } // namespace gohan::menu

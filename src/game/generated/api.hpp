@@ -22,6 +22,9 @@ struct RoomCameraPmf8;
 struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
 struct ArcResAccReader;
+struct ButtonActionControl;
+struct ButtonActionNode;
+struct BsMenuMapList;
 struct BsShadowMapCommandEntry;
 struct CameraViewPrefix;
 struct NwLytPaneLink;
@@ -50,7 +53,10 @@ struct SsysMaLayoutNode;
 struct UiAnim;
 struct CommonScrollBar;
 struct DropData;
+struct FgobjDrawFuncPmf;
+struct FgobjObject;
 struct InstSelect8;
+struct ItemSelectNameWindow;
 struct NwFontCmapScanPair;
 struct NwFontCmapScanPrefix;
 struct NwFontTagProcessorVtable;
@@ -368,6 +374,64 @@ struct ArcResAccReader
 #pragma pack(pop)
 
 typedef std::uint32_t u32;
+
+typedef int BOOL;
+
+#pragma pack(push, 2)
+struct ButtonActionControl
+{
+  void *vtbl;
+  std::uint8_t unk_4[180];
+  unsigned int state_fn;
+  int state_adj;
+  std::uint8_t unk_C0[20];
+  unsigned int flags;
+  std::uint8_t unk_tail[12];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ButtonActionNode
+{
+  std::uint8_t unk_0[52];
+  void *vt_node;
+  std::uint8_t unk_38[56];
+  std::uint8_t anim_a[40];
+  std::uint8_t anim_b[40];
+  std::uint8_t unk_C0[4];
+  int shortcut;
+  int index;
+  unsigned int decide_se;
+  std::uint8_t unk_D0[4];
+  std::int16_t next_se_param;
+  std::uint8_t unk_D6[1];
+  std::uint8_t selected;
+  std::uint8_t unk_D8;
+  std::uint8_t enabled;
+  std::uint8_t play_decide_se;
+  std::uint8_t unk_DB;
+  std::uint8_t unk_DC[4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct BsMenuMapList
+{
+  std::uint8_t unk_0[4];
+  void *layout;
+  std::uint8_t unk_8[4];
+  std::uint8_t anims[6][40];
+  std::uint8_t unk_FC[5736];
+  void *n_icon;
+  std::uint8_t row_pos[228];
+  std::uint8_t unk_184C[2516];
+  ButtonActionControl row_control;
+  ButtonActionNode node;
+  std::uint8_t unk_23E4[1364];
+  void *select_band;
+  std::uint8_t unk_tail[12];
+};
+#pragma pack(pop)
 
 struct BsShadowMapCommandEntry
 {
@@ -833,6 +897,33 @@ struct DropData
 };
 #pragma pack(pop)
 
+#pragma pack(push, 2)
+struct FgobjDrawFuncPmf
+{
+  void *fn;
+  int adj;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct FgobjObject
+{
+  std::uint8_t unk_0[8];
+  struct FgobjObject *next;
+  std::uint8_t unk_C[28];
+  int cell_x;
+  int cell_z;
+  std::uint8_t unk_30[44];
+  void *node;
+  std::uint8_t unk_60[24];
+  void *pre_draw_fn;
+  std::uint8_t unk_7C[140];
+  void *body;
+  std::uint8_t unk_10C[17];
+  std::uint8_t draw_func_index;
+};
+#pragma pack(pop)
+
 #pragma pack(push, 4)
 
 struct InstSelect8
@@ -861,6 +952,37 @@ struct InstSelect8
   NwLytPane *selection_pane;            
   int selected_index;                   
   std::uint8_t unk_AEC[2016];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ItemSelectNameWindow
+{
+  void *vtbl;
+  const char *name;
+  std::uint8_t unk_8[4];
+  unsigned int calc_fn;
+  int calc_adj;
+  std::uint8_t unk_14[4];
+  std::uint8_t in_enter;
+  std::uint8_t unk_19[3];
+  void *state_table;
+  int state_count;
+  std::uint8_t arc_reader[584];
+  void *holder;
+  std::uint8_t layout[236];
+  void *holder2;
+  std::uint8_t unk_360[92];
+  void *w_itm_nm_pane;
+  std::uint8_t unk_3C0[4];
+  void *base_pane;
+  void *textbox;
+  std::uint8_t anim_in[40];
+  std::uint8_t anim_out[40];
+  std::uint8_t text[196];
+  float offset[3];
+  std::uint8_t unk_4EC;
+  std::uint8_t arc_loaded;
 };
 #pragma pack(pop)
 
@@ -1893,6 +2015,138 @@ inline constexpr std::uintptr_t Layout_TransformTouchPixelsToLocal_addr = 0x0074
 using vc_NPC_2_SETUP_t = bool (*)(void *message_data, void *word, const char *label, unsigned int index);
 inline constexpr std::uintptr_t vc_NPC_2_SETUP_addr = 0x0075B8A8;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Field_DeleteItemAt_addr = 0x006FA828;
+
+using Item_GetCategory_t = unsigned int (*)(std::uint16_t *item);
+inline constexpr std::uintptr_t Item_GetCategory_addr = 0x002FCCD4;
+
+using Item_IsFlowerCategory_t = bool (*)(int category);
+inline constexpr std::uintptr_t Item_IsFlowerCategory_addr = 0x002FCE5C;
+
+using Item_IsBuriedFlag_t = int (*)(int arg1);
+inline constexpr std::uintptr_t Item_IsBuriedFlag_addr = 0x002FCBA0;
+
+using Item_IsMyDesign_t = BOOL (*)(std::uint16_t *item);
+inline constexpr std::uintptr_t Item_IsMyDesign_addr = 0x007683E4;
+
+using ItemSelectNameWindow_Ctor_t = ItemSelectNameWindow * (*)(ItemSelectNameWindow *self);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Ctor_addr = 0x0031E2B0;
+
+using ItemSelectNameWindow_Dtor_t = void * (*)(ItemSelectNameWindow *self);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Dtor_addr = 0x0031E384;
+
+using ItemSelectNameWindow_LoadArcStep_t = BOOL (*)(ItemSelectNameWindow *self);
+inline constexpr std::uintptr_t ItemSelectNameWindow_LoadArcStep_addr = 0x0031E26C;
+
+using ItemSelectNameWindow_Build_t = void (*)(ItemSelectNameWindow *self, void *holder);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Build_addr = 0x0031DECC;
+
+using ItemSelectNameWindow_Show_t = void (*)(ItemSelectNameWindow *self, int arg2, int arg3, std::uint32_t *arg4);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Show_addr = 0x0031DB88;
+
+using ItemSelectNameWindow_Hide_t = int (*)(ItemSelectNameWindow *self);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Hide_addr = 0x0031DB64;
+
+using ItemSelectNameWindow_UpdatePosition_t = void (*)(ItemSelectNameWindow *self);
+inline constexpr std::uintptr_t ItemSelectNameWindow_UpdatePosition_addr = 0x0031D908;
+
+using ItemName_MakeWordFix_t = void * (*)(void *buf, int item, void *design_owner);
+inline constexpr std::uintptr_t ItemName_MakeWordFix_addr = 0x002FE9FC;
+
+using BsMenuMapList_Ctor_t = BsMenuMapList * (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_Ctor_addr = 0x0022500C;
+
+using BsMenuMapList_SetupLayout_t = int (*)(BsMenuMapList *self, int arg2, int arg3, char arg4);
+inline constexpr std::uintptr_t BsMenuMapList_SetupLayout_addr = 0x002247B4;
+
+using BsMenuMapList_SetupRows_t = int (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_SetupRows_addr = 0x002245AC;
+
+using BsMenuMapList_SetupButtons_t = int (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_SetupButtons_addr = 0x00223D7C;
+
+using BsMenuMapList_AddEntry_t = void (*)(BsMenuMapList *self, int unused, int entry_id, char entry_kind, char icon_index);
+inline constexpr std::uintptr_t BsMenuMapList_AddEntry_addr = 0x00224700;
+
+using BsMenuMapList_UpdatePageButtons_t = void (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_UpdatePageButtons_addr = 0x00224334;
+
+using BsMenuMapList_OpenFixed_t = void (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_OpenFixed_addr = 0x00224E4C;
+
+using BsMenuMapList_SelectById_t = int (*)(BsMenuMapList *self, int arg2, int arg3);
+inline constexpr std::uintptr_t BsMenuMapList_SelectById_addr = 0x0022392C;
+
+using BsMenuMapList_SetSelected_t = int (*)(BsMenuMapList *self, int arg2, int arg3);
+inline constexpr std::uintptr_t BsMenuMapList_SetSelected_addr = 0x002241E8;
+
+using BsMenuMapList_SetRow_t = int (*)(BsMenuMapList *self, int arg2, int arg3, int arg4, int arg5);
+inline constexpr std::uintptr_t BsMenuMapList_SetRow_addr = 0x00224B88;
+
+using BsMenuMapList_BindAnim_t = void (*)(BsMenuMapList *self, int anim_index, float frame);
+inline constexpr std::uintptr_t BsMenuMapList_BindAnim_addr = 0x00224F18;
+
+using BsMenuMapList_UnbindAnim_t = void (*)(BsMenuMapList *self, int arg2);
+inline constexpr std::uintptr_t BsMenuMapList_UnbindAnim_addr = 0x00223C74;
+
+using BsMenuMapList_Release_t = void (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_Release_addr = 0x00224DE8;
+
+using BsMenuMapList_Dtor_t = int (*)(BsMenuMapList *self);
+inline constexpr std::uintptr_t BsMenuMapList_Dtor_addr = 0x00225210;
+
+using ButtonActionControl_StateWait_t = void (*)(void *self);
+inline constexpr std::uintptr_t ButtonActionControl_StateWait_addr = 0x002F6810;
+
+using ButtonActionControl_Update_t = void (*)(void *self);
+inline constexpr std::uintptr_t ButtonActionControl_Update_addr = 0x002F7744;
+
+using ButtonActionNode_PlayDecideSound_t = void (*)(ButtonActionNode *self);
+inline constexpr std::uintptr_t ButtonActionNode_PlayDecideSound_addr = 0x0071C338;
+
+using nwlyt_Pane_InsertChild_t = void (*)(int arg1, int arg2, int arg3);
+inline constexpr std::uintptr_t nwlyt_Pane_InsertChild_addr = 0x004B6100;
+
+using nwlyt_Pane_RemoveChild_t = void (*)(int arg1, int arg2);
+inline constexpr std::uintptr_t nwlyt_Pane_RemoveChild_addr = 0x004B6130;
+
+using nwlyt_Pane_AppendChild_t = void (*)(int arg1, int arg2);
+inline constexpr std::uintptr_t nwlyt_Pane_AppendChild_addr = 0x004B60DC;
+
+using vc_ACSYSTEM_DATA2_t = void (*)(SsysMaLayoutNode *layout);
+inline constexpr std::uintptr_t vc_ACSYSTEM_DATA2_addr = 0x00568030;
+
+using Game_PlaySePanRepeatVaried_t = void (*)(int sound_id, float pan);
+inline constexpr std::uintptr_t Game_PlaySePanRepeatVaried_addr = 0x005827D0;
+
+using fgobj_Object_DrawCached_t = int (*)(FgobjObject *self, int arg2, int arg3);
+inline constexpr std::uintptr_t fgobj_Object_DrawCached_addr = 0x0058F6B8;
+
+using fgobj_Object_DrawFull_t = unsigned int * (*)(int arg1, int arg2, float *arg3);
+inline constexpr std::uintptr_t fgobj_Object_DrawFull_addr = 0x0058FA78;
+
+using gfx_RenderContext_BindMaterial_t = void (*)(int arg1, int arg2);
+inline constexpr std::uintptr_t gfx_RenderContext_BindMaterial_addr = 0x00494B4C;
+
+using gfx_BindShape_t = void (*)(void *ctx, void *mesh);
+inline constexpr std::uintptr_t gfx_BindShape_addr = 0x004957C4;
+
+using gfx_DrawShapePrimitives_t = void (*)(int arg1, int *arg2, int *arg3, int arg4);
+inline constexpr std::uintptr_t gfx_DrawShapePrimitives_addr = 0x0048D51C;
+
+using TevStage_Init_t = void (*)(std::uint8_t *arg1, int arg2);
+inline constexpr std::uintptr_t TevStage_Init_addr = 0x0034A178;
+
+using TevStage_Emit_t = int * (*)(std::uint8_t *arg1, int *arg2);
+inline constexpr std::uintptr_t TevStage_Emit_addr = 0x0072721C;
+
+using GpuCmd_Advance_t = void * (*)(unsigned int bytes);
+inline constexpr std::uintptr_t GpuCmd_Advance_addr = 0x001280B4;
+
+using gfx_ResetDrawStateCache_t = int (*)(int arg);
+inline constexpr std::uintptr_t gfx_ResetDrawStateCache_addr = 0x004EF898;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -2081,6 +2335,9 @@ inline constexpr std::uintptr_t kFieldAttrCanPlantFlowerTable_addr = 0x00957A35;
 
 using kBuildingNameMessageIndexTable_t = const std::int8_t[252];
 inline constexpr std::uintptr_t kBuildingNameMessageIndexTable_addr = 0x00887B94;
+
+using kFgobjDrawFuncTable_t = FgobjDrawFuncPmf[2];
+inline constexpr std::uintptr_t kFgobjDrawFuncTable_addr = 0x00948F90;
 
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 

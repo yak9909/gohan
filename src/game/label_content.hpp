@@ -13,7 +13,9 @@ struct LabelLine {
 class LabelContent final : public PanelContent {
   public:
     static constexpr unsigned MaxChars = 24; // 1 箱の文字数の上限（文字の器はこの大きさで取る）
-    bool Set(std::vector<LabelLine>);
+    // TopRows: 上画面の左上から段ごとに横へ並べる、文字は中央。BottomLeft: 下画面の左上（左の余白 8）、文字は左揃え。
+    enum class Placement : std::uint8_t { TopRows, BottomLeft };
+    bool Set(std::vector<LabelLine>, Placement = Placement::TopRows);
     // 組み終えた箱の数と段が同じなら、出したまま文字と色だけ書き換えて並べ直す（出入りはやり直さない）。
     bool Retext(const std::vector<LabelLine> &);
     PanelBuild Build() override;
@@ -39,5 +41,6 @@ class LabelContent final : public PanelContent {
     std::unique_ptr<Box[]> boxes_;
     std::vector<LabelLine> lines_;
     unsigned built_ = 0;
+    Placement placement_ = Placement::TopRows;
 };
 }
