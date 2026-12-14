@@ -504,8 +504,11 @@ bool Native::Create(const Plan &p, std::uint32_t) {
 }
 int Native::Load(std::size_t) {
     assert(state_ && state_->plan.files[0].path == "Ftr/Chip/UnitCursor.bcres");
+    assert(state_->plan.bodies == MaxBodies); // 普通・薄い 3 種・印で体を分ける
     return native_load;
 }
+bool Native::Use(unsigned body) { return state_ && body < state_->plan.bodies; }
+bool Native::Has(unsigned body) const { return state_ && body < state_->plan.bodies; }
 bool Native::Setup(std::size_t) { return true; }
 bool Native::Find(const Plan &) { return true; }
 bool Native::Build() { return true; }

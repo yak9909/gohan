@@ -23,7 +23,11 @@ class Native final : public Backend, public instance::Backend {
     bool Material(material::View &);
     // 自前の体の材質（本体は体ごとの写し）。型を確かめた物だけ、先頭から最大 out の数。
     unsigned Materials(std::uintptr_t *out, unsigned capacity);
+    // 全部の体のアニメを進める。
     void Animate();
+    // 以後の Prepare・Meshes・Material・Materials・Submit が使う体を選ぶ（作れていない体は選べない）。
+    bool Use(unsigned body);
+    bool Has(unsigned body) const;
     // 体をそのフレームの通常の描画へ出す（行列を書いて世界行列を更新してから）。毎フレーム呼ぶ。
     // 出すのをやめてから壊すまで、2 フレーム以上あけること。
     bool Submit(const instance::Matrix &);
@@ -31,8 +35,8 @@ class Native final : public Backend, public instance::Backend {
     static bool PlayerPosition(std::array<float, 3> &);
     static void Pause();
     static void Resume();
-  private:
     struct State;
+  private:
     State *state_ = nullptr;
 };
 } // namespace gohan::game::scene

@@ -28,7 +28,11 @@ struct Plan {
     ModelKind kind = ModelKind::Skeletal;
     std::vector<std::pair<std::size_t, std::size_t>> links;
     bool cursor_animations = false;
+    // 同じモデルから作る体の数（1〜MaxBodies）。0 番は必須、1 番以降は作れなくても組み立ては続ける。
+    // 体ごとに材質が別なので、材質の書き出しを体ごとに変えられる（同じ材質を続けて描くとゲームは書き出しを省く）。
+    unsigned bodies = 1;
 };
+inline constexpr unsigned MaxBodies = 5;
 struct Identity { const void *owner = nullptr; const void *resource = nullptr; std::uint32_t room = 0; };
 inline bool operator==(Identity a, Identity b) {
     return a.owner == b.owner && a.resource == b.resource && a.room == b.room;
