@@ -2,13 +2,20 @@
 
 // 構築・結び付け・照会・フォルダの移動と選択。
 namespace gohan::menu {
-namespace { const Engine *settings_engine = nullptr; }
-void SetSettingsEngine(const Engine *engine) { settings_engine = engine; }
+namespace { Engine *settings_engine = nullptr; }
+void SetSettingsEngine(Engine *engine) { settings_engine = engine; }
 bool ReadSetting(u16 item, s32 &value) { return settings_engine && settings_engine->ReadSetting(item, value); }
+bool WriteSetting(u16 item, s32 value) { return settings_engine && settings_engine->WriteSetting(item, value); }
 bool Engine::ReadSetting(u16 item, s32 &value) const {
     if (!Has(item) || defs_[item].behavior != Behavior::Value || defs_[item].source != Source::Setting) return false;
     value = state_[item].applied;
     return true;
+}
+// メニューで値を変えて決めた時と同じ経路（編集値 → 適用。覚える項目なら版が進んで保存される）。
+bool Engine::WriteSetting(u16 item, s32 value) {
+    if (!Has(item) || defs_[item].behavior != Behavior::Value || defs_[item].source != Source::Setting) return false;
+    if (NormalizeValue(defs_[item], value) != value || !SetValue(item, value)) return false;
+    return state_[item].applied == value || Commit(item, 0);
 }
 Engine::Engine(const ItemDef *defs, std::size_t count)
     : defs_(defs), count_(count < core::limits::MenuItems ? count : core::limits::MenuItems) {

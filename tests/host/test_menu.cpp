@@ -632,8 +632,16 @@ void TestSettingValue() {
     assert(e.SetValue(num, 50));
     assert(ReadSetting(num, setting) && setting == 10); // 編集中の値は公開しない。
     assert(e.SetValue(num, 10));
+    // 機能から書く: メニューで決めた時と同じく適用する（覚えるかは項目の決まりのまま）。範囲外・設定でない項目は断る。
+    assert(WriteSetting(num, 42) && ReadSetting(num, setting) && setting == 42 && e.State(num).value == 42);
+    assert(!e.Dirty(num));
+    assert(!WriteSetting(num, 100000) && ReadSetting(num, setting) && setting == 42);
+    assert(!WriteSetting(Idx(MenuId::Wallet), 1) && !WriteSetting(kNoItem, 1));
+    assert(WriteSetting(num, 10) && ReadSetting(num, setting) && setting == 10);
+    assert(g.num_calls == 2 && g.num_applied == 10); // 適用の口も呼ぶ
+    g.num_calls = 0;
     SetSettingsEngine(nullptr);
-    assert(!ReadSetting(num, setting));
+    assert(!ReadSetting(num, setting) && !WriteSetting(num, 10));
     e.Open(h->now);
     Goto(*h, MenuId::Num);
     assert(Is(e.View(num).value, "10") && e.State(num).available);
