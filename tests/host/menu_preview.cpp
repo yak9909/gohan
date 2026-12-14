@@ -9,6 +9,7 @@
 #include "menu/sample_items.hpp"
 #include "menu/shell.hpp"
 #include <CTRPluginFramework.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -133,8 +134,8 @@ bool Capture(const std::filesystem::path &directory, int index, int now) {
     for (unsigned s = 0; s < 2; ++s) {
         if (s) out << ',';
         out << '[';
-        const auto &screen = lyt::Last().screens[s];
-        for (std::size_t i = 0; i < screen.count; ++i) {
+        const auto screen = lyt::Last().View(static_cast<lyt::Screen>(s));
+        for (std::size_t i = 0; i < screen.Count(); ++i) {
             if (i) out << ',';
             const auto &c = screen.commands[i];
             out << "{\"kind\":" << static_cast<unsigned>(c.kind) << ",\"bounds\":";
@@ -142,8 +143,10 @@ bool Capture(const std::filesystem::path &directory, int index, int now) {
             out << ",\"clip\":";
             Rect(out, c.clip);
             out << ",\"color\":" << c.color << ",\"font\":" << static_cast<unsigned>(c.font)
-                << ",\"scale\":" << c.scale << ",\"slot\":" << c.slot << ",\"text\":";
-            Array(out, c.text, c.length);
+                << ",\"scale\":" << static_cast<unsigned>(c.scale) << ",\"slot\":" << static_cast<unsigned>(c.slot)
+                << ",\"text\":";
+            const char16_t *text = c.kind == lyt::Kind::Text ? screen.header.Text(c) : nullptr;
+            Array(out, text, text ? c.length : 0);
             out << ",\"source\":";
             Rect(out, c.source);
             out << ",\"texture\":" << static_cast<unsigned>(c.texture);
@@ -155,6 +158,23 @@ bool Capture(const std::filesystem::path &directory, int index, int now) {
     return out.good();
 }
 
+// Canvas は 1 画面。上と（あれば）下の Canvas を 1 つの確定にして、ゲーム側の代役へ渡す。
+void Present(const renderer::Canvas &first, const renderer::Canvas *second = nullptr) {
+    static lyt::Drawing drawing;
+    drawing = {};
+    for (const renderer::Canvas *canvas : {&first, second}) {
+        if (!canvas || !canvas->Began()) continue;
+        const auto view = canvas->View();
+        const auto copy = [&view](auto &to) {
+            static_cast<lyt::ScreenHeader &>(to) = view.header;
+            std::copy_n(view.commands, std::min(view.Count(), to.capacity), to.commands);
+        };
+        if (canvas->CurrentScreen() == lyt::Screen::Bottom) copy(drawing.bottom);
+        else copy(drawing.top);
+    }
+    lyt::Present(drawing);
+}
+
 bool PartsCatalog(const std::filesystem::path &directory) {
     using renderer::Part;
     using renderer::Result;
@@ -162,7 +182,7 @@ bool PartsCatalog(const std::filesystem::path &directory) {
     const auto total = static_cast<unsigned>(Part::Count);
     unsigned page = 0;
     for (unsigned start = 0; start < total; start += PerPage, ++page) {
-        renderer::Canvas canvas;
+        renderer::TopCanvas canvas;
         canvas.Begin(lyt::Screen::Top);
         canvas.Text(4, 4, "CA2 UI / 1x 2x stretch", 0xFFEAF5E4u);
         for (unsigned i = start; i < total && i < start + PerPage; ++i) {
@@ -181,10 +201,10 @@ bool PartsCatalog(const std::filesystem::path &directory) {
             if (canvas.Text(x, y + 38, renderer::ui_data::PartNames[i], 0xFFEAF5E4u) != Result::Added)
                 return false;
         }
-        lyt::Present(canvas.Data());
+        Present(canvas);
         if (!Capture(directory, static_cast<int>(page), 0)) return false;
     }
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     canvas.Begin(lyt::Screen::Top);
     canvas.Text(4, 4, "repeat / phase / tint / clip", 0xFFEAF5E4u);
     for (int phase = 0; phase < 8; ++phase) {
@@ -195,7 +215,7 @@ bool PartsCatalog(const std::filesystem::path &directory) {
     canvas.BeginClip({20, 150, 80, 16});
     canvas.Image(12, 144, Part::Finger, 8, 0xFF88FFAAu);
     canvas.EndClip();
-    lyt::Present(canvas.Data());
+    Present(canvas);
     if (!Capture(directory, static_cast<int>(page++), 0)) return false;
     canvas.Begin(lyt::Screen::Top);
     canvas.Text(4, 4, "CA2 title background / frame 0", 0xFFEAF5E4u);
@@ -204,7 +224,7 @@ bool PartsCatalog(const std::filesystem::path &directory) {
     canvas.Repeat({238, 24, 156, 13}, lyt::Texture::TitleSelection);
     canvas.Repeat({238, 48, 64, 64}, lyt::Texture::TitleAlpha, 0, 0, 4);
     canvas.Repeat({308, 48, 64, 64}, lyt::Texture::TitleLuminance, 0, 0, 4);
-    lyt::Present(canvas.Data());
+    Present(canvas);
     return Capture(directory, static_cast<int>(page), 0);
 }
 // 項目数の多い画面だけは PC 専用の定義を渡す。Shell・省略・描画は製品と同じ物。
@@ -233,11 +253,11 @@ bool ScrollCatalog(const std::filesystem::path &directory) {
     menu::Engine engine(defs, 25); menu::Shell shell(engine, {});
     engine.Open(0); engine.Press(menu::key::A, 0); engine.Select(14);
     shell.Step(0, {}, false); shell.Step(400, {}, false);
-    renderer::Canvas canvas; canvas.Begin(lyt::Screen::Top);
+    renderer::TopCanvas canvas; canvas.Begin(lyt::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
     shell.Draw(surface, 400);
     if (surface.dropped() || surface.truncated()) return false;
-    lyt::Present(canvas.Data());
+    Present(canvas);
     return Capture(directory, 0, 400);
 }
 
@@ -253,7 +273,7 @@ bool NoticeOverflow(const std::filesystem::path &directory) {
     };
     const unsigned captures[] = {1399, 1400, 1401, 1416, 1440, 1480, 1520, 1560, 1600, 1760, 2120};
     unsigned capture = 0;
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     for (unsigned now = 0; now <= captures[std::size(captures) - 1]; ++now) {
         if (now <= 1200 && now % 200 == 0) add(now / 200 + 1, now);
         if (now == 1400)
@@ -262,7 +282,7 @@ bool NoticeOverflow(const std::filesystem::path &directory) {
         gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
         queue.Draw(surface, now);
         if (surface.dropped() || surface.truncated()) return false;
-        lyt::Present(canvas.Data());
+        Present(canvas);
         if (now == captures[capture]) {
             if (!Capture(directory, static_cast<int>(capture), static_cast<int>(now))) return false;
             if (++capture == std::size(captures)) break;
@@ -410,12 +430,12 @@ void SettleTo(menu::Shell &shell, u32 &now, u32 until) {
     shell.Step(now, in, false);
 }
 bool DrawShell(const std::filesystem::path &directory, int index, menu::Shell &shell, u32 now) {
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     canvas.Begin(lyt::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
     shell.Draw(surface, now);
     if (surface.dropped() || surface.truncated()) return false;
-    lyt::Present(canvas.Data());
+    Present(canvas);
     return Capture(directory, index, static_cast<int>(now));
 }
 bool Scene(const std::filesystem::path &directory, int index, const std::string &name) {
@@ -770,7 +790,7 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
     in.cursor_x = cx;
     in.cursor_y = cy;
     in.hover = d.HitTest(cx, cy);
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     canvas.Begin(lyt::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
     desk::TaskbarLayout taskbar;
@@ -802,9 +822,11 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
         in.dialog = &dialog;
     }
     desk::Paint(surface, in, taskbar);
+    // 下画面は製品と同じく下画面だけの器に描く。
+    renderer::BottomCanvas lower;
     if (dialog.BottomKeypad()) {
-        canvas.Begin(lyt::Screen::Bottom);
-        gohan::features::menu_screen::CanvasSurface bottom(canvas, lyt::Screen::Bottom);
+        lower.Begin(lyt::Screen::Bottom);
+        gohan::features::menu_screen::CanvasSurface bottom(lower, lyt::Screen::Bottom);
         dialog.PaintBottom(bottom);
         if (bottom.dropped() || bottom.truncated()) {
             std::cerr << name << ": 下画面で描けなかった指示 " << bottom.dropped() << '\n';
@@ -812,12 +834,12 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
         }
     }
     if (surface.dropped() || surface.truncated()) {
-        const auto &top = canvas.Data().screens[0];
+        const auto &top = canvas.Data();
         std::cerr << name << ": 描けなかった指示 " << surface.dropped() << "、切った文字 " << surface.truncated()
                   << "（板 " << top.rectangles << "・文字 " << top.texts << "・見積 " << top.estimatedBytes << " バイト）\n";
         return false;
     }
-    lyt::Present(canvas.Data());
+    Present(canvas, &lower);
     return Capture(directory, index, 0);
 }
 
@@ -887,12 +909,12 @@ bool Render(const std::filesystem::path &directory, int index, const std::string
         }
     }
     now = 1500; shell.Step(now, {}, false);
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     canvas.Begin(lyt::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(canvas, lyt::Screen::Top);
     shell.Draw(surface, now);
     if (surface.dropped() || surface.truncated()) return false;
-    lyt::Present(canvas.Data());
+    Present(canvas);
     return Capture(directory, index, static_cast<int>(now));
 }
 } // namespace rows

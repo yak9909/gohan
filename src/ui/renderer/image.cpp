@@ -24,21 +24,21 @@ Result Canvas::AddImage(Rect bounds, Rect source, Texture texture, unsigned scal
         return Result::Invalid;
     if (!detail::Intersect(bounds, clip_).width || !(color >> 24))
         return Result::Empty;
-    auto &current = Current();
-    const auto result = detail::Reserve(current, false, 0);
+    const auto result = Reserve(false, 0);
     if (result != Result::Added)
         return result;
-    auto &command = current.commands[current.count];
+    if (!game::lyt::FitsBox(bounds) || !game::lyt::FitsBox(source) || !game::lyt::FitsBox(clip_))
+        return Result::Invalid;
+    auto &command = *Next();
+    command = {};
     command.kind = repeat ? game::lyt::Kind::Repeat : game::lyt::Kind::Image;
     command.bounds = bounds;
     command.clip = clip_;
     command.color = color;
     command.source = source;
     command.texture = texture;
-    command.scale = scale;
-    command.length = 0;
-    command.slot = 0;
-    detail::Account(current, false, 0);
+    command.scale = static_cast<std::uint8_t>(scale);
+    Account(false, 0);
     return Result::Added;
 }
 
@@ -65,7 +65,8 @@ Result Canvas::Repeat(Rect bounds, Texture texture, int phaseX, int phaseY, unsi
         namespace s = core::design::ca2::Titlebg::Selection;
         if (bounds.width > s::CellSize[0] || bounds.height > s::CellSize[1] || scale != 1)
             return Result::Invalid;
-        auto &current = Current();
+        if (!Began()) return Result::Invalid;
+        auto &current = *header_;
         const auto count = current.count, rects = current.rectangles, bytes = current.estimatedBytes;
         const auto first = AddImage(bounds, {0, 0, bounds.width, bounds.height}, texture, 1, color, false);
         if (first != Result::Added) return first;
@@ -74,10 +75,11 @@ Result Canvas::Repeat(Rect bounds, Texture texture, int phaseX, int phaseY, unsi
             current.count = count; current.rectangles = rects; current.estimatedBytes = bytes;
             return second;
         }
-        current.commands[count].slot = detail::SelectionFirst;
-        current.commands[count + 1].slot = detail::SelectionSecond;
-        current.commands[count + 1].bounds.x += bounds.width;
-        current.commands[count + 1].bounds.width = 0;
+        // 帯の 2 つ目は 1 つ目の右に幅 0 で置く（FitsBox は 1 つ目の幅 ≤ セルの幅で収まる）。
+        commands_[count].slot = detail::SelectionFirst;
+        commands_[count + 1].slot = detail::SelectionSecond;
+        commands_[count + 1].bounds.x = static_cast<std::int16_t>(bounds.x + bounds.width);
+        commands_[count + 1].bounds.width = 0;
         return Result::Added;
     }
     const auto &t = Fonts().textures[index];
@@ -93,7 +95,9 @@ Result Canvas::Slice(Rect bounds, Rect source, int cap, unsigned scale, std::uin
         (mode == 3 && bounds.height != source.height * static_cast<int>(scale)) ||
         (mode == 4 && bounds.width != source.width * static_cast<int>(scale)))
         return Result::Invalid;
-    auto &current = Current();
+    if (!Began())
+        return Result::Invalid;
+    auto &current = *header_;
     const auto count = current.count, rects = current.rectangles, bytes = current.estimatedBytes;
     const int sc = static_cast<int>(scale), edge = cap * sc;
     const int sw[] = {cap, source.width - 2 * cap, cap};

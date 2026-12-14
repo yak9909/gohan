@@ -122,25 +122,29 @@ Result Canvas::Text(int x, int y, std::string_view text, std::uint32_t color,
     const Rect bounds{x, y, font == Font::Game ? line.width : line.width * static_cast<int>(scale), height};
     if (!detail::Intersect(bounds, clip_).width)
         return Result::Empty;
-    auto &current = Current();
-    const auto result = detail::Reserve(current, true, line.length);
+    const auto result = Reserve(true, line.length);
     if (result != Result::Added)
         return result;
-    const int slot = detail::FindSlot(current, line.length);
+    if (!game::lyt::FitsBox(bounds) || !game::lyt::FitsBox(clip_))
+        return Result::Invalid;
+    const int slot = FindSlot(line.length);
     if (slot < 0)
         return Result::Full;
-    auto &command = current.commands[current.count];
+    auto &command = *Next();
+    command = {};
     command.kind = game::lyt::Kind::Text;
     command.bounds = bounds;
     command.clip = clip_;
     command.font = font;
-    command.scale = scale;
+    command.scale = static_cast<std::uint8_t>(scale);
     command.color = color;
-    command.slot = static_cast<unsigned>(slot);
-    command.length = static_cast<unsigned>(line.length);
-    for (std::size_t i = 0; i <= line.length; ++i)
-        command.text[i] = line.text[i];
-    detail::Account(current, true, line.length);
+    command.slot = static_cast<std::uint8_t>(slot);
+    command.length = static_cast<std::uint8_t>(line.length);
+    // 枠の字数は line.length 以上（FindSlot）。終わりの 0 は持たない（読む側が length で数える）。
+    char16_t *stored = header_->Text(command.slot);
+    for (std::size_t i = 0; i < line.length; ++i)
+        stored[i] = line.text[i];
+    Account(true, line.length);
     return line.truncated ? Result::Truncated : Result::Added;
 }
 } // namespace gohan::ui::renderer

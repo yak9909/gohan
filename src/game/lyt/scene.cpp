@@ -122,9 +122,9 @@ float CharAdvance(const FontResource &font, const GameFontMetrics &game, const C
 // scissor（GPU のシザーで画素単位に切る区間）では、範囲に少しでも掛かる字を残す。
 // 戻り値は残す字数。origin は残した先頭の字の左端。
 unsigned ClipText(const FontResource &font, const GameFontMetrics &game, const Command &command,
-                  unsigned *first, int *origin, bool scissor) {
-    const auto &bounds = command.bounds;
-    const auto &clip = command.clip;
+                  const char16_t *text, unsigned *first, int *origin, bool scissor) {
+    const Rect bounds = command.bounds;
+    const Rect clip = command.clip;
     *first = 0;
     *origin = bounds.x;
     if (scissor ? bounds.y >= clip.y + clip.height || bounds.y + bounds.height <= clip.y
@@ -134,7 +134,7 @@ unsigned ClipText(const FontResource &font, const GameFontMetrics &game, const C
     unsigned kept = 0;
     bool started = false;
     for (unsigned i = 0; i < command.length; ++i) {
-        const float advance = CharAdvance(font, game, command, command.text[i]);
+        const float advance = CharAdvance(font, game, command, text[i]);
         const float left = static_cast<float>(clip.x), right = static_cast<float>(clip.x + clip.width);
         const bool inside = scissor ? x < right && x + advance > left : x >= left && x + advance <= right;
         if (inside && !started) {
@@ -153,9 +153,9 @@ unsigned ClipText(const FontResource &font, const GameFontMetrics &game, const C
 }
 
 int TextWidth(const FontResource &font, const GameFontMetrics &game, const Command &command,
-              unsigned first, unsigned count) {
+              const char16_t *text, unsigned first, unsigned count) {
     float width = 0;
-    for (unsigned i = first; i < first + count; ++i) width += CharAdvance(font, game, command, command.text[i]);
+    for (unsigned i = first; i < first + count; ++i) width += CharAdvance(font, game, command, text[i]);
     const int whole = static_cast<int>(width);
     return width > static_cast<float>(whole) ? whole + 1 : whole;
 }
@@ -373,19 +373,24 @@ generated::NwLytPicture *Scene::Picture(ScreenObjects &screen, unsigned index) {
     return &screen.pictures[index].value;
 }
 
-bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
+bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command, const char16_t *text,
                     generated::NwLytTextBox **placed, bool scissor) {
     unsigned first = 0;
     int origin = 0;
+    const unsigned slot = command.slot;
+    if (!text || slot >= core::limits::RendererTexts)
+        return false;
+    const unsigned chars = core::limits::RendererSlotChars[slot];
+    // 字は枠の中だけを読む（枠より長い指示は描かない）。
+    if (command.length > chars)
+        return false;
     // ゲームの書体は描く直前に借り直す（寿命を保証しないので、毎回表の在りかを確かめる）。
     GameFontMetrics game;
     if (command.font == Font::Game && (!command.scale || !game.Bind(LoadedUiFont())))
         return false;
-    const unsigned count = ClipText(*font_, game, command, &first, &origin, scissor);
+    const unsigned count = ClipText(*font_, game, command, text, &first, &origin, scissor);
     if (!count)
         return false;
-    const unsigned slot = command.slot;
-    const unsigned chars = core::limits::RendererSlotChars[slot];
     if (count > chars)
         return false;
     const SlotLayout layout = MakeSlot(chars);
@@ -394,11 +399,11 @@ bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
     auto *string = reinterpret_cast<std::uint16_t *>(base + layout.string);
     auto *batch = reinterpret_cast<NwFontTextBatchPrefix *>(base + layout.batch);
     for (unsigned i = 0; i < count; ++i)
-        string[i] = command.text[first + i];
+        string[i] = text[first + i];
     string[count] = 0;
     box->string_length = static_cast<std::uint16_t>(count);
     // 幅はゲームの折り返しにしか使われない。高さは行送りと等しくする（半画素のずれを避ける）。
-    const int width = TextWidth(*font_, game, command, first, count);
+    const int width = TextWidth(*font_, game, command, text, first, count);
     const bool borrowed = command.font == Font::Game;
     const float scale = borrowed ? static_cast<float>(command.scale) / static_cast<float>(GameFontScaleUnit)
                                  : static_cast<float>(command.scale);
@@ -426,13 +431,13 @@ bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
     return true;
 }
 
-void Scene::Apply(Screen which, const ScreenDrawing &drawing) {
+void Scene::Apply(Screen which, ScreenView drawing) {
     auto &screen = screens_[static_cast<unsigned>(which)];
     NwLytPane *panes[core::limits::RendererCommands + ScissorPanes];
     bool used[core::limits::RendererTexts] = {};
     unsigned count = 0, rectangles = 0;
-    const std::size_t total = drawing.count < core::limits::RendererCommands ? drawing.count
-                                                                            : core::limits::RendererCommands;
+    std::size_t total = drawing.Count();
+    if (total > core::limits::RendererCommands) total = core::limits::RendererCommands;
     // 切り抜きの区間（画面全体でない clip が続く所）の前後にシザーの Pane を挟む。
     // Pane が足りない時は、それ以降の区間は従来どおり CPU だけで切る（範囲に全部入る字だけ）。
     const int screenWidth = static_cast<int>(ScreenWidth(which));
@@ -460,16 +465,17 @@ void Scene::Apply(Screen which, const ScreenDrawing &drawing) {
     };
     for (std::size_t i = 0; i < total; ++i) {
         const Command &command = drawing.commands[i];
-        const bool clipped = !(command.clip.x <= 0 && command.clip.y <= 0 &&
-                               command.clip.x + command.clip.width >= screenWidth &&
-                               command.clip.y + command.clip.height >= ScreenHeight);
-        if (clipped && (!scissorOn || !sameRect(scissorRect, command.clip))) {
+        const Rect clip = command.clip;
+        const bool clipped = !(clip.x <= 0 && clip.y <= 0 &&
+                               clip.x + clip.width >= screenWidth &&
+                               clip.y + clip.height >= ScreenHeight);
+        if (clipped && (!scissorOn || !sameRect(scissorRect, clip))) {
             // 足りなければ前の矩形のまま切らないよう外す（閉じる分は確保してある）。
-            if (!setScissor(true, command.clip) && scissorOn) setScissor(false, {});
+            if (!setScissor(true, clip) && scissorOn) setScissor(false, {});
         } else if (!clipped && scissorOn) {
             setScissor(false, {});
         }
-        const bool scissor = clipped && scissorOn && sameRect(scissorRect, command.clip);
+        const bool scissor = clipped && scissorOn && sameRect(scissorRect, clip);
         if (command.kind == Kind::Rectangle || command.kind == Kind::Image || command.kind == Kind::Repeat) {
             const bool image = command.kind != Kind::Rectangle;
             const auto textureIndex = static_cast<unsigned>(command.texture);
@@ -483,10 +489,10 @@ void Scene::Apply(Screen which, const ScreenDrawing &drawing) {
                 continue;
             Rect bounds = command.bounds;
             if (image) {
-                const auto right = std::min(std::int64_t(bounds.x) + bounds.width, std::int64_t(command.clip.x) + command.clip.width);
-                const auto bottom = std::min(std::int64_t(bounds.y) + bounds.height, std::int64_t(command.clip.y) + command.clip.height);
-                bounds.x = std::max(bounds.x, command.clip.x);
-                bounds.y = std::max(bounds.y, command.clip.y);
+                const auto right = std::min(std::int64_t(bounds.x) + bounds.width, std::int64_t(clip.x) + clip.width);
+                const auto bottom = std::min(std::int64_t(bounds.y) + bounds.height, std::int64_t(clip.y) + clip.height);
+                bounds.x = std::max(bounds.x, clip.x);
+                bounds.y = std::max(bounds.y, clip.y);
                 if (right <= bounds.x || bottom <= bounds.y)
                     continue;
                 bounds.width = static_cast<int>(right - bounds.x);
@@ -528,7 +534,7 @@ void Scene::Apply(Screen which, const ScreenDrawing &drawing) {
             panes[count++] = &picture->pane;
         } else if (command.kind == Kind::Text && command.slot < core::limits::RendererTexts && !used[command.slot]) {
             NwLytTextBox *box = nullptr;
-            if (SetText(screen, which, command, &box, scissor)) {
+            if (SetText(screen, which, command, drawing.header.Text(command), &box, scissor)) {
                 used[command.slot] = true;
                 panes[count++] = &box->pane;
             }

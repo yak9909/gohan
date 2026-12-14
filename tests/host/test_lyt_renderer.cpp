@@ -86,12 +86,12 @@ int main() {
     assert(memory.current.freeBytes == 607800 && memory.current.largestBlock == 603712);
     Drawing drawing;
     drawing.revisions[0] = 1;
-    auto &command = drawing.screens[0].commands[0];
+    auto &command = drawing.top.commands[0];
     command.kind = Kind::Rectangle;
     command.bounds = {20, 20, 120, 40};
     command.clip = {0, 0, 400, 240};
     command.color = 0xFFFFFFFFu;
-    drawing.screens[0].count = drawing.screens[0].rectangles = 1;
+    drawing.top.count = drawing.top.rectangles = 1;
     assert(Present(drawing) && Fake::addCalls == 1 && Fake::manager.top.head != nullptr);
     assert(!DetachRenderer());
     Fake::EndPasses();

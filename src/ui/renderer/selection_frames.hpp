@@ -2,7 +2,9 @@
 #include "ui/renderer/renderer.hpp"
 
 namespace gohan::ui::renderer::detail {
-inline constexpr unsigned SelectionFirst = 0x53454C00, SelectionSecond = SelectionFirst + 1;
+// 帯の 2 つの画像の指示の印（Command::slot。画像の指示は文字の枠を使わないので、枠の番号と重ならない値）。
+inline constexpr std::uint8_t SelectionFirst = 0xF0, SelectionSecond = SelectionFirst + 1;
+static_assert(core::limits::RendererTexts <= SelectionFirst);
 // 導入時に合成して持つ150コマのうち、その位相の1コマ（Morton 順の実画素、1,001 B）。
 const std::uint8_t *SelectionFrame(unsigned phase);
 // PC のプレビューだけ。実機はゲームの描画用ヒープの面へ直接コピーする。

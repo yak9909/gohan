@@ -79,7 +79,7 @@ class Scene {
     void Build(const ResourceApi &api, const FontResource &font, const void *atlas);
     // 1 画面の描画指示から Pane の木を組み直す。呼び出し側は、その画面のノードが
     // ゲームのリストに載っていない時だけ呼ぶ。
-    void Apply(Screen screen, const ScreenDrawing &drawing);
+    void Apply(Screen screen, ScreenView drawing);
     // 木に載っている部品の数（0 ならノードを登録しない）。
     unsigned Items(Screen screen) const { return screens_[static_cast<unsigned>(screen)].items; }
     generated::NwLytPane *Root(Screen screen) {
@@ -88,7 +88,7 @@ class Scene {
 
   private:
     generated::NwLytPicture *Picture(ScreenObjects &screen, unsigned index);
-    bool SetText(ScreenObjects &screen, Screen which, const Command &command,
+    bool SetText(ScreenObjects &screen, Screen which, const Command &command, const char16_t *text,
                  generated::NwLytTextBox **placed, bool scissor);
     const ResourceApi *api_ = nullptr;
     const FontResource *font_ = nullptr;

@@ -12,14 +12,14 @@
 
 namespace gohan::ui::renderer {
 namespace {
-using game::lyt::ScreenDrawing;
 constexpr unsigned ClientCount = static_cast<unsigned>(Client::Count);
 // 終了のとき、ゲームの描画スレッドが排出を終えるのを待つ上限（ミリ秒）。
 constexpr unsigned ShutdownWaitMs = 2000;
 constexpr unsigned ShutdownPollMs = 10;
 
 core::Mailbox<bool> requests[ClientCount];
-detail::DrawingMailbox frames[2];
+detail::DrawingMailbox<game::lyt::TopCommands> topFrame;
+detail::DrawingMailbox<game::lyt::BottomCommands> bottomFrame;
 core::Mailbox<Status> published;
 core::Mailbox<game::lyt::BackgroundAllocation> publishedBackground;
 core::Mailbox<game::lyt::RendererMemory> publishedMemory;
@@ -103,9 +103,10 @@ void FrameStep() {
             state = Convert(game::lyt::InstallRenderer(Fonts(), &backgroundAllocation));
         }
     }
-    for (unsigned i = 0; i < 2; ++i)
-        if (frames[i].ReadIfNew(drawing.screens[i], frameGeneration[i]) == core::MailRead::Updated)
-            ++drawing.revisions[i];
+    if (topFrame.ReadIfNew(drawing.top, frameGeneration[0]) == core::MailRead::Updated)
+        ++drawing.revisions[0];
+    if (bottomFrame.ReadIfNew(drawing.bottom, frameGeneration[1]) == core::MailRead::Updated)
+        ++drawing.revisions[1];
     if (state == Status::Ready) StepTitleAnimation(animationFrame, drawing);
     ++animationFrame;
     if (state == Status::Ready) {
@@ -173,15 +174,11 @@ bool SetEnabled(bool enabled) { return SetEnabled(Client::Default, enabled); }
 bool SetEnabled(Client client, bool enabled) {
     return requests[static_cast<unsigned>(client)].TryPublish(enabled);
 }
-bool Commit(const Canvas &canvas) {
-    const bool top = Commit(canvas, Screen::Top);
-    const bool bottom = Commit(canvas, Screen::Bottom);
-    return top && bottom;
-}
+bool Commit(const Canvas &canvas) { return Commit(canvas, canvas.CurrentScreen()); }
 bool Commit(const Canvas &canvas, Screen screen) {
+    if (!canvas.Began() || canvas.CurrentScreen() != screen) return false;
     const game::frame_timing::Scope watch(game::frame_timing::Stage::Commit);
-    const unsigned index = screen == Screen::Bottom ? 1 : 0;
-    return frames[index].TryPublish(canvas.Data().screens[index]);
+    return screen == Screen::Bottom ? bottomFrame.TryPublish(canvas.View()) : topFrame.TryPublish(canvas.View());
 }
 Status ReadStatus() {
     // 読み手はメニューのスレッド一つだけ。

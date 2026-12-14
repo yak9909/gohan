@@ -85,10 +85,10 @@ std::string Utf8(const char16_t *text, unsigned length) {
 }
 
 bool TopHasText(const std::string &needle) {
-    const auto &screen = lyt::Last().screens[0];
+    const auto &screen = lyt::Last().top;
     for (std::size_t i = 0; i < screen.count; ++i)
         if (screen.commands[i].kind == lyt::Kind::Text &&
-            Utf8(screen.commands[i].text, screen.commands[i].length).find(needle) != std::string::npos)
+            Utf8(screen.Text(screen.commands[i]), screen.commands[i].length).find(needle) != std::string::npos)
             return true;
     return false;
 }

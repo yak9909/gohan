@@ -44,8 +44,8 @@ static_assert(menu::key::ZL == input::button::ZL && menu::key::L == input::butto
 // 中身はゲームの描画スレッド（毎フレームの処理）だけが触る。
 menu::Engine engine(menu::kMenuItems, menu::kMenuItemCount);
 menu::Shell shell(engine, {400});
-renderer::Canvas canvas;
-renderer::Canvas bottom_canvas; // デスクトップの下画面の数字のキー
+renderer::TopCanvas canvas;
+renderer::BottomCanvas bottom_canvas; // デスクトップの下画面の数字のキー
 bool enable_requested = false;
 bool drawn = false;
 bool bottom_drawn = false;
