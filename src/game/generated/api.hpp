@@ -9,6 +9,7 @@ namespace gohan::game::generated {
 struct AcnlMenuScreenNodeF006;
 struct AcnlEncryptedValueF010;
 struct ItemID;
+struct ItemParamRecord;
 struct AcnlPlayerSave;
 struct AcnlGardenSavePrefix;
 struct AcnlItemDragIconNodeF009;
@@ -57,6 +58,7 @@ struct FgobjDrawFuncPmf;
 struct FgobjObject;
 struct InstSelect8;
 struct ItemSelectNameWindow;
+struct ItemSelectWindow;
 struct NwFontCmapScanPair;
 struct NwFontCmapScanPrefix;
 struct NwFontTagProcessorVtable;
@@ -127,6 +129,19 @@ struct ItemID
 {
   std::uint16_t id;
   std::uint16_t flags;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ItemParamRecord
+{
+  std::uint8_t unknown_00[10];
+  std::uint8_t category;
+  std::uint8_t unknown_0B[6];
+  std::uint8_t furnitureFamily;
+  std::uint8_t unknown_12[7];
+  std::uint8_t placementInfo;
+  std::uint8_t unknown_1A[4];
 };
 #pragma pack(pop)
 
@@ -983,6 +998,43 @@ struct ItemSelectNameWindow
   float offset[3];
   std::uint8_t unk_4EC;
   std::uint8_t arc_loaded;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ItemSelectWindow
+{
+  void *vtbl;
+  std::uint8_t unk_4[8];
+  unsigned int calc_fn;
+  int calc_adj;
+  int state_frame;
+  std::uint8_t in_enter;
+  std::uint8_t unk_19[3];
+  void *state_table;
+  int state_count;
+  std::uint8_t unk_24[588];
+  std::uint8_t layout[332];
+  std::uint8_t rows[6][12];
+  std::uint8_t unk_404[4];
+  std::uint8_t anim_in[40];
+  std::uint8_t anim_out[40];
+  std::uint8_t unk_458[92];
+  void *base_pane;
+  void *unk_4B8;
+  int result_row;
+  int unk_4C0;
+  int unk_4C4;
+  int cancel_row;
+  std::uint8_t cancelled;
+  std::uint8_t unk_4CD[7];
+  float pos[3];
+  std::uint8_t unk_4E0[1];
+  std::uint8_t hand_was_shown;
+  std::uint8_t unk_4E2[1];
+  std::uint8_t restore_hand_on_close;
+  std::uint8_t unk_4E4[4];
+  ButtonActionControl choice;
 };
 #pragma pack(pop)
 
@@ -2146,6 +2198,63 @@ inline constexpr std::uintptr_t GpuCmd_Advance_addr = 0x001280B4;
 
 using gfx_ResetDrawStateCache_t = int (*)(int arg);
 inline constexpr std::uintptr_t gfx_ResetDrawStateCache_addr = 0x004EF898;
+
+using ItemSelectWindow_Ctor_t = ItemSelectWindow * (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_Ctor_addr = 0x002BAFC0;
+
+using ItemSelectWindow_Dtor_t = std::uint8_t * (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_Dtor_addr = 0x002BB13C;
+
+using ItemSelectWindow_LoadArcStep_t = BOOL (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_LoadArcStep_addr = 0x002BAC48;
+
+using ItemSelectWindow_Build_t = int (*)(ItemSelectWindow *self, int arg2);
+inline constexpr std::uintptr_t ItemSelectWindow_Build_addr = 0x002BA8B0;
+
+using ItemSelectWindow_Open_t = std::uint32_t * (*)(ItemSelectWindow *self, int arg2);
+inline constexpr std::uintptr_t ItemSelectWindow_Open_addr = 0x002BAF48;
+
+using ItemSelectWindow_ChangeState_t = void (*)(ItemSelectWindow *self, unsigned int calc_function, int calc_adjustor);
+inline constexpr std::uintptr_t ItemSelectWindow_ChangeState_addr = 0x00818528;
+
+using ItemSelectWindow_Update_t = void (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_Update_addr = 0x002BABAC;
+
+using ItemSelectWindow_SetNameVisible_t = int (*)(ItemSelectWindow *self, char arg2);
+inline constexpr std::uintptr_t ItemSelectWindow_SetNameVisible_addr = 0x002B9F64;
+
+using ItemSelectWindow_Idle_Calc_t = void (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_Idle_Calc_addr = 0x002B9F5C;
+
+using ItemSelectWindow_Decided_Calc_t = void (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_Decided_Calc_addr = 0x002BA29C;
+
+using ItemSelectWindow_SelectOut_Calc_t = void (*)(ItemSelectWindow *self);
+inline constexpr std::uintptr_t ItemSelectWindow_SelectOut_Calc_addr = 0x002BA2A0;
+
+using ItemParam_GetRecord_t = const ItemParamRecord * (*)(const ItemID *item);
+inline constexpr std::uintptr_t ItemParam_GetRecord_addr = 0x00535188;
+
+using Item_GetFieldObjDef_t = int (*)(std::uint16_t *item);
+inline constexpr std::uintptr_t Item_GetFieldObjDef_addr = 0x002FD064;
+
+using ItemModel_NameForType_t = const char * (*)(std::uint8_t *arg1, int arg2);
+inline constexpr std::uintptr_t ItemModel_NameForType_addr = 0x005350C0;
+
+using Field_GetCollisionClassAtCellXZ_t = int (*)(int x, int z, int layer);
+inline constexpr std::uintptr_t Field_GetCollisionClassAtCellXZ_addr = 0x00300A84;
+
+using FurnitureItem_HasVariantFlags_t = BOOL (*)(const ItemID *item);
+inline constexpr std::uintptr_t FurnitureItem_HasVariantFlags_addr = 0x0076BE04;
+
+using FurnitureItem_IsVariantClass8_t = BOOL (*)(const ItemID *item);
+inline constexpr std::uintptr_t FurnitureItem_IsVariantClass8_addr = 0x00313654;
+
+using Item_IsInParamRange_t = BOOL (*)(const ItemID *item);
+inline constexpr std::uintptr_t Item_IsInParamRange_addr = 0x002FCB40;
+
+using Item_IsWrapped_t = BOOL (*)(const ItemID *item);
+inline constexpr std::uintptr_t Item_IsWrapped_addr = 0x00767930;
 
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;

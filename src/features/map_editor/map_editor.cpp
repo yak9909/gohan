@@ -18,6 +18,7 @@
 #include "ui/native_panels.hpp"
 #include "ui/pick_bar.hpp"
 #include "world/fgobj_draw_hook.hpp"
+#include "world/map_clones.hpp"
 #include "world/unit_cursor.hpp"
 #include <algorithm>
 #include <cmath>
@@ -108,6 +109,7 @@ class EditorWorld final : public World {
         items::Place(x, y, id);
     }
     void Erase(int x, int y) override { items::Erase(x, y); }
+    void Put(int x, int y, std::uint32_t value) override { items::Put(x, y, value); }
     // スポイト: そのマスの物を配置するアイテムにして、配置モードへ。
     void Pick(int x, int y) override {
         std::uint32_t value;
@@ -133,6 +135,9 @@ class EditorWorld final : public World {
     void HideName() override { Board().HideName(); }
     void Sound(std::uint32_t id) override { game::sound::Play(id); }
     void PitchedSound(std::uint32_t id, float world_x) override { game::sound::PlayPitched(id, world_x); }
+    void OpenList(int x, int y) override { Board().OpenList(x, y); }
+    bool ListBusy() override { return Board().ListBusy(); }
+    void CloseList() override { Board().CloseList(); }
 } world;
 
 float ViewCenter(int v) { return 32.0f * (float(v) + float(View) * 0.5f); }
@@ -155,6 +160,8 @@ game::material::Colour CursorColour() {
     default: return {};
     }
 }
+// 持ち上げた物の行き先（盤面の周りの物だけ、上画面のカーソルの上限まで）。
+std::vector<rules::Cell> destinations;
 rules::View3D Current() {
     rules::View3D v;
     v.mode = mode; v.vx = vx; v.vy = vy;
@@ -162,7 +169,20 @@ rules::View3D Current() {
     v.dragging = touch.Dragging();
     v.name = Board().NameShown(v.name_cell.x, v.name_cell.y);
     v.selection = mode == Mode::Select && touch.ShownSelection(v.selected);
+    v.mask = touch.Mask();
     v.center = touch.CenterShown(); v.side = rules::RangeSide(side, mode);
+    destinations.clear();
+    v.carrying = touch.Carrying() != Touch::Carry::None;
+    if (v.carrying) {
+        int ox, oy;
+        touch.CarryOffset(vx, vy, ox, oy);
+        for (const auto &c : touch.CarriedItems()) {
+            if (destinations.size() >= rules::MaxCursor) break;
+            if (rules::NearView(vx, vy, c.x + ox, c.y + oy)) destinations.push_back({c.x + ox, c.y + oy});
+        }
+        v.destinations = destinations.data();
+        v.destination_count = unsigned(destinations.size());
+    }
     return v;
 }
 world::UnitCursor::Position CellPosition(rules::Cell c) { return {float(32 * c.x + 16), std::nanf(""), float(32 * c.y + 16)}; }
@@ -224,7 +244,17 @@ void PublishMarks() {
     }
 }
 
-// 盤面に出すコマ: 建物（衝突判定のマスごと）→ アイテム（建物の上に載っていても出す）。範囲選択の中のアイテムは選択の見た目。
+// 移動で持ち上げている物の元のマスか（運ぶ物は選択の中にしか無い）。
+bool CarriedFrom(int x, int y) {
+    if (!touch.Moving() || !touch.Selected(x, y)) return false;
+    for (const auto &c : touch.CarriedItems()) if (c.x == x && c.y == y) return true;
+    return false;
+}
+constexpr game::MapBoard::Look BoardLook(Touch::Look look) {
+    return look == Touch::Look::Dropped ? game::MapBoard::Dropped : look == Touch::Look::Selected ? game::MapBoard::Selected : game::MapBoard::Plain;
+}
+// 盤面に出すコマ: 建物（衝突判定のマスごと）→ アイテム（建物の上に載っていても出す）→ 持ち上げたコマ（行き先のマス）。
+// 範囲選択の中のアイテムは選択の見た目（置いた直後の 4 フレームは置いた直後）。移動の間は元のマスに出さない。
 void CollectChips() {
     if (shapes_seen != game::shapes::Revision()) {
         shapes_seen = game::shapes::Revision();
@@ -240,13 +270,40 @@ void CollectChips() {
         for (int i = 0; i < View; ++i) {
             const int x = vx + i, y = vy + j;
             std::uint32_t value;
-            if (!items::Read(x, y, value) || rules::IsEmpty(value)) continue;
+            if (!items::Read(x, y, value) || rules::IsEmpty(value) || CarriedFrom(x, y)) continue;
             const unsigned category = items::Category(value);
             const auto kind = rules::Classify(value, category, items::IsFlower(category));
-            const auto look = selecting && touch.Selected(x, y) ? game::MapBoard::Selected : game::MapBoard::Plain;
+            const auto look = selecting ? BoardLook(touch.ItemLook(x, y)) : game::MapBoard::Plain;
             wants.push_back({x, y, std::uint8_t(kind), std::uint8_t(look)});
         }
-    Board().SetChips(wants, vx, vy);
+    if (touch.Carrying() != Touch::Carry::None) {
+        int ox, oy;
+        touch.CarryOffset(vx, vy, ox, oy);
+        for (const auto &c : touch.CarriedItems()) {
+            const int x = c.x + ox, y = c.y + oy;
+            if (x < vx || y < vy || x >= vx + View || y >= vy + View) continue;
+            const unsigned category = items::Category(c.value);
+            const auto kind = rules::Classify(c.value, category, items::IsFlower(category));
+            wants.push_back({x, y, std::uint8_t(kind), game::MapBoard::Carried, true});
+        }
+    }
+    Board().SetChips(wants, vx, vy, touch.CarryFrames(), touch.DropFrames());
+}
+// 上画面の移動の複製: 運んでいる間、行き先が盤面の周りの物（最大 128）。元のマスに村の物体があればその見た目。
+std::vector<game::map_clones::Clone> clones;
+void PublishClones() {
+    clones.clear();
+    if (touch.Carrying() != Touch::Carry::None) {
+        int ox, oy;
+        touch.CarryOffset(vx, vy, ox, oy);
+        for (const auto &c : touch.CarriedItems()) {
+            if (clones.size() >= game::map_clones::MaxClones) break;
+            const int x = c.x + ox, y = c.y + oy;
+            if (!rules::NearView(vx, vy, x, y)) continue;
+            clones.push_back({c.value, std::uint8_t(x), std::uint8_t(y), std::uint8_t(c.x), std::uint8_t(c.y)});
+        }
+    }
+    world::MapClones::Show(&owner_token, clones);
 }
 // 下画面左上の箱「配置: 名前」（未設定・名前が無ければ番号 4 桁）。
 void UpdateLabel() {
@@ -278,6 +335,12 @@ void StopVisuals() {
     world::UnitCursor::Desired(&owner_token, false, {});
     world::UnitCursor::Release(&owner_token);
     world::FgobjDrawHook::ClearTint(&owner_token);
+    world::MapClones::Hide(&owner_token); // 体とヒープは数フレーム後に返す
+    // 運んでいた物は元のマスへ戻して見せる（何も書いていないので、盤面のコマを集め直すだけ）。一覧は退場の間に盤面が閉じる。
+    if (touch.Carrying() != Touch::Carry::None) {
+        touch.CancelCarry();
+        CollectChips();
+    }
     Panel().Close(); // 退場のアニメの後に片付けて下画面を返す
     touch.Reset();
     running = false;
@@ -383,8 +446,20 @@ bool StepOpen() {
             if (dx || dy) MoveView(dx, dy);
         }
     }
+    // 範囲の一覧が出ている間: 十字・A・B は一覧へ渡し、ゲームのタッチは止めない（一覧はゲームのタッチで動く）。
+    // L/R・十字上下のモード・A・Y は使わない。スライドパッドは盤面を動かす（上）。
+    const bool list = Board().ListBusy();
+    Board().SetListKeys(list ? game::MapBoard::ListKeys{(pad.buttons & button::A) != 0, (pad.buttons & button::B) != 0,
+                                                       (pad.buttons & button::Up) != 0, (pad.buttons & button::Down) != 0,
+                                                       (pad.buttons & button::Left) != 0, (pad.buttons & button::Right) != 0}
+                             : game::MapBoard::ListKeys{});
+    {
+        const core::input_block::Mask block = list ? core::input_block::group::Everything & ~core::input_block::part::Touch
+                                                   : core::input_block::group::Everything;
+        core::input_block::Global().Set(input_owner, {block, 0});
+    }
     // L / R: 実行範囲（スポイトは 1×1 のまま変えない）。
-    if (mode != Mode::Pick && (pressed & (button::L | button::R))) {
+    if (!list && mode != Mode::Pick && (pressed & (button::L | button::R))) {
         const int next = rules::StepRange(side, (pressed & button::R) != 0);
         if (next != side) {
             side = next;
@@ -395,18 +470,22 @@ bool StepOpen() {
     }
     // モード: モード一覧で決まった行（通知なし）→ 十字上下で巡回（通知なし）。
     if (const int decided = Board().TakeModeDecision(); decided >= 0 && decided < int(Mode::Count)) mode = Mode(decided);
-    if (pressed & (button::Up | button::Down)) mode = rules::Cycle(mode, (pressed & button::Down) != 0);
-    if (mode != Mode::Select) touch.LeaveSelect(); // 範囲選択を離れたら音なしで解く
-    // タッチ（毎フレーム 1 点）。盤面の出入りの途中は押していない扱い。
+    if (!list && (pressed & (button::Up | button::Down))) mode = rules::Cycle(mode, (pressed & button::Down) != 0);
+    // 範囲選択を離れたら、音を出さずに一覧を閉じ、運ぶのをやめ、選択を解く。
+    if (mode != Mode::Select) touch.LeaveSelect(world);
+    // 一覧で決まった行（取消・窓の外のタッチは来ない）。
+    if (const int row = Board().TakeListDecision(); row >= 0 && mode == Mode::Select) touch.RunListAction(row, vx, vy, world);
+    // タッチ（毎フレーム 1 点）。盤面の出入りの途中は押していない扱い。一覧が出ている間は Touch が点を使わない。
     {
         Touch::Input in;
         in.mode = mode; in.vx = vx; in.vy = vy;
         in.down = pad.touching; in.px = pad.x; in.py = pad.y;
-        in.busy = !Board().Live() || Board().Moving() || !Board().Origin(in.origin.x, in.origin.y);        in.list = Board().ModeListContains(pad.x, pad.y);
+        in.busy = !Board().Live() || Board().Moving() || !Board().Origin(in.origin.x, in.origin.y);
+        in.list = Board().ModeListContains(pad.x, pad.y);
         touch.Step(in, world);
     }
-    if (pressed & button::Y) world.Pick(vx + View / 2, vy + View / 2); // 真ん中のマス（すぐ）
-    touch.Center(mode, vx, vy, side, (pressed & button::A) != 0, (pad.buttons & button::A) != 0, world);
+    if (!list && (pressed & button::Y)) world.Pick(vx + View / 2, vy + View / 2); // 真ん中のマス（すぐ）
+    touch.Center(mode, vx, vy, side, !list && (pressed & button::A) != 0, !list && (pad.buttons & button::A) != 0, world);
     // 下画面へ: コマ・モード一覧の指・範囲の枠・左上の箱。
     CollectChips();
     {
@@ -415,13 +494,14 @@ bool StepOpen() {
         Board().SetModeInput(unsigned(mode), held, x, y);
         rules::Cell a, b;
         bool markers = false;
-        const bool frame = mode == Mode::Select && touch.Frame(a, b, markers);
+        const bool frame = mode == Mode::Select && touch.Frame(vx, vy, a, b, markers);
         Board().SetFrame(frame, a.x, a.y, b.x, b.y, markers);
     }
     UpdateLabel();
     PublishCursor();
     PublishMarks();
     PublishTint();
+    PublishClones();
     DrawPickBar();
     game::field_camera::Step();
     return true;

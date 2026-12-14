@@ -29,16 +29,19 @@ bool Read(int x, int y, std::uint32_t &value) {
     value = *item;
     return true;
 }
-bool Place(int x, int y, std::uint16_t id) {
-    const auto *item = ItemAt(x, y);
-    if (!item || !Empty(*item)) return false;
-    const std::uint32_t value = id; // 上位（旗）は 0
+bool Put(int x, int y, std::uint32_t value) {
+    if (!ItemAt(x, y)) return false;
     if (!Fn<int(std::uint32_t, const std::uint32_t *, int, int, unsigned)>(Field_SetItemAtWorldXY_addr)(Field(), &value, x, y, 0))
         return false;
     // 村の物体の表があれば、そのマスの物体を作り直させる。
     if (*reinterpret_cast<const std::uint32_t *>(g_FgobjProc_addr))
         Fn<void(unsigned, unsigned, unsigned)>(Field_MarkDirty_addr)(unsigned(x), unsigned(y), 1);
     return true;
+}
+bool Place(int x, int y, std::uint16_t id) {
+    const auto *item = ItemAt(x, y);
+    if (!item || !Empty(*item)) return false;
+    return Put(x, y, id); // 上位（旗）は 0
 }
 bool Erase(int x, int y) {
     const auto *item = ItemAt(x, y);

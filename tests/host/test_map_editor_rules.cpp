@@ -161,6 +161,33 @@ void Tints() {
     assert(TintAt(v, 10, 20) == Tint::None && TintAt(v, 11, 21) == Tint::None && TintAt(v, 15, 25) == Tint::Red);
     v.dragging = false;
     assert(TintAt(v, 10, 20) == Tint::Red);
+    v.carrying = true; // 持ち上げている間は色を付けない
+    assert(TintAt(v, 10, 20) == Tint::None && TintAt(v, 15, 25) == Tint::None);
+}
+void CarryRules() {
+    // 指の動き → マスのずれ: 四捨五入、前のずれと 1 違う時は境目から 2/32 マス以内なら前のまま。
+    assert(SnapAxis(0.0f, 0) == 0 && SnapAxis(40.0f, 0) == 2 && SnapAxis(-40.0f, 0) == -2);
+    assert(SnapAxis(11.0f, 0) == 0);   // 0.55 マス: 境目 0.5 から 0.05 < 0.0625
+    assert(SnapAxis(12.0f, 0) == 1);   // 0.6 マス
+    assert(SnapAxis(9.0f, 1) == 1);    // 0.45 マス: 前が 1 なら残る
+    assert(SnapAxis(8.0f, 1) == 0);    // 0.4 マス
+    assert(SnapAxis(31.0f, 0) == 2);   // 2 違えば遊びは無い
+    // 持ち上げている間のカーソルは行き先のうち盤面の周りだけ。
+    View3D v;
+    v.vx = 10; v.vy = 20; v.center = true; v.side = 7; v.carrying = true;
+    const Cell dest[3] = {{12, 22}, {9, 19}, {30, 40}};
+    v.destinations = dest; v.destination_count = 3;
+    CursorCell out[MaxCursor];
+    const unsigned n = CursorCells(v, out, MaxCursor);
+    assert(n == 2 && out[0].cell == (Cell{12, 22}) && out[1].cell == (Cell{9, 19}) && out[0].dims == 0);
+    // 確定した範囲は印のマスだけ見せる（引いている途中は四角の全部）。
+    SelectionMask mask;
+    mask.Set(14, 24);
+    View3D s;
+    s.mode = Mode::Select; s.selection = true; s.selected = {14, 24, 15, 25}; s.mask = &mask;
+    assert(s.ShownSelected(14, 24) && !s.ShownSelected(15, 25));
+    s.dragging = true;
+    assert(s.ShownSelected(15, 25));
 }
 } // namespace
 
@@ -174,6 +201,7 @@ int main() {
     BoundsTest();
     Cursors();
     Tints();
+    CarryRules();
     std::puts("test_map_editor_rules: ok");
     return 0;
 }
