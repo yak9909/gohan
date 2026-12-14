@@ -10,6 +10,7 @@
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
 #include "features/public_works/public_works.hpp"
+#include "features/map_editor/map_editor.hpp"
 #include "features/gameplay/gameplay.hpp"
 #include "features/resources/resources.hpp"
 #include "game/frame_hook.hpp"
@@ -98,6 +99,7 @@ int main() {
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
     features.Add(gohan::features::public_works::Feature());
+    features.Add(gohan::features::map_editor::Feature());
     features.Add(gohan::features::gameplay::Feature());
     features.Add(gohan::features::resources::Feature());
     features.Add(gohan::features::movement::Feature());
@@ -110,7 +112,7 @@ int main() {
                           gohan::features::actions::Bindings(), gohan::features::keep_items::Bindings(),
                           gohan::features::shizue_skip::Bindings(), gohan::features::pocket_items::Bindings(),
                           gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
-                          gohan::features::public_works::Bindings()}) {
+                          gohan::features::public_works::Bindings(), gohan::features::map_editor::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
     features.Add(gohan::features::menu_screen::Feature());

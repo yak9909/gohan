@@ -290,6 +290,14 @@ control = "toggle"
 behavior = "state"
 
 [[item.item.item]]
+id = "items.map_editor"
+label = "マップエディター"
+desc = "村のアイテムを、模様替えの画面と同じ盤面で置く・消す・選ぶ。スライドパッドで盤面、十字上下でモード、L/R で実行範囲、A で実行、Y で真ん中をスポイト、B または再実行で閉じます。プレイヤーは動けません。"
+control = "action"
+behavior = "mode"
+group = "editor"
+
+[[item.item.item]]
 id = "items.drop_item"
 label = "ドロップアイテム"
 desc = "マップエディターとドロップ系チートが参照するアイテムIDです。長押しのスポイトでも変わります。FFFF は未設定です。"
