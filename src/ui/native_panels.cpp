@@ -8,11 +8,13 @@ namespace gohan::ui::native_panels {
 namespace {
 lists::CatalogList catalog;
 GameLabel labels;
+MapPanel map;
 core::input_block::Owner input_owner;
 bool wired = false;
 bool CleanCatalog() { return catalog.Cleanup(); }
 bool CleanLabels() { return labels.Cleanup(); }
 bool CleanLease() { return true; }
+bool CleanMap() { return map.Cleanup(); }
 void Step() {
     const auto state = bottom_screen_lease::Status();
     auto input = ui::input::Read();
@@ -23,12 +25,14 @@ void Step() {
     catalog.Step(state, dirs, ui::input::NowMs(), input.touching, input.x, input.y,
                  (input.buttons & ui::input::button::A) != 0, !blocked);
     labels.Step(state);
+    map.Step(state);
     core::input_block::Global().Set(input_owner, {catalog.Drained() ? 0u : core::input_block::group::Everything, 0});
 }
 void StopFeature() { Shutdown(); }
 }
 lists::CatalogList &Catalog() { return catalog; }
 GameLabel &Labels() { return labels; }
+MapPanel &Map() { return map; }
 bool LeaseOnly(bool shown) {
     if (shown) return bottom_screen_lease::Acquire(4);
     return bottom_screen_lease::Release(4) && bottom_screen_lease::ResourcesReturned(4);
@@ -37,7 +41,8 @@ bool Wire() {
     if (wired) return true;
     if (!bottom_screen_lease::ConfigureCleanup(0, CleanCatalog) ||
         !bottom_screen_lease::ConfigureCleanup(1, CleanLabels) ||
-        !bottom_screen_lease::ConfigureCleanup(2, CleanLease)) return false;
+        !bottom_screen_lease::ConfigureCleanup(2, CleanLease) ||
+        !bottom_screen_lease::ConfigureCleanup(3, CleanMap)) return false;
     if (!game::CatalogContent::Wire()) return false;
     if (!bottom_screen_lease::Wire()) { game::CatalogContent::Shutdown(); return false; }
     if (core::input_block::Global().Acquire("native catalog", input_owner) != core::input_block::Result::Ok) {
@@ -52,9 +57,9 @@ bool Wire() {
     return wired;
 }
 bool Shutdown() {
-    catalog.Stop(); labels.Stop();
+    catalog.Stop(); labels.Stop(); map.Stop();
     const bool drained = bottom_screen_lease::Shutdown();
-    if (!drained || !catalog.Drained() || !labels.Drained()) return false;
+    if (!drained || !catalog.Drained() || !labels.Drained() || !map.Drained()) return false;
     game::CatalogContent::Shutdown();
     if (wired) {
         const auto removed = core::frame::Global().Remove(Step);

@@ -11,7 +11,9 @@
 #include "menu_ids.hpp"
 #include "ui/cursor_repeat.hpp"
 #include "ui/input/buttons.hpp"
+#include "game/building_shapes.hpp"
 #include "ui/native_panel_input.hpp"
+#include "ui/native_panels.hpp"
 #include "world/unit_cursor.hpp"
 #include <cmath>
 #include <cstdio>
@@ -40,6 +42,12 @@ int side = 1; // 実行範囲の一辺（閉じても覚えておく）
 int vx = 0, vy = 0;
 rules::Bounds bounds;
 bool no_item_told = false; // 1 回のタッチ・1 回の A で 1 回だけ知らせる
+// 建物のコマ（建物表の各建物の衝突判定のマス）。形を読み終えるたびに集め直す。
+constexpr unsigned MaxBuildingCells = 512;
+items::Cell building_cells[MaxBuildingCells];
+unsigned building_count = 0, shapes_seen = 0;
+std::vector<game::MapBoard::Want> wants;
+ui::MapPanel &Panel() { return ui::native_panels::Map(); }
 
 // 通知の受け渡しは 1 枠。満杯で送れなかった物は 1 つだけ持ち越して、次のフレームで出し直す。
 menu::Notice pending{};
@@ -100,12 +108,14 @@ void CameraTarget(float (&out)[3]) {
     out[2] = centre[2] + 32.0f;
 }
 
-// 上画面のカーソル（モードごとの色）。
+// 色（0x00BBGGRR）を R・G・B から。
+constexpr std::uint32_t Rgb(std::uint32_t r, std::uint32_t g, std::uint32_t b) { return r | g << 8 | b << 16; }
+// 上画面のカーソル（モードごとの色）。配置は色を混ぜない。
 game::material::Colour CursorColour() {
     switch (mode) {
-    case Mode::Erase: return {0x000000FFu, 0xE0};
-    case Mode::Select: return {0x00FFB060u, 0xB0};
-    case Mode::Pick: return {0x00FF2000u, 0xE0};
+    case Mode::Erase: return {Rgb(0xFF, 0x00, 0x00), 0xE0};
+    case Mode::Select: return {Rgb(0x60, 0xB0, 0xFF), 0xB0};
+    case Mode::Pick: return {Rgb(0x00, 0x20, 0xFF), 0xE0};
     default: return {};
     }
 }
@@ -144,6 +154,28 @@ void Execute() {
     }
 }
 
+// 盤面に出すコマ: 建物（衝突判定のマスごと）→ アイテム（建物の上に載っていても出す）。
+void CollectChips() {
+    if (shapes_seen != game::shapes::Revision()) {
+        shapes_seen = game::shapes::Revision();
+        building_count = items::BuildingCells(building_cells, MaxBuildingCells);
+    }
+    wants.clear();
+    for (unsigned k = 0; k < building_count; ++k) {
+        const int x = building_cells[k].x, y = building_cells[k].y;
+        if (x >= vx && y >= vy && x < vx + View && y < vy + View) wants.push_back({x, y, game::MapBoard::Building, game::MapBoard::Plain});
+    }
+    for (int j = 0; j < View; ++j)
+        for (int i = 0; i < View; ++i) {
+            std::uint32_t value;
+            if (!items::Read(vx + i, vy + j, value) || rules::IsEmpty(value)) continue;
+            const unsigned category = items::Category(value);
+            const auto kind = rules::Classify(value, category, items::IsFlower(category));
+            wants.push_back({vx + i, vy + j, std::uint8_t(kind), game::MapBoard::Plain});
+        }
+    Panel().Board().SetChips(wants, vx, vy);
+}
+
 void MoveView(int dx, int dy) {
     int x = vx + dx, y = vy + dy;
     rules::ClampView(bounds, x, y);
@@ -154,11 +186,14 @@ void StopVisuals() {
     game::field_camera::Release(&owner_token);
     world::UnitCursor::Desired(&owner_token, false, {});
     world::UnitCursor::Release(&owner_token);
+    Panel().Close(); // 退場のアニメの後に片付けて下画面を返す
     running = false;
 }
 
 menu::Result Start() {
     unsigned px, py;
+    if (!Panel().Drained()) { Notify("前回の片付けが終わっていません。もう一度入れ直してください", true); return menu::Result::Busy; }
+    if (ui::bottom_screen_lease::Status().stopping) { Notify("下画面を使えません", true); return menu::Result::Unsupported; }
     if (!game::field_camera::Available()) { Notify("カメラを動かせません（ほかの改造と重なっていないか）", true); return menu::Result::Unsupported; }
     if (!game::town::PlayerTile(px, py)) { Notify("村の屋外で使ってください", true); return menu::Result::NotReady; }
     if (!world::UnitCursor::Acquire(&owner_token)) { Notify("グリッドカーソルを先に止めてください", true); return menu::Result::Busy; }
@@ -172,6 +207,12 @@ menu::Result Start() {
         return menu::Result::Busy;
     }
     game::items::SharedNames().Request();
+    // 村にある建物の形を先に読み始める（読み終えるたびにコマを集め直す）。
+    game::town::Slot slots[game::town::Slots];
+    if (game::town::ReadSlots(slots))
+        for (const auto &s : slots) if (game::town::rules::IsBuilding(s.id)) game::shapes::Preload(s.id);
+    shapes_seen = game::shapes::Revision() - 1;
+    Panel().Open();
     mode = Mode::Place;
     no_item_told = false;
     repeat.Reset();
@@ -222,6 +263,7 @@ bool StepOpen() {
                                                           : "カメラが取れません", true);
         return false;
     }
+    if (const char *why = Panel().Board().Failure(); *why) { StopVisuals(); Notify(why, true); return false; }
     // 盤面はスライドパッドだけで動かす（押し続けは公共事業エディターと同じ）。
     {
         const std::uint32_t now = ui::input::NowMs();
@@ -252,6 +294,7 @@ bool StepOpen() {
     // 十字上下: モードを巡回（通知は出さない）。
     if (pressed & (button::Up | button::Down)) mode = rules::Cycle(mode, (pressed & button::Down) != 0);
     if (pressed & button::Y) PickAt(vx + View / 2, vy + View / 2);
+    CollectChips();
     PublishCursor();
     game::field_camera::Step();
     return true;
