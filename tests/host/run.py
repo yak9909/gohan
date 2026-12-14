@@ -130,6 +130,7 @@ def main() -> int:
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_town_rules.cpp', 'src/game/town_buildings_rules.cpp'], 'test_town_rules')
     run(['tests/host/test_map_editor_rules.cpp', 'src/features/map_editor/rules.cpp'], 'test_map_editor_rules')
+    run(['tests/host/test_inventory_options.cpp', 'src/game/inventory_options_rules.cpp'], 'test_inventory_options')
     run(['tests/host/test_map_editor_touch.cpp', 'src/features/map_editor/touch.cpp', 'src/features/map_editor/rules.cpp'],
         'test_map_editor_touch')
     run(['tests/host/test_building_shapes.cpp', 'src/game/building_shapes_rules.cpp', 'src/game/town_buildings_rules.cpp'],

@@ -4,6 +4,7 @@
 #include "game/hidden_icons.hpp"
 #include "game/lyt/icon_cache.hpp"
 #include "game/memory.hpp"
+#include "game/pocket_screen.hpp"
 
 namespace gohan::game::items {
 namespace {
@@ -20,11 +21,8 @@ void Init(generated::ItemID *item, std::uint16_t id) {
     reinterpret_cast<generated::ItemID *(*)(generated::ItemID *, unsigned)>(generated::Item_InitWithId_addr)(item, id);
 }
 void *IconGrid() {
-    const auto address = reinterpret_cast<std::uintptr_t>(*reinterpret_cast<void **>(generated::g_ActiveBsMenuItem_addr));
-    if (!memory::IsHeapPointer(address) || !memory::Readable(address, 0x25)) return nullptr;
-    if (*reinterpret_cast<const std::uint32_t *>(address) != generated::BsMenuItem_vtable ||
-        *reinterpret_cast<const std::uint8_t *>(address + 0x24)) return nullptr;
-    return reinterpret_cast<void *>(address + 7872);
+    auto *screen = ActivePocketScreen();
+    return screen ? static_cast<void *>(screen->item_drag_window) : nullptr;
 }
 void LoadIcon(void *grid, unsigned slot) { reinterpret_cast<int (*)(void *, unsigned)>(generated::vc_LOADICON_addr)(grid, slot); }
 const PocketAccess access{Player, Empty, Find, Init, IconGrid, LoadIcon};

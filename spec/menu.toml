@@ -341,6 +341,15 @@ source = "setting"
 options = ["非表示", "表示", "自前表示"]
 default = 0
 
+[[item.item]]
+id = "items.pocket_options"
+label = "持ち物の選択肢を増やす"
+desc = "持ち物に追加する選択肢を個別に選びます。元の選択肢とやめるを残し、6行に収まる項目を表示します。"
+control = "multiselect"
+source = "setting"
+options = ["複製", "ラッピング", "収納する", "ローンを返す", "たべる", "じめんにおく"]
+default = []
+
 [[item]]
 id = "town"
 label = "村"
