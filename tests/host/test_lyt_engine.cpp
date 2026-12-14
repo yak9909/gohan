@@ -30,23 +30,23 @@ Command Rectangle(Rect bounds, std::uint32_t color, Rect clip) {
     return command;
 }
 
-void Add(ScreenDrawing &drawing, const Command &command) {
+template <class D> void Add(D &drawing, const Command &command) {
     drawing.commands[drawing.count++] = command;
     command.kind == Kind::Text ? ++drawing.texts : ++drawing.rectangles;
 }
 
-// 文字列（ASCII と「予」「約」）の指示。字数は枠の大きさに合う最小の空き枠を選ぶ。
-Command Text(ScreenDrawing &drawing, int x, int y, const char16_t *text, std::uint32_t color, unsigned scale,
+// 文字列（ASCII と「予」「約」）の指示。字数は枠の大きさに合う最小の空き枠を選び、字は器の文字の表のその枠に書く。
+template <class D>
+Command Text(D &drawing, int x, int y, const char16_t *text, std::uint32_t color, unsigned scale,
              Rect clip, Font font = Font::Main) {
     Command command;
     command.kind = Kind::Text;
     command.font = font;
-    command.scale = scale;
+    command.scale = static_cast<std::uint8_t>(scale);
     command.color = color;
     command.clip = clip;
     unsigned width = 0;
     for (; text[command.length]; ++command.length) {
-        command.text[command.length] = text[command.length];
         const auto c = text[command.length];
         width += font == Font::Numeric ? 5 : c < 0x7F ? 6 : 8;
     }
@@ -56,10 +56,11 @@ Command Text(ScreenDrawing &drawing, int x, int y, const char16_t *text, std::ui
         for (std::size_t i = 0; i < drawing.count; ++i)
             used = used || (drawing.commands[i].kind == Kind::Text && drawing.commands[i].slot == slot);
         if (!used && limits::RendererSlotChars[slot] >= command.length) {
-            command.slot = slot;
+            command.slot = static_cast<std::uint8_t>(slot);
             break;
         }
     }
+    for (unsigned i = 0; i < command.length; ++i) drawing.Text(command.slot)[i] = text[i];
     return command;
 }
 
@@ -153,10 +154,10 @@ void Rejections(Engine &engine, const TestFont &font) {
 Drawing Sample(std::uint32_t revision) {
     Drawing drawing;
     drawing.revisions[Top] = drawing.revisions[Bottom] = revision;
-    auto &top = drawing.screens[Top];
+    auto &top = drawing.top;
     Add(top, Rectangle({10, 20, 100, 30}, 0xFF112233u, FullTop));
     Add(top, Text(top, 30, 50, u"Hi", 0x80FF0000u, 2, FullTop));
-    auto &bottom = drawing.screens[Bottom];
+    auto &bottom = drawing.bottom;
     Add(bottom, Rectangle({0, 0, 160, 240}, 0xCC000000u, FullBottom));
     Add(bottom, Text(bottom, 8, 10, u"2+3", 0xFFFFFFFFu, 1, FullBottom, Font::Numeric));
     return drawing;
@@ -257,7 +258,7 @@ void TreeAndNodes(Engine &engine, const TestFont &font) {
     assert(engine.Present(drawing) && Fake::addCalls == 2);
     // 載っている間に確定が替わっても、木は替えない（ゲームが辿っている最中のため）。次のフレームに回す。
     drawing = Sample(2);
-    drawing.screens[Top].count = 1;
+    drawing.top.count = 1;
     assert(engine.Present(drawing) && Children(top.root).size() == 2 && Fake::addCalls == 2);
     // 描画が済んでリストが空になった。同じ確定なら組み直さずに登録だけ戻す。
     Fake::EndPasses();
@@ -273,7 +274,7 @@ void TreeAndNodes(Engine &engine, const TestFont &font) {
     Fake::EndPasses();
     // 画面が空なら、その画面のノードは登録しない（消える）。
     drawing.revisions[Top] = 3;
-    drawing.screens[Top] = ScreenDrawing{};
+    drawing.top = ScreenDrawing{};
     assert(engine.Present(drawing) && Fake::addCalls == 7 && Fake::manager.top.head == nullptr);
     assert(Fake::manager.bottom.head == &bottom);
     Fake::EndPasses();
@@ -282,7 +283,7 @@ void TreeAndNodes(Engine &engine, const TestFont &font) {
 void Clipping(Engine &engine) {
     Drawing drawing;
     drawing.revisions[Top] = 10;
-    auto &screen = drawing.screens[Top];
+    auto &screen = drawing.top;
     const Rect clip{10, 40, 18, 16};
     Add(screen, Text(screen, 0, 40, u"ABCDE", 0xFFFFFFFFu, 1, clip));       // 横に一部だけ入る → 完全に入る字だけ
     Add(screen, Text(screen, 0, 50, u"ABCDE", 0xFFFFFFFFu, 1, clip));       // 縦に切れる → 描かない
@@ -382,7 +383,7 @@ void Images(Engine &engine) {
     assert(std::memcmp(data + TextureOffset(font.resource, 2), dash.data(), dash.size()) == 0);
     Drawing drawing;
     drawing.revisions[0] = 1;
-    auto &screen = drawing.screens[0];
+    auto &screen = drawing.top;
     Command image;
     image.kind = Kind::Image;
     image.bounds = {-2, 10, 26, 16};
@@ -439,11 +440,11 @@ void BackgroundLifetime(Engine &engine) {
     const auto *allocation = engine.Resources().Atlas();
     Drawing open, closed;
     open.revisions[0] = 1;
-    auto &image = open.screens[0].commands[0];
+    auto &image = open.top.commands[0];
     image.kind = Kind::Image; image.texture = Texture::TitleWindow;
     image.bounds = image.clip = image.source = {0, 0, 100, 100};
     image.scale = 1; image.color = 0xFFFFFFFFu;
-    open.screens[0].count = open.screens[0].rectangles = 1;
+    open.top.count = open.top.rectangles = 1;
     for (unsigned cycle = 0; cycle < 100; ++cycle) {
         Fake::freeBytes = 152064 + (cycle % 2 ? 1 : 50000);
         open.revisions[0] = cycle * 2 + 1;

@@ -1,7 +1,7 @@
 #include "ui/renderer/internal.hpp"
 #include <iterator>
 
-namespace gohan::ui::renderer::detail {
+namespace gohan::ui::renderer {
 namespace {
 constexpr const auto &Capacities = core::limits::RendererSlotChars;
 static_assert(std::size(Capacities) == core::limits::RendererTexts);
@@ -10,11 +10,11 @@ constexpr std::size_t Estimate(bool text, std::size_t characters) {
 }
 } // namespace
 
-int FindSlot(const game::lyt::ScreenDrawing &drawing, std::size_t length) {
+int Canvas::FindSlot(std::size_t length) const {
     bool used[core::limits::RendererTexts]{};
-    for (std::size_t i = 0; i < drawing.count; ++i)
-        if (drawing.commands[i].kind == game::lyt::Kind::Text && drawing.commands[i].slot < std::size(used))
-            used[drawing.commands[i].slot] = true;
+    for (std::size_t i = 0; i < header_->count; ++i)
+        if (commands_[i].kind == game::lyt::Kind::Text && commands_[i].slot < std::size(used))
+            used[commands_[i].slot] = true;
     for (unsigned slot = 0; slot < std::size(Capacities); ++slot) {
         if (static_cast<std::size_t>(Capacities[slot]) < length)
             continue;
@@ -24,8 +24,11 @@ int FindSlot(const game::lyt::ScreenDrawing &drawing, std::size_t length) {
     return -1;
 }
 
-Result Reserve(const game::lyt::ScreenDrawing &drawing, bool text, std::size_t characters) {
-    if (drawing.count == core::limits::RendererCommands ||
+Result Canvas::Reserve(bool text, std::size_t characters) const {
+    if (!header_)
+        return Result::Invalid;
+    const auto &drawing = *header_;
+    if (drawing.count >= capacity_ ||
         (text ? drawing.texts == core::limits::RendererTexts :
                 drawing.rectangles == drawing.pictureLimit))
         return Result::Full;
@@ -36,7 +39,10 @@ Result Reserve(const game::lyt::ScreenDrawing &drawing, bool text, std::size_t c
     return Result::Added;
 }
 
-void Account(game::lyt::ScreenDrawing &drawing, bool text, std::size_t characters) {
+game::lyt::Command *Canvas::Next() { return &commands_[header_->count]; }
+
+void Canvas::Account(bool text, std::size_t characters) {
+    auto &drawing = *header_;
     ++drawing.count;
     if (text)
         ++drawing.texts;
@@ -45,4 +51,4 @@ void Account(game::lyt::ScreenDrawing &drawing, bool text, std::size_t character
     drawing.characters += characters;
     drawing.estimatedBytes += Estimate(text, characters);
 }
-} // namespace gohan::ui::renderer::detail
+} // namespace gohan::ui::renderer

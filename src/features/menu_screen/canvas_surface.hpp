@@ -64,9 +64,7 @@ class CanvasSurface final : public menu::Surface {
         if (result == Result::Full || result == Result::Budget || result == Result::Invalid) ++dropped_;
         if (result == Result::Truncated) ++truncated_;
     }
-    const game::lyt::ScreenDrawing &Current() const {
-        return canvas_.Data().screens[screen_ == ui::renderer::Screen::Bottom ? 1 : 0];
-    }
+    const game::lyt::ScreenHeader &Current() const { return canvas_.Header(); }
     ui::renderer::Canvas &canvas_;
     ui::renderer::Screen screen_;
     int dropped_ = 0;

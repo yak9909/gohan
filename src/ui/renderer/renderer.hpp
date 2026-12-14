@@ -14,11 +14,11 @@ using game::lyt::Texture;
 using Part = ui_data::Part;
 enum class Result { Added, Empty, Full, Budget, Invalid, Truncated };
 
-// 作成者が所有するフレーム。Begin で画面を選んでから描く。
+// 作成者が所有する 1 画面のフレーム。器を持つのは BasicCanvas（TopCanvas・BottomCanvas）。
+// Begin で画面を選んでから描く。Begin の前は何も受け付けない（Invalid）。
 // Commit 後も変更でき、共有された実体は書き換えない。
 class Canvas {
   public:
-    void Begin(Screen screen);
     Result FillRect(Rect bounds, std::uint32_t color);
     Result FrameRect(Rect bounds, std::uint32_t color);
     Result Image(int x, int y, Rect source, unsigned scale = 1,
@@ -40,18 +40,46 @@ class Canvas {
     // 入れ子は受け付けない。矩形・文字ともに同じ切り抜き範囲を保持する。
     bool BeginClip(Rect bounds);
     void EndClip();
-    const Drawing &Data() const { return drawing_; }
+    // 描いている画面（Begin で選んだ物）と、その器。Begin の前は Began() が false。
+    bool Began() const { return header_ != nullptr; }
+    Screen CurrentScreen() const { return screen_; }
+    const game::lyt::ScreenHeader &Header() const { return View().header; }
+    game::lyt::ScreenView View() const;
+
+  protected:
+    Canvas() = default;
+    Canvas(const Canvas &) = delete;
+    Canvas &operator=(const Canvas &) = delete;
+    // 器を付けてから画面を選ぶ。器の容量を越える指示は Full。
+    void Begin(Screen screen, game::lyt::ScreenHeader &header, game::lyt::Command *commands, std::size_t capacity);
 
   private:
-    Drawing drawing_{};
+    // 器は派生の BasicCanvas が持つ。指すのは Begin から（初期値を 0 にして .bss に置くため）。
+    game::lyt::ScreenHeader *header_ = nullptr;
+    game::lyt::Command *commands_ = nullptr;
+    std::size_t capacity_ = 0;
     Screen screen_ = Screen::Top;
     Rect clip_{};
     bool clipped_ = false;
-    game::lyt::ScreenDrawing &Current();
+    game::lyt::Command *Next();
+    Result Reserve(bool text, std::size_t characters) const;
+    void Account(bool text, std::size_t characters);
+    int FindSlot(std::size_t length) const;
     Result AddImage(Rect bounds, Rect source, Texture texture, unsigned scale,
                     std::uint32_t color, bool repeat);
     Result Slice(Rect bounds, Rect source, int cap, unsigned scale, std::uint32_t color, int mode);
 };
+template <std::size_t Capacity> class BasicCanvas final : public Canvas {
+  public:
+    void Begin(Screen screen) { Canvas::Begin(screen, drawing_, drawing_.commands, Capacity); }
+    const game::lyt::BasicScreenDrawing<Capacity> &Data() const { return drawing_; }
+
+  private:
+    game::lyt::BasicScreenDrawing<Capacity> drawing_{};
+};
+// 上画面の容量（下画面にも使える）と、下画面だけの容量。
+using TopCanvas = BasicCanvas<game::lyt::TopCommands>;
+using BottomCanvas = BasicCanvas<game::lyt::BottomCommands>;
 
 // UTF-8 の先頭から最大 RendererChars 字。非対応の字は幅にも含めない。
 // Font::Game の scale は 16 分の 1 単位（9 で 0.5625 倍）。書体を借りられなければ 0。
@@ -81,8 +109,8 @@ enum class Client : unsigned { Default, Menu, Count };
 // 引数一つの版は Client::Default の要求。
 bool SetEnabled(bool enabled);
 bool SetEnabled(Client client, bool enabled);
-// 確定は画面ごとに置き換わる。両方を一度に確定する版と、一方だけを確定する版がある
-// （後者は、もう一方の画面を使う別の呼び出し元の確定に触れない）。
+// 確定は画面ごとに置き換わる（もう一方の画面を使う別の呼び出し元の確定に触れない）。
+// 引数一つの版は Canvas が描いている画面を確定する。screen を指す版は、その画面を描いていなければ false。
 bool Commit(const Canvas &canvas);
 bool Commit(const Canvas &canvas, Screen screen);
 Status ReadStatus();

@@ -20,10 +20,13 @@ SelectionTiming ReadSelectionTiming() {
 void StepTitleAnimation(std::uint32_t frame, Drawing &drawing) {
     namespace v = core::design::ca2;
     bool needed = false;
-    for (const auto &screen : drawing.screens)
-        for (std::size_t n = 0; n < screen.count; ++n)
+    const auto find = [&needed](const auto &screen) {
+        for (std::size_t n = 0; n < screen.count && n < screen.capacity; ++n)
             needed |= screen.commands[n].kind == game::lyt::Kind::Image &&
                       screen.commands[n].slot == detail::SelectionFirst;
+    };
+    find(drawing.top);
+    find(drawing.bottom);
     if (!needed) return;
     const unsigned phase = frame / v::Titlebg::Selection::UpdateFrames % v::Titlebg::Loop;
     // 導入時に合成済みのコマを選ぶだけ。ここで色や座標の計算はしない。
@@ -45,23 +48,24 @@ void StepTitleAnimation(std::uint32_t frame, Drawing &drawing) {
     timing.totalMicros += micros;
     ++timing.samples;
     if (!updated) ++timing.unavailable;
-    for (unsigned i = 0; i < 2; ++i) {
-        auto &screen = drawing.screens[i];
+    const auto step = [](auto &screen) {
         bool changed = false;
-        for (std::size_t n = 0; n + 1 < screen.count; ++n) {
+        for (std::size_t n = 0; n + 1 < screen.count && n + 1 < screen.capacity; ++n) {
             auto &a = screen.commands[n], &b = screen.commands[n + 1];
             if (a.kind != game::lyt::Kind::Image || a.slot != detail::SelectionFirst ||
                 b.slot != detail::SelectionSecond) continue;
             a.texture = static_cast<Texture>(static_cast<unsigned>(Texture::TitleSelection) + selected);
-            a.bounds.width += b.bounds.width;
+            a.bounds.width = static_cast<std::int16_t>(a.bounds.width + b.bounds.width);
             a.source = {0, 0, a.bounds.width, a.bounds.height};
-            b.bounds.x = a.bounds.x + a.bounds.width;
+            b.bounds.x = static_cast<std::int16_t>(a.bounds.x + a.bounds.width);
             b.bounds.width = 0;
             b.source.width = 0;
             changed = true;
             ++n;
         }
-        if (changed) ++drawing.revisions[i];
-    }
+        return changed;
+    };
+    if (step(drawing.top)) ++drawing.revisions[0];
+    if (step(drawing.bottom)) ++drawing.revisions[1];
 }
 } // namespace gohan::ui::renderer

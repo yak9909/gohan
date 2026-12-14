@@ -75,10 +75,10 @@ std::string Utf8(const char16_t *text, unsigned length) {
 }
 
 bool TopHasText(const std::string &needle) {
-    const auto &screen = lyt::Last().screens[0];
+    const auto &screen = lyt::Last().top;
     for (std::size_t i = 0; i < screen.count; ++i)
         if (screen.commands[i].kind == lyt::Kind::Text &&
-            Utf8(screen.commands[i].text, screen.commands[i].length).find(needle) != std::string::npos)
+            Utf8(screen.Text(screen.commands[i]), screen.commands[i].length).find(needle) != std::string::npos)
             return true;
     return false;
 }
@@ -102,15 +102,15 @@ int main() {
     Fake::keys = CTRPluginFramework::Key::DPadUp;
     assert(menu_screen::ShouldOpenCtrpfMenu());
     Fake::keys = 0;
-    assert(lyt::Last().screens[0].count == 0 && lyt::Last().screens[1].count == 0);
+    assert(lyt::Last().top.count == 0 && lyt::Last().bottom.count == 0);
 
     // 上画面にだけ描き、下画面へのタッチは何も変えない。
     // 開くフレームで Set が Busy なら古い要求が残り、次のフレームで置き直す。
     mutex.Lock(); Fake::keys = CTRPluginFramework::Key::Select; Frames(1); mutex.Unlock();
     Blocked(false);
     Fake::keys = 0; Frames(1); Blocked(true); Frames(30);
-    const auto &top = lyt::Last().screens[0];
-    assert(top.count > 0 && lyt::Last().screens[1].count == 0);
+    const auto &top = lyt::Last().top;
+    assert(top.count > 0 && lyt::Last().bottom.count == 0);
     assert(top.commands[0].kind == lyt::Kind::Image && top.commands[0].bounds.x == 4);
     assert(TopHasText("GOHAN") && TopHasText("見本"));
     assert(gohan::ui::native_panels::PanelInput().Blocked());
@@ -123,16 +123,16 @@ int main() {
         const auto &c = top.commands[n];
         selectedFirst |= c.kind == lyt::Kind::Rectangle && c.bounds.x == 26 && c.bounds.y == 29;
     }
-    assert(selectedFirst && lyt::Last().screens[1].count == 0);
+    assert(selectedFirst && lyt::Last().bottom.count == 0);
     // 下画面の別の描画元を使っても、メニューの上画面を上書きしない。
     const auto count = top.count;
-    renderer::Canvas dev; dev.Begin(renderer::Screen::Bottom);
+    renderer::BottomCanvas dev; dev.Begin(renderer::Screen::Bottom);
     dev.FrameRect({20, 20, 120, 40}, 0xFFFFFFFFu);
     assert(renderer::Commit(dev, renderer::Screen::Bottom) && renderer::SetEnabled(true)); Frames(3);
-    assert(lyt::Last().screens[1].count == 4 && lyt::Last().screens[0].count == count);
+    assert(lyt::Last().bottom.count == 4 && lyt::Last().top.count == count);
     dev.Begin(renderer::Screen::Bottom);
     assert(renderer::Commit(dev, renderer::Screen::Bottom) && renderer::SetEnabled(false)); Frames(3);
-    assert(lyt::Last().screens[1].count == 0 && renderer::ReadStatus() == renderer::Status::Ready);
+    assert(lyt::Last().bottom.count == 0 && renderer::ReadStatus() == renderer::Status::Ready);
 
     // ダイアログ中も同じ枠が残る。取り消し後もメニューが開いているので残る。
     Press(CTRPluginFramework::Key::A);
@@ -147,7 +147,7 @@ int main() {
     Blocked(false); // 退場の描画中も要求は外れる。
     assert(!gohan::ui::native_panels::PanelInput().Blocked());
     Frames(40);
-    assert(lyt::Last().screens[0].count == 0 && lyt::Last().screens[1].count == 0);
+    assert(lyt::Last().top.count == 0 && lyt::Last().bottom.count == 0);
     const int presents_after_close = lyt::Presents();
     Frames(5);
     assert(lyt::Presents() == presents_after_close + 5); // 描画の部品は毎フレーム、最新の確定を渡す
@@ -160,7 +160,7 @@ int main() {
     Fake::keys = Key::Select; Frames(3);
     assert(!Fake::ctrpfResumed); // 再開の知らせは一度だけ受け取る。
     Frames(30);
-    assert(lyt::Last().screens[0].count == 0 && !TopHasText("GOHAN"));
+    assert(lyt::Last().top.count == 0 && !TopHasText("GOHAN"));
     // 押したままの間は何度フレームが進んでも開かない。離せば、次の SELECT の押下で普通に開く。
     Fake::keys = 0; Frames(2);
     Press(Key::Select); Frames(30);
@@ -176,7 +176,7 @@ int main() {
     assert(!TopHasText("見本のフラグ"));
     // 知らせの無い時は、これまでどおり SELECT の押下で閉じる。
     Press(Key::Select); Frames(40);
-    assert(lyt::Last().screens[0].count == 0);
+    assert(lyt::Last().top.count == 0);
 
     // C が無くても開く。通知は開いたときの一度だけで、毎フレーム積まない。
     Fake::inputReady = false;

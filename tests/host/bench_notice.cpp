@@ -124,7 +124,8 @@ std::uint64_t Fingerprint(const lyt::ScreenDrawing &drawing) {
         const lyt::Command &c = drawing.commands[i];
         mix(static_cast<unsigned>(c.kind)); rect(c.bounds); rect(c.clip); mix(c.color);
         mix(static_cast<unsigned>(c.font)); mix(c.scale); mix(c.slot); mix(c.length);
-        for (unsigned j = 0; j <= c.length && j < sizeof(c.text) / sizeof(c.text[0]); ++j) mix(c.text[j]);
+        if (const char16_t *text = c.kind == lyt::Kind::Text ? drawing.Text(c) : nullptr)
+            for (unsigned j = 0; j < c.length; ++j) mix(text[j]);
         rect(c.source); mix(static_cast<unsigned>(c.texture));
     }
     return hash;
@@ -139,7 +140,7 @@ void Run(const Scenario &scenario, std::vector<FrameRecord> &frames) {
     engine.BindAll(sample::kBindings, sample::kBindingCount);
     menu::Shell shell(engine, {400});
     menu::NoticeQueue queue;
-    renderer::Canvas canvas;
+    renderer::TopCanvas canvas;
     menu::Input in;
     std::uint32_t now = 100000;
     auto setup = [&](unsigned ms) {
@@ -200,7 +201,7 @@ void Run(const Scenario &scenario, std::vector<FrameRecord> &frames) {
             rec.commit = Micros(Clock::now() - t4);
             rec.drawn = need;
         }
-        const auto &top = canvas.Data().screens[0];
+        const auto &top = canvas.Data();
         rec.commands = static_cast<unsigned>(top.count);
         rec.rects = static_cast<unsigned>(top.rectangles);
         rec.texts = static_cast<unsigned>(top.texts);

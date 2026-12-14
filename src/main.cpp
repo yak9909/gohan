@@ -27,6 +27,7 @@
 #include "world/preview.hpp"
 #include "features/world_dev/world_dev.hpp"
 #include <CTRPluginFramework.hpp>
+#include <new>
 
 namespace {
 gohan::core::FeatureRegistry features;
@@ -35,14 +36,17 @@ gohan::core::FeatureRegistry features;
 void ToggleRenderer(CTRPluginFramework::MenuEntry *) {
     namespace renderer = gohan::ui::renderer;
     static bool requested = false;
-    static renderer::Canvas canvas;
+    // 器は初めて使う時にプラグインのヒープに取り、以後は持ち続ける（静的な容量に含めない）。
+    static renderer::BottomCanvas *canvas = nullptr;
+    if (!canvas) canvas = new (std::nothrow) renderer::BottomCanvas;
+    if (!canvas) return;
     // 下画面だけを使う（上画面は gohan のメニューが使う）。切るときは空の下画面を確定する。
-    canvas.Begin(renderer::Screen::Bottom);
+    canvas->Begin(renderer::Screen::Bottom);
     if (!requested) {
-        canvas.FrameRect({20, 20, 120, 40}, 0xFFFFFFFFu);
-        canvas.Text(32, 32, "gohan", 0xFFFFFFFFu, 2);
+        canvas->FrameRect({20, 20, 120, 40}, 0xFFFFFFFFu);
+        canvas->Text(32, 32, "gohan", 0xFFFFFFFFu, 2);
     }
-    if (renderer::Commit(canvas, renderer::Screen::Bottom) && renderer::SetEnabled(!requested))
+    if (renderer::Commit(*canvas, renderer::Screen::Bottom) && renderer::SetEnabled(!requested))
         requested = !requested;
 }
 

@@ -6,17 +6,18 @@ Result Canvas::FillRect(Rect bounds, std::uint32_t color) {
     bounds = detail::Intersect(bounds, clip_);
     if (!bounds.width || !bounds.height || !(color >> 24))
         return Result::Empty;
-    auto &current = Current();
-    const auto result = detail::Reserve(current, false, 0);
+    const auto result = Reserve(false, 0);
     if (result != Result::Added)
         return result;
-    auto &command = current.commands[current.count];
+    if (!game::lyt::FitsBox(bounds) || !game::lyt::FitsBox(clip_))
+        return Result::Invalid;
+    auto &command = *Next();
+    command = {};
     command.kind = game::lyt::Kind::Rectangle;
     command.bounds = bounds;
     command.clip = clip_;
     command.color = color;
-    command.length = 0;
-    detail::Account(current, false, 0);
+    Account(false, 0);
     return Result::Added;
 }
 
@@ -29,7 +30,9 @@ Result Canvas::FrameRect(Rect bounds, std::uint32_t color) {
     const auto bottom = std::int64_t(bounds.y) + bounds.height - 1;
     if (right > std::numeric_limits<int>::max() || bottom > std::numeric_limits<int>::max())
         return Result::Invalid;
-    auto &current = Current();
+    if (!Began())
+        return Result::Invalid;
+    auto &current = *header_;
     const auto count = current.count, rects = current.rectangles, bytes = current.estimatedBytes;
     const Rect edges[] = {{bounds.x, bounds.y, bounds.width, 1},
                           {bounds.x, static_cast<int>(bottom), bounds.width, 1},

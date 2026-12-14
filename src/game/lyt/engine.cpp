@@ -40,13 +40,14 @@ bool Engine::Present(const Drawing &drawing) {
         const unsigned index = static_cast<unsigned>(screen);
         // 木はノードがゲームのリストに載っていない間にだけ組み替える。載っていたら次のフレームに回す。
         if ((!haveBuilt_[index] || built_[index] != drawing.revisions[index]) && !nodes_.Linked(screen)) {
-            scene_.Apply(screen, drawing.screens[index]);
+            const ScreenView view = drawing.View(screen);
+            scene_.Apply(screen, view);
             nodes_.MarkDirty(screen);
             built_[index] = drawing.revisions[index];
             haveBuilt_[index] = true;
             selectionReferences_[index] = 0;
-            for (std::size_t n = 0; n < drawing.screens[index].count && n < core::limits::RendererCommands; ++n) {
-                const auto &c = drawing.screens[index].commands[n];
+            for (std::size_t n = 0; n < view.Count(); ++n) {
+                const auto &c = view.commands[n];
                 if (c.kind != Kind::Image && c.kind != Kind::Repeat) continue;
                 const auto texture = static_cast<unsigned>(c.texture);
                 const auto first = static_cast<unsigned>(Texture::TitleSelection);

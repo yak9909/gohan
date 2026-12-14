@@ -26,16 +26,17 @@ bool ObserveFlush(void *data, std::size_t bytes) {
 }
 Drawing Reference(unsigned top, unsigned bottom) {
     Drawing d;
-    for (unsigned s = 0; s < 2; ++s) {
-        auto &screen = d.screens[s];
+    const auto fill = [](auto &screen, unsigned surface) {
         auto &c = screen.commands[0];
         c.kind = Kind::Image;
-        c.texture = static_cast<Texture>(static_cast<unsigned>(Texture::TitleSelection) + (s ? bottom : top));
+        c.texture = static_cast<Texture>(static_cast<unsigned>(Texture::TitleSelection) + surface);
         c.bounds = c.clip = c.source = {0, 0, 182, 11};
         c.scale = 1; c.color = 0xFFFFFFFFu;
         screen.count = screen.rectangles = 1;
-        d.revisions[s] = 1;
-    }
+    };
+    fill(d.top, top);
+    fill(d.bottom, bottom);
+    d.revisions[0] = d.revisions[1] = 1;
     return d;
 }
 }
@@ -72,7 +73,7 @@ int main() {
     // 下の旧記録だけが面を保持する場合も、その面へ上書きしない。
     for (unsigned frame = 0; frame < 30; ++frame) {
         assert(engine.UpdateSelection(pixels.data(), slot) && slot != 9);
-        d.screens[0] = Reference(slot, slot).screens[0]; ++d.revisions[0];
+        d.top = Reference(slot, slot).top; ++d.revisions[0];
         assert(engine.Present(d)); Game::EndPasses();
     }
     // 木が登録中なら変更は延期され、旧面の参照も消えない。

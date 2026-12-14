@@ -59,11 +59,11 @@ struct Measured {
 };
 // 今の場面を実際の Canvas へ描き、板・文字枠・記録と、捨てた指示・切った文字を数える。
 Measured Measure(Rig &rig) {
-    gohan::ui::renderer::Canvas canvas;
+    gohan::ui::renderer::TopCanvas canvas;
     canvas.Begin(gohan::ui::renderer::Screen::Top);
     gohan::features::menu_screen::CanvasSurface real(canvas, gohan::ui::renderer::Screen::Top);
     rig.shell.Draw(real, rig.now);
-    const auto &d = canvas.Data().screens[0];
+    const auto &d = canvas.Data();
     return {d.rectangles, d.texts, d.estimatedBytes, real.dropped(), real.truncated()};
 }
 
@@ -71,7 +71,7 @@ void Audit(Rig &rig) {
     AuditSurface surface;
     rig.shell.Draw(surface, rig.now);
     // 同じ場面を本物の描画の部品へ渡し、文字の枠（長さごとの枠の数）や予算で捨てられないことも確かめる。
-    gohan::ui::renderer::Canvas canvas;
+    gohan::ui::renderer::TopCanvas canvas;
     canvas.Begin(gohan::ui::renderer::Screen::Top);
     gohan::features::menu_screen::CanvasSurface real(canvas, gohan::ui::renderer::Screen::Top);
     rig.shell.Draw(real, rig.now);
@@ -205,11 +205,11 @@ int main() {
             if (t % 64 == 0) { r.engine.Select((t / 64) % 24); r.engine.SetValue((t / 64) % 24, (t / 64) % 2); }
             r.Frame();
             if (t == 1008) notices.Add(notice, r.now); // 7件が残る間に8件目を入れる
-            gohan::ui::renderer::Canvas canvas; canvas.Begin(gohan::ui::renderer::Screen::Top);
+            gohan::ui::renderer::TopCanvas canvas; canvas.Begin(gohan::ui::renderer::Screen::Top);
             gohan::features::menu_screen::CanvasSurface surface(canvas, gohan::ui::renderer::Screen::Top);
             r.shell.Draw(surface, r.now); notices.Draw(surface, r.now);
             assert(surface.dropped() == 0 && surface.truncated() == 0);
-            const auto &d = canvas.Data().screens[0];
+            const auto &d = canvas.Data();
             unsigned actual = 0, expected = 0;
             for (unsigned n = 0; n < 7; ++n) {
                 const s32 age = static_cast<s32>(r.now - (born + n * ca::Time::Notice[3]));
@@ -221,7 +221,7 @@ int main() {
             for (std::size_t n = 0; n < d.count; ++n) {
                 const auto &c = d.commands[n];
                 actual += c.kind == gohan::game::lyt::Kind::Text && c.length > 5 &&
-                          std::u16string_view(c.text, 5) == u"GOHAN";
+                          std::u16string_view(d.Text(c), 5) == u"GOHAN";
             }
             if (t == 1120) assert(actual == 8); // 退場中の題と、即座に入り始めた新規の題も同時に描く。
             // 予算不足で通知そのものを省いた場合も、欠落として検出する。
@@ -258,15 +258,15 @@ int main() {
         notices.Add(notice, r.now);
         std::size_t maxRects = 0, maxTexts = 0, maxBytes = 0;
         for (unsigned t = 0; t <= 224; t += 16) {
-            gohan::ui::renderer::Canvas canvas; canvas.Begin(gohan::ui::renderer::Screen::Top);
+            gohan::ui::renderer::TopCanvas canvas; canvas.Begin(gohan::ui::renderer::Screen::Top);
             gohan::features::menu_screen::CanvasSurface surface(canvas, gohan::ui::renderer::Screen::Top);
             r.shell.Draw(surface, r.now); notices.Draw(surface, r.now);
-            const auto &d = canvas.Data().screens[0];
+            const auto &d = canvas.Data();
             unsigned visible_notices = 0;
             for (std::size_t n = 0; n < d.count; ++n) {
                 const auto &c = d.commands[n];
                 visible_notices += c.kind == gohan::game::lyt::Kind::Text && c.length == 15 &&
-                                   std::u16string_view(c.text, 15) == u"GOHANGOHANGOHAN";
+                                   std::u16string_view(d.Text(c), 15) == u"GOHANGOHANGOHAN";
             }
             if (surface.dropped() || surface.truncated())
                 std::fprintf(stderr, "フォルダと7通知の不足: 板=%zu 文字枠=%zu 記録=%zu 捨て=%d\n", d.rectangles, d.texts, d.estimatedBytes, surface.dropped());

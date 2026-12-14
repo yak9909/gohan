@@ -15,9 +15,9 @@ namespace {
 namespace menu = gohan::menu;
 namespace renderer = gohan::ui::renderer;
 alignas(menu::NoticeQueue) unsigned char queue_memory[sizeof(menu::NoticeQueue)];
-alignas(renderer::Canvas) unsigned char canvas_memory[sizeof(renderer::Canvas)];
+alignas(renderer::TopCanvas) unsigned char canvas_memory[sizeof(renderer::TopCanvas)];
 menu::NoticeQueue *queue;
-renderer::Canvas *canvas;
+renderer::TopCanvas *canvas;
 unsigned next;
 const char *messages[] = {
     "見本のフラグを有効にしました", "見本のスタンプを実行しました",
@@ -39,7 +39,7 @@ void BenchAdd(unsigned now) {
 }
 void BenchReset(unsigned count) {
     queue = new (queue_memory) menu::NoticeQueue;
-    canvas = new (canvas_memory) renderer::Canvas;
+    canvas = new (canvas_memory) renderer::TopCanvas;
     next = 0;
     for (unsigned i = 0; i < count; ++i) BenchAdd(100000);
 }
@@ -47,8 +47,8 @@ void BenchDraw(unsigned now) {
     canvas->Begin(renderer::Screen::Top);
     gohan::features::menu_screen::CanvasSurface surface(*canvas, renderer::Screen::Top);
     queue->Draw(surface, now, false);
-    bench_commands = unsigned(canvas->Data().screens[0].count);
-    bench_texts = unsigned(canvas->Data().screens[0].texts);
+    bench_commands = unsigned(canvas->Data().count);
+    bench_texts = unsigned(canvas->Data().texts);
 }
 // newlib の文字列用ヒープ。エミュレータ内だけで使う。
 void *_sbrk(int amount) {

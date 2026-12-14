@@ -20,13 +20,20 @@ Rect Intersect(Rect a, Rect b) {
 }
 } // namespace detail
 
-game::lyt::ScreenDrawing &Canvas::Current() {
-    return drawing_.screens[screen_ == Screen::Bottom ? 1 : 0];
+game::lyt::ScreenView Canvas::View() const {
+    // Begin の前は空の器（指示 0）を見せる。
+    static const game::lyt::ScreenHeader empty{};
+    if (!header_) return {empty, nullptr, 0};
+    return {*header_, commands_, capacity_};
 }
 
-void Canvas::Begin(Screen screen) {
+void Canvas::Begin(Screen screen, game::lyt::ScreenHeader &header, game::lyt::Command *commands,
+                   std::size_t capacity) {
+    header_ = &header;
+    commands_ = commands;
+    capacity_ = capacity;
     screen_ = screen;
-    auto &current = Current();
+    auto &current = header;
     current.count = current.rectangles = current.texts = current.characters = current.estimatedBytes = 0;
     current.pictureLimit = screen == Screen::Bottom ? core::limits::RendererBottomRects
                                                    : core::limits::RendererRects;
@@ -35,7 +42,7 @@ void Canvas::Begin(Screen screen) {
 }
 
 bool Canvas::BeginClip(Rect bounds) {
-    if (clipped_)
+    if (clipped_ || !header_)
         return false;
     clip_ = detail::Intersect(bounds, detail::ScreenBounds(screen_));
     clipped_ = true;
