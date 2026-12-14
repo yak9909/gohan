@@ -471,7 +471,7 @@ void MapBoard::Calc(Chip &c, std::uint8_t look) {
     Anim ids[4];
     float frames[4];
     unsigned n = 0;
-    // 持ち上げたコマを普通・選択のコマに回した時は、drag が動かした値を先頭へ戻す（drag の最後の見た目を残さない）。
+    // 旧版との差: 持ち上げたコマを普通・選択のコマに回した時は、drag が動かした値を先頭へ戻す（旧版は drag の最後の見た目が残った）。
     if (c.look == Carried && look != Carried) { ids[n] = Drag; frames[n++] = 0.0f; }
     const float loop = float(frame_ % AnimLoopLength);
     switch (look) {

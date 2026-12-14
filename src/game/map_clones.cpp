@@ -320,7 +320,8 @@ bool PrepareMaterial(State &s, A m) {
     }
     Put(colour + ResColours + 4 * 54, c5);
     if (!blended && Word(frag + FragCheckA) == 0x00E40100u && Word(frag + FragCheckB) == 0x803F0100u) {
-        // フラグメントの部分が体ごとでなければ（同じモデルの村の物体と共有）、書いた語を覚えて片付けで戻す。覚えきれなければ書かない。
+        // 旧版との差: フラグメントの部分が体ごとでなければ（同じモデルの村の物体と共有）、書いた語を覚えて片付けで戻す
+        // （旧版は戻さず、村の物体が半透明のまま残るおそれがあった）。覚えきれなければ書かない。
         bool written = true;
         if (frag == colour) {
             Put(frag + FragFbRead, 0);
@@ -459,7 +460,7 @@ void StepSlots(State &s) {
             if (!slot) continue;
             ++creates;
             if (!BuildSlot(s, *slot, w.res)) {
-                // 作れなかった資源は片付けまで試さない（ヒープが足りない時も、毎フレーム作り直さない）。
+                // 旧版との差: 作れなかった資源は片付けまで試さない（旧版は毎フレーム作り直して 32 の枠を使い切った）。
                 if (s.heap && s.failed_count < MaxSlots) s.failed[s.failed_count++] = w.res;
                 continue;
             }
