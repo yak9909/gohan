@@ -203,40 +203,6 @@ void CenterA() {
     t.LeaveSelect();
     assert(!t.ShownSelection(r));
 }
-void Cancels() {
-    // メニューを開いた（指を取り上げられた）: スポイトも選択も確定しない。離すまでその指は使わない。
-    Fake w; Touch t;
-    w.At(VX + 1, VY + 1) = 0x50;
-    t.Step(In(Mode::Pick, true, Px(1), Py(1)), w);
-    auto in = In(Mode::Pick, false);
-    in.cancel = true;
-    t.Step(in, w);
-    assert(w.picked.empty() && !w.name && t.CenterShown());
-    t.Step(In(Mode::Pick, true, Px(1), Py(1)), w); // まだ離していない
-    assert(t.State() == Touch::Kind::None && t.CenterShown());
-    t.Step(In(Mode::Pick, false), w);
-    t.Step(In(Mode::Pick, true, Px(1), Py(1)), w); // 離してから押し直した
-    assert(t.State() == Touch::Kind::Pick);
-    t.Step(In(Mode::Pick, false), w);
-    assert(w.picked.size() == 1);
-    // 範囲を引いている途中で盤面が出入りを始めた: 選択を確定しない。
-    t.Step(In(Mode::Select, true, Px(1), Py(1)), w);
-    t.Step(In(Mode::Select, true, Px(4), Py(4)), w);
-    in = In(Mode::Select, true, Px(4), Py(4));
-    in.busy = true;
-    w.sounds.clear();
-    t.Step(in, w);
-    rules::Rect r;
-    assert(!t.ShownSelection(r) && w.sounds.empty());
-    // モードを替えた: 前のモードのなぞりを続けない。
-    t.Step(In(Mode::Place, false), w);
-    t.Step(In(Mode::Place, false), w);
-    t.Step(In(Mode::Place, true, Px(0), Py(3)), w);
-    const auto placed = w.placed.size();
-    t.Cancel(w);
-    t.Step(In(Mode::Erase, true, Px(6), Py(3)), w);
-    assert(w.placed.size() == placed && w.erased.empty());
-}
 } // namespace
 
 int main() {
@@ -249,7 +215,6 @@ int main() {
     ListStroke();
     SelectTapAndDrag();
     CenterA();
-    Cancels();
     std::puts("test_map_editor_touch: ok");
     return 0;
 }

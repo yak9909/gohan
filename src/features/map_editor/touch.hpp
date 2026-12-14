@@ -34,7 +34,6 @@ class Touch {
         bool down = false;
         int px = 0, py = 0;
         bool busy = false; // 盤面の出入りのアニメの途中（押していない扱い）
-        bool cancel = false; // 指を取り上げられた（メニューを開いた等）。離した時の確定をせずに止める
         bool list = false; // この点がモード一覧の矩形の中
     };
     void Reset();
@@ -44,8 +43,6 @@ class Touch {
     void Center(rules::Mode, int vx, int vy, int side, bool pressed, bool held, World &);
     // モードを範囲選択から離した（音なしで選択を解く）。
     void LeaveSelect() { selected_ = false; }
-    // 今の指の流れを、離した時の確定（スポイト・選択）をせずに止める（モードを替えた・指を取り上げられた）。
-    void Cancel(World &);
 
     // 上画面と盤面に見せる今の状態。
     bool CenterShown() const { return !down_; }
@@ -70,7 +67,7 @@ class Touch {
     void SelectMove(const Input &, World &);
     void SelectRelease(World &);
     void CancelSelection(World &);
-    bool down_ = false, finger_valid_ = false, wait_up_ = false;
+    bool down_ = false, finger_valid_ = false;
     rules::Cell finger_{}, last_{-1, -1}, hold_{};
     int start_x_ = 0, start_y_ = 0, last_px_ = 0, last_py_ = 0;
     unsigned hold_frames_ = 0;

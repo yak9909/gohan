@@ -394,19 +394,15 @@ bool StepOpen() {
         }
     }
     // モード: モード一覧で決まった行（通知なし）→ 十字上下で巡回（通知なし）。
-    const Mode before = mode;
     if (const int decided = Board().TakeModeDecision(); decided >= 0 && decided < int(Mode::Count)) mode = Mode(decided);
     if (pressed & (button::Up | button::Down)) mode = rules::Cycle(mode, (pressed & button::Down) != 0);
-    if (mode != before) touch.Cancel(world);      // 前のモードの指の流れは続けない（離すまで新しいモードは触れたことにならない）
     if (mode != Mode::Select) touch.LeaveSelect(); // 範囲選択を離れたら音なしで解く
     // タッチ（毎フレーム 1 点）。盤面の出入りの途中は押していない扱い。
     {
         Touch::Input in;
         in.mode = mode; in.vx = vx; in.vy = vy;
         in.down = pad.touching; in.px = pad.x; in.py = pad.y;
-        in.busy = !Board().Live() || Board().Moving() || !Board().Origin(in.origin.x, in.origin.y);
-        in.cancel = ui::native_panels::PanelInput().Blocked(); // メニューを開いた: 確定せずに止める
-        in.list = Board().ModeListContains(pad.x, pad.y);
+        in.busy = !Board().Live() || Board().Moving() || !Board().Origin(in.origin.x, in.origin.y);        in.list = Board().ModeListContains(pad.x, pad.y);
         touch.Step(in, world);
     }
     if (pressed & button::Y) world.Pick(vx + View / 2, vy + View / 2); // 真ん中のマス（すぐ）
