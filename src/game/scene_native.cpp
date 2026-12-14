@@ -154,9 +154,10 @@ bool Native::Build() {
     auto &s = *state_;
     s.current = 0;
     if (!BuildBody(s, s.bodies[0])) return false;
-    // 1 番以降の体は作れなくても続ける（使う側が 0 番で代わりに描く）。描画ノードの分は残す。
+    // 1 番以降の体は作れなくても続ける（使う側が 0 番で代わりに描く）。体（6 KB）とアニメ 2 つ（各 2 KB）に、
+    // 途中で失敗しても描画ノードの分（2 KB）が残るだけの空きがある時だけ作る。
     for (unsigned i = 1; i < s.body_count; ++i)
-        if (Contiguous(s.instance_allocator[1]) < 6144 + 2048 || !BuildBody(s, s.bodies[i])) break;
+        if (Contiguous(s.instance_allocator[1]) < 6144 + 2048 * 3 || !BuildBody(s, s.bodies[i])) break;
     if (Contiguous(s.instance_allocator[1]) < 2048) return false;
     Call<void(void *, void *)>(g3d_FuncNode_Create_addr)(s.drawer.data(), s.instance_allocator.data());
     if (!Heap(s.drawer[1])) return false;
