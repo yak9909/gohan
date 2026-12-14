@@ -75,6 +75,25 @@ functions = [
     "nwfont_TextWriter_Ctor",
     "CommonScrollBar_UpdateDrag", "CommonScrollBar_AttachTo", "CommonScrollBar_SetPos",
     "Touch_IsDragHoldReady", "GameInput_GetTouchPixelPosition", "Layout_TransformTouchPixelsToLocal", "vc_NPC_2_SETUP",
+    # P5 マップエディター: 村のアイテムの読み書きと分類。
+    "Field_DeleteItemAt", "Item_GetCategory", "Item_IsFlowerCategory", "Item_IsBuriedFlag", "Item_IsMyDesign",
+    # 名前の吹き出し（持ち物欄の物）とアイテムの語。
+    "ItemSelectNameWindow_Ctor", "ItemSelectNameWindow_Dtor", "ItemSelectNameWindow_LoadArcStep",
+    # Show（第 4 引数）と TevStage_Init（第 1 引数）は IDA の型のままでは使えないので、使う所で型を書く。
+    "ItemSelectNameWindow_Build", "ItemSelectNameWindow_Hide",
+    "ItemSelectNameWindow_UpdatePosition", "ItemName_MakeWordFix",
+    # モード一覧（村の地図の建物一覧）。
+    "BsMenuMapList_Ctor", "BsMenuMapList_SetupLayout", "BsMenuMapList_SetupRows", "BsMenuMapList_SetupButtons",
+    "BsMenuMapList_AddEntry", "BsMenuMapList_UpdatePageButtons", "BsMenuMapList_OpenFixed", "BsMenuMapList_SelectById",
+    "BsMenuMapList_SetSelected", "BsMenuMapList_SetRow", "BsMenuMapList_BindAnim", "BsMenuMapList_UnbindAnim",
+    "BsMenuMapList_Release", "BsMenuMapList_Dtor",
+    "ButtonActionControl_StateWait", "ButtonActionControl_Update", "ButtonActionNode_PlayDecideSound",
+    "nwlyt_Pane_InsertChild", "nwlyt_Pane_RemoveChild", "nwlyt_Pane_AppendChild",
+    # 音程つきの効果音。
+    "Game_PlaySePanRepeatVaried",
+    # 村の物体を 1 体ずつ色付けして描く。
+    "fgobj_Object_DrawCached", "fgobj_Object_DrawFull", "gfx_RenderContext_BindMaterial", "gfx_BindShape",
+    "gfx_DrawShapePrimitives", "TevStage_Emit", "GpuCmd_Advance", "gfx_ResetDrawStateCache",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -96,6 +115,8 @@ globals = [
     "g_BsStrcMgr", "g_BsStrcMgrParentHeap", "vc_U0DATA", "kNpcHouseBuildingIdTable", "g_BsShadowMapMgr",
     "g_BsShadowMapCommands", "g_RoomDataTable", "g_BsStrcBridgeSpawnLift", "g_FieldOccupancyLayers",
     "kFieldAttrCanPlantFlowerTable", "kBuildingNameMessageIndexTable",
+    # P5 マップエディター
+    "kFgobjDrawFuncTable",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -115,6 +136,7 @@ types = [
     "CommonScrollBar", "NwFontTextWriter", "MenuFlags", "UiAnim", "ArcResAccReader", "InstSelect8", "AcnlTouchState", "SeadControllerMgrPrefix",
     "T022_GraphicMemoryMgrPrefix", "ScriptWordFix38", "AcnlMenuScreenNodeF006",
     "BsShadowMapCommandEntry",
+    "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
