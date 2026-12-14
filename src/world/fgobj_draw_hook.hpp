@@ -11,6 +11,11 @@ class FgobjDrawHook {
     // ゲームのフレーム処理から使う。外した後は userdata を返してよい。
     static bool Add(const void *owner, Where, Draw, void *userdata);
     static void Remove(const void *owner);
+    // 物体ごとの色付け（持ち主は 1 つ）。kinds はマスごとの種類（0 = 無し、1〜3 = colours の番号 + 1、112 × 96）。
+    // 外すまで kinds を生かしておくこと。ほかの改造が描画関数の表を書き換えていれば false。
+    struct Colour { std::uint32_t rgb; std::uint8_t strength; };
+    static bool Tint(const void *owner, const std::uint8_t *kinds, const Colour (&colours)[3]);
+    static void ClearTint(const void *owner);
     static bool Available();
     static const core::Feature &Feature();
 };

@@ -17,9 +17,12 @@
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
 #include "ui/pick_bar.hpp"
+#include "world/fgobj_draw_hook.hpp"
 #include "world/unit_cursor.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -178,6 +181,28 @@ void PublishCursor() {
     // マイデザインより上・ほかの村の物体より下。
     world::UnitCursor::Desired(&owner_token, true, positions, CursorColour(), true, dims);
 }
+// 上画面の村の物体の色付け（スポイト = 青、配置 = 白、ほか = 赤）。材質は書き換えず、描く時だけ色を混ぜる。
+std::uint8_t tint_kinds[rules::TilesX * rules::TilesY];
+void PublishTint() {
+    static const world::FgobjDrawHook::Colour colours[3] = {
+        {Rgb(0xFF, 0x40, 0x40), 150}, {Rgb(0x20, 0x60, 0xFF), 80}, {Rgb(0xFF, 0xFF, 0xFF), 40}};
+    const auto v = Current();
+    std::memset(tint_kinds, 0, sizeof(tint_kinds));
+    // 色を付けうるマスを囲む四角（指・名前・実行範囲・選択）だけを見る。
+    rules::Rect area = rules::CenterRange(vx, vy, v.side);
+    if (v.finger) area = rules::Bounding(area, {v.finger_cell.x, v.finger_cell.y, v.finger_cell.x, v.finger_cell.y});
+    if (v.name) area = rules::Bounding(area, {v.name_cell.x, v.name_cell.y, v.name_cell.x, v.name_cell.y});
+    if (v.selection) area = rules::Bounding(area, v.selected);
+    bool any = false;
+    for (int y = std::max(area.y0, 0); y <= std::min(area.y1, rules::TilesY - 1); ++y)
+        for (int x = std::max(area.x0, 0); x <= std::min(area.x1, rules::TilesX - 1); ++x) {
+            const auto t = rules::TintAt(v, x, y);
+            if (t == rules::Tint::None) continue;
+            tint_kinds[y * rules::TilesX + x] = t == rules::Tint::Red ? 1 : t == rules::Tint::Blue ? 2 : 3;
+            any = true;
+        }
+    world::FgobjDrawHook::Tint(&owner_token, any ? tint_kinds : nullptr, colours);
+}
 // 上画面の印: 盤面の 7×7 のうち、中心から 5×5 の輪郭と中心を除いたマスに白い板（盤面を動かした時だけ置き直す）。
 int marks_vx = -1, marks_vy = -1;
 unsigned mark_failure_told = 0;
@@ -252,6 +277,7 @@ void StopVisuals() {
     game::field_camera::Release(&owner_token);
     world::UnitCursor::Desired(&owner_token, false, {});
     world::UnitCursor::Release(&owner_token);
+    world::FgobjDrawHook::ClearTint(&owner_token);
     Panel().Close(); // 退場のアニメの後に片付けて下画面を返す
     touch.Reset();
     running = false;
@@ -396,6 +422,7 @@ bool StepOpen() {
     UpdateLabel();
     PublishCursor();
     PublishMarks();
+    PublishTint();
     DrawPickBar();
     game::field_camera::Step();
     return true;

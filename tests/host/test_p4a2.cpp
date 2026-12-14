@@ -7,6 +7,7 @@
 #include "game/scene_native.hpp"
 #include "game/scene_build.hpp"
 #include "game/fgobj_ground.hpp"
+#include "game/fgobj_tint.hpp"
 #include <utility>
 #include "game/memory.hpp"
 #include "core/frame.hpp"
@@ -440,7 +441,55 @@ void Unwire() {}
 void Suspend() {}
 void Resume() {}
 }
+// 物体ごとの色付けのゲーム側の代役（表の差し替えの規則は fgobj_tint.hpp の物を直接試す）。
 namespace {
+const std::uint8_t *tint_map = nullptr;
+bool tint_refuse = false;
+unsigned tint_clears = 0;
+}
+namespace gohan::game::fgobj_tint {
+bool Set(const std::uint8_t *kinds, const Style (&)[3]) { if (tint_refuse) return false; tint_map = kinds; return true; }
+void Clear() { tint_map = nullptr; ++tint_clears; }
+}
+namespace {
+void FgobjTint() {
+    using namespace game::fgobj_tint;
+    constexpr std::uintptr_t O0 = 0x58F6B8, O1 = 0x58FA78, W0 = 0x100, W1 = 0x200, Other = 0x300;
+    Entry table[2] = {{O0, 0}, {O1, 0}};
+    assert(InstallTable(table, O0, O1, W0, W1) && table[0].fn == W0 && table[1].fn == W1);
+    assert(InstallTable(table, O0, O1, W0, W1)); // 2 回目も同じ
+    RemoveTable(table, O0, O1, W0, W1);
+    assert(table[0].fn == O0 && table[1].fn == O1);
+    // ほかの改造が書き換えていたら触らない。
+    table[1].fn = Other;
+    assert(!InstallTable(table, O0, O1, W0, W1) && table[0].fn == O0 && table[1].fn == Other);
+    table[1] = {O1, 4};
+    assert(!InstallTable(table, O0, O1, W0, W1) && table[0].fn == O0);
+    // 包んだ後に上から包まれたら、その位置は戻さない。
+    table[1] = {O1, 0};
+    assert(InstallTable(table, O0, O1, W0, W1));
+    table[0].fn = Other;
+    RemoveTable(table, O0, O1, W0, W1);
+    assert(table[0].fn == Other && table[1].fn == O1);
+    // 登録: 持ち主は 1 つ。外すと表を戻す。
+    using H = world::FgobjDrawHook;
+    assert(H::Feature().Wire());
+    static std::uint8_t kinds[TilesX * TilesY]{};
+    const H::Colour colours[3] = {{0x004040FF, 150}, {0x00FF6020, 80}, {0x00FFFFFF, 40}};
+    int a, b;
+    assert(H::Tint(&a, kinds, colours) && tint_map == kinds);
+    assert(!H::Tint(&b, kinds, colours));
+    H::ClearTint(&b);
+    assert(tint_map == kinds);
+    H::ClearTint(&a);
+    assert(!tint_map && tint_clears == 1);
+    tint_refuse = true;
+    assert(!H::Tint(&a, kinds, colours));
+    tint_refuse = false;
+    assert(H::Tint(&b, kinds, colours));
+    H::Feature().Shutdown(); // 終了の時は外す
+    assert(!tint_map && tint_clears == 2);
+}
 unsigned native_creates = 0, native_destroys = 0;
 int native_load = 1;
 game::scene::Native *pending_native = nullptr;
@@ -514,6 +563,6 @@ void CursorLifetime() {
 }
 int main() {
     Resources(); Tint(); MatrixCache(); DrawInstances(); Hook(); ReadMemory(); Ownership();
-    CursorBuild(); CursorLifetime(); Ground();
+    CursorBuild(); CursorLifetime(); Ground(); FgobjTint();
     std::cout << "P4a-2: OK\n";
 }

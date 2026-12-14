@@ -1,15 +1,11 @@
 #pragma once
 #include "features/map_editor/rules.hpp"
+#include "game/game_sound.hpp"
 
 // マップエディターのタッチと A（真ん中の実行範囲）の流れ（PC でも試す）。ゲームには World を通して触る。
 // 毎フレーム 1 点: Step（モード一覧の指の振り分け → 盤面の指）→ Center（A）。
 namespace gohan::features::map_editor {
-namespace sound {
-inline constexpr std::uint32_t RangeStart = 0x01000452; // 範囲を引き始めた
-inline constexpr std::uint32_t RangeStep = 0x010003A6;  // 引いている間、終点が格子線 1 本動いた（音程つき）
-inline constexpr std::uint32_t SelectOn = 0x01000403;   // 選んだ
-inline constexpr std::uint32_t SelectOff = 0x01000404;  // 選択を解いた
-} // namespace sound
+namespace sound = game::sound;
 
 class World {
   public:
