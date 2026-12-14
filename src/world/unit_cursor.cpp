@@ -14,22 +14,29 @@ namespace gohan::world {
 namespace {
 using Native = game::scene::Native;
 constexpr unsigned RetryFrames = 15;
+constexpr unsigned Dims = 3;                              // 薄さの種類
+constexpr std::uint8_t DimAlpha[Dims] = {90, 120, 60};     // 薄さごとの濃さ
 struct Wanted {
     const void *owner = nullptr;
     bool shown = false, over_ground = false;
-    std::vector<UnitCursor::Position> positions;
+    std::vector<UnitCursor::Position> positions, marks;
+    std::vector<std::uint8_t> dims;
     game::material::Colour colour;
+    std::uint32_t mark_rgb = 0;
+    std::uint8_t mark_alpha = 0;
 };
 struct Session {
     Native native;
     SceneResources resources{native};
     InstancedDraw drawer{native};
-    MaterialTint tint;
+    MaterialTint tint, mark;
     const void *owner = nullptr;
     game::scene::Identity identity{};
-    std::vector<game::instance::Matrix> matrices;
+    std::vector<game::instance::Matrix> matrices[1 + Dims], marks; // 普通 → 薄い 1 → 2 → 3
     game::material::Colour colour;
-    unsigned quiet = 0, drawn = 0, failed = 0;
+    std::uint32_t mark_rgb = 0;
+    std::uint8_t mark_alpha = 0;
+    unsigned quiet = 0, drawn = 0, failed = 0, mark_failure = 0;
 };
 core::SpinMutex requests, execution;
 UnitCursor::Ownership ownership;
@@ -50,10 +57,28 @@ void Draw(std::uintptr_t ctx, void *data) {
     if (!execution.TryLock()) return;
     auto &s = *static_cast<Session *>(data);
     game::material::View view;
-    // 色を付けられない時も、カーソルは元の見た目で描く。
-    const bool tinted = s.native.Material(view) && s.tint.Push(view, s.colour);
-    s.drawn = s.drawer.Draw(ctx, s.matrices);
-    if (tinted) s.tint.Restore();
+    // 印（単色の板）はカーソルより先に。描く間だけ材質を単色にし、戻してからカーソルを描く。
+    bool refresh = false;
+    if (!s.marks.empty()) {
+        if (!s.native.Material(view)) s.mark_failure = 101;
+        else if (!s.mark.PushMark(view, s.mark_rgb, s.mark_alpha)) s.mark_failure = 102;
+        else {
+            s.mark_failure = 0;
+            s.drawer.Draw(ctx, s.marks);
+            s.mark.Restore();
+            refresh = true; // フラグメントの設定を書き換えて描いたので、カーソルでは書き出し直させる
+        }
+    }
+    // 普通 → 薄い 1 → 2 → 3。色を付けられない時も、カーソルは元の見た目で描く。薄く描けなければ普通に描く。
+    s.drawn = 0;
+    for (unsigned g = 0; g <= Dims; ++g) {
+        if (s.matrices[g].empty()) continue;
+        const bool ok = s.native.Material(view);
+        bool tinted = ok && s.tint.Push(view, s.colour, g ? DimAlpha[g - 1] : 0xFF, refresh);
+        if (ok && !tinted && g) tinted = s.tint.Push(view, s.colour, 0xFF, refresh);
+        s.drawn += s.drawer.Draw(ctx, s.matrices[g]);
+        if (tinted) s.tint.Restore();
+    }
     execution.Unlock();
 }
 game::scene::Plan Plan() {
@@ -71,7 +96,10 @@ void SaveReport() {
     report.failure = static_cast<unsigned>(session->resources.Failure());
     report.load_polls = session->resources.LoadPolls();
     report.parent_bytes = session->resources.ParentBytes();
-    report.positions = session->matrices.size(); report.drawn = session->drawn;
+    report.positions = 0;
+    for (const auto &m : session->matrices) report.positions += m.size();
+    report.drawn = session->drawn;
+    report.mark_failure = session->mark_failure;
 }
 void Step() {
     if (!execution.TryLock()) return;
@@ -106,9 +134,17 @@ void Step() {
             s.owner = desired.owner; s.identity = s.native.Current();
             s.resources.Start(Plan(), SceneResources::Shortage::Retry);
         } else if (want && stage == SceneResources::Stage::Ready) {
-            s.matrices.resize(desired.positions.size());
-            for (unsigned i = 0; i < desired.positions.size(); ++i)
-                Native::PositionMatrix(desired.positions[i], s.matrices[i]);
+            for (auto &m : s.matrices) m.clear();
+            for (unsigned i = 0; i < desired.positions.size(); ++i) {
+                const unsigned g = i < desired.dims.size() && desired.dims[i] <= Dims ? desired.dims[i] : 0;
+                game::instance::Matrix m;
+                Native::PositionMatrix(desired.positions[i], m);
+                s.matrices[g].push_back(m);
+            }
+            s.marks.resize(desired.marks.size());
+            for (unsigned i = 0; i < desired.marks.size(); ++i) Native::PositionMatrix(desired.marks[i], s.marks[i]);
+            if (s.marks.empty()) s.mark_failure = 0;
+            s.mark_rgb = desired.mark_rgb; s.mark_alpha = desired.mark_alpha;
             s.colour = desired.colour;
             s.native.Animate();
             FgobjDrawHook::Add(&s, desired.over_ground ? FgobjDrawHook::Where::OverGround : FgobjDrawHook::Where::Before,
@@ -162,12 +198,22 @@ bool UnitCursor::Release(const void *owner) {
     wanted = {}; return true;
 }
 bool UnitCursor::Desired(const void *owner, bool shown, std::span<const Position> positions, game::material::Colour colour,
-                         bool over_ground) {
+                         bool over_ground, std::span<const std::uint8_t> dims) {
     core::LockGuard lock(requests);
     if (!wired || stopping || !ownership.Is(owner) || positions.size() > core::limits::WorldPositions) return false;
     if (shown && !Register()) return false;
     wanted.owner = owner; wanted.shown = shown; wanted.colour = colour; wanted.over_ground = over_ground;
-    wanted.positions.assign(positions.begin(), positions.end()); return true;
+    wanted.positions.assign(positions.begin(), positions.end());
+    wanted.dims.assign(dims.begin(), dims.end());
+    if (!shown) wanted.marks.clear();
+    return true;
+}
+bool UnitCursor::Marks(const void *owner, std::span<const Position> marks, std::uint32_t rgb, std::uint8_t alpha) {
+    core::LockGuard lock(requests);
+    if (!wired || stopping || !ownership.Is(owner) || marks.size() > core::limits::WorldPositions) return false;
+    wanted.marks.assign(marks.begin(), marks.end());
+    wanted.mark_rgb = rgb; wanted.mark_alpha = alpha;
+    return true;
 }
 bool UnitCursor::Busy(const void *owner) { core::LockGuard lock(requests); return ownership.Get() && !ownership.Is(owner); }
 bool UnitCursor::PlayerPosition(Position &position) { return Native::PlayerPosition(position); }

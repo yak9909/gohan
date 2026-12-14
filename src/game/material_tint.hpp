@@ -27,7 +27,13 @@ class Patch {
   public:
     Patch() = default;
     ~Patch() { Restore(); }
-    bool Push(View, Colour);
+    // alpha が 0xFF でなければ、段 4 を「色 = 前段、アルファ = 前段 × Constant4 のアルファ」にして薄く描く
+    // （段 4 が素通しで、最終段を積和にしない時だけ。できなければ何も書かずに false）。
+    // refresh_fragment は、直前にフラグメントの設定を書き換えて描いた時に、書き出し直させる。
+    bool Push(View, Colour, std::uint8_t alpha = 0xFF, bool refresh_fragment = false);
+    // 単色の板（印）: 全段を「定数をそのまま」、Constant5 = alpha と色、ブレンド = SRC_A / 1 − SRC_A。
+    // フラグメントの設定が体の物でなければ false。
+    bool PushMark(View, std::uint32_t rgb, std::uint8_t alpha);
     void Restore();
     bool Active() const { return static_cast<bool>(log_); }
   private:

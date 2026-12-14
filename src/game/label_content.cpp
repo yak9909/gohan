@@ -18,9 +18,9 @@ void SetRgb(unsigned &colour, std::uint32_t rgb) {
     colour = (colour & 0xFF000000u) | ((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16);
 }
 }
-bool LabelContent::Set(std::vector<LabelLine> lines) {
+bool LabelContent::Set(std::vector<LabelLine> lines, Placement placement) {
     if (boxes_ || lines.size() > 8) return false;
-    lines_ = std::move(lines); return true;
+    lines_ = std::move(lines); placement_ = placement; return true;
 }
 void LabelContent::Paint(Box &b, bool alert) {
     const std::uint32_t text = alert ? AlertText : TextColour;
@@ -41,12 +41,14 @@ void LabelContent::Write(Box &b, const LabelLine &line) {
     b.text->dirty |= 1;
     b.width = LabelWidth(LabelTextWidth(utf, len));
     Scale(&b.base->pane, b.width / 98, 1); Scale(&b.shadow->pane, b.width / 98, 1);
-    lyt::SetSize(&b.text->pane, b.width - 16, b.text->pane.height);
+    // 文字の枠: 中央揃えは左右 8。左揃えは余白の半分ずつを左右に取る（箱の丸い端に文字が掛からないように）。
+    lyt::SetSize(&b.text->pane, placement_ == Placement::BottomLeft ? b.width - 60 : b.width - 16, b.text->pane.height);
     Paint(b, line.alert);
 }
 // 段ごとに上画面の左上から横に並べる。
 void LabelContent::Arrange() {
-    float left[8]; std::fill_n(left, 8, -192.0f);
+    // 左の余白は 8（上画面 −200 + 8、下画面 −160 + 8）。
+    float left[8]; std::fill_n(left, 8, placement_ == Placement::BottomLeft ? -152.0f : -192.0f);
     for (unsigned i = 0; i < built_; ++i) {
         auto &b = boxes_[i]; const unsigned row = std::min(lines_[i].row, 7u);
         auto *all = b.layout.Find("N_all"); Scale(all, 0.72f, 0.72f);
@@ -88,7 +90,7 @@ PanelBuild LabelContent::Build() {
         // 器は最大の文字数で取る（出したまま書き換えるため）。
         CALL(nwlyt_TextBox_AllocStringBuffer_0)(text, MaxChars, text->batch ? text->batch->flags : 0);
         text->pane.base_position = (text->pane.base_position & 0xF0u) | 4u;
-        text->text_position = 4;
+        text->text_position = placement_ == Placement::BottomLeft ? 3 : 4; // 横 0 = 左 / 1 = 中央、縦 1 = 中央
         lyt::SetPosition(&text->pane, -43, 12);
         // 文字はマテリアルの色 [1]（素は茶）で塗られるので白にし、文字色 2 つで色を決める。
         if (auto *m = text->material) { m->colors[1] |= 0x00FFFFFFu; m->flags &= ~4u; }
@@ -117,7 +119,14 @@ bool LabelContent::Finished() const {
     for (unsigned i = 0; i < built_; ++i) if (!boxes_[i].motion.Done()) return false;
     return true;
 }
-void LabelContent::Draw() { for (unsigned i = 0; i < built_; ++i) boxes_[i].layout.Commit(0); }
+void LabelContent::Draw() {
+    const bool bottom = placement_ == Placement::BottomLeft;
+    for (unsigned i = 0; i < built_; ++i) {
+        // 箱の bclyt は上画面（400 幅）用。下画面に出す時は正射影の幅を 320 にする（横が縮んで中心へ寄らないように）。
+        if (bottom) boxes_[i].layout.Node()->width = 320.0f;
+        boxes_[i].layout.Commit(bottom ? 1 : 0);
+    }
+}
 void LabelContent::Detach() { if (boxes_) for (unsigned i = 0; i < lines_.size(); ++i) boxes_[i].layout.Detach(); }
 void LabelContent::Reset() {
     Detach();
@@ -125,6 +134,7 @@ void LabelContent::Reset() {
         boxes_[i].motion.Reset(); boxes_[i].layout.Reset();
     }
     boxes_.reset(); arc_.Reset(); built_ = 0; std::vector<LabelLine>().swap(lines_);
+    placement_ = Placement::TopRows;
 }
 #undef CALL
 }

@@ -157,6 +157,35 @@ void Tint() {
     auto replace = tev;
     assert(Prepare(replace, std::span<const std::uint32_t, 55>(v.palette, 55)) == Plan::Replace);
     assert((replace[50] & 65535) == 8);
+    // 全段使用（積和）では薄くできない: 何も書かない。
+    assert(!tint.Push(v, {0x000000FF, 128}, 90)); assert(tev == full && material == old_material);
+    // 薄さ: 段 4 が素通しなら「アルファ = 前段 × Constant4 のアルファ」にし、Constant4 に濃さを書く。
+    for (unsigned i = 0; i < 6; ++i) { tev[11 + 7 * i + 1] = 0x0FFF000F; tev[11 + 7 * i + 3] = 0; tev[11 + 7 * i + 4] = 0; }
+    tev[11 + 7 * 4 + 1] = 0x0E1F0E1F;
+    const auto thin = tev;
+    assert(tint.Push(v, {0x000000FF, 128}, 90, true));
+    assert(tev[39] == 4 && tev[40] == 0x00EF000Fu && tev[42] == 0 && tev[43] == 0x00010000u && tev[45] == 0 && tev[41] == 104);
+    assert(material[62] == 90u << 24 && material[63] == (0x000000FFu | 128u << 24) && material[180] == 0);
+    tint.Restore(); assert(tev == thin && material == old_material);
+    // 段 4 が素通しの形でなければ薄くできない。普通の描き方は今までどおり段 4 にも Constant4 にも触れない。
+    tev[11 + 7 * 4 + 1] = 0x0FFF000F;
+    const auto plain = tev;
+    assert(!tint.Push(v, {0x000000FF, 128}, 90)); assert(tev == plain && material == old_material);
+    assert(tint.Push(v, {0x000000FF, 128}));
+    assert(tev[40] == 0x0FFF000Fu && material[62] == old_material[62] && material[180] == old_material[180]);
+    tint.Restore();
+    // 印: 全段を「定数をそのまま」にし、ブレンドを SRC_A / 1 − SRC_A、読み込みとフラグメントの鍵を 0 に。戻すと元どおり。
+    world::MaterialTint mark;
+    assert(mark.PushMark(v, 0x00FFFFFF, 50));
+    for (unsigned i = 0; i < 6; ++i) {
+        const auto *s = tev.data() + 11 + 7 * i;
+        assert(s[0] == 5 && s[1] == (i ? 0x000F000Fu : 0x000E000Eu) && s[3] == 0 && s[4] == 0 && s[6] == 0 && s[2] == 100 + i);
+    }
+    assert(material[63] == (50u << 24 | 0x00FFFFFFu) && material[75] == 0 && material[180] == 0 && material[178] == 0);
+    assert(material[82] == ((6u << 16) | (7u << 20) | (1u << 24) | (7u << 28)));
+    mark.Restore(); assert(tev == plain && material == old_material);
+    auto no_fragment = v; no_fragment.fb_read = nullptr;
+    assert(!mark.PushMark(no_fragment, 0x00FFFFFF, 50) && tev == plain && material == old_material);
 }
 void MatrixCache() {
     std::map<std::uintptr_t, std::uint32_t> words{{0x1008, 0x2000}, {0x201C, 99}};

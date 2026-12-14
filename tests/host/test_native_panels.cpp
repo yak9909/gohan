@@ -217,7 +217,7 @@ void CatalogContent::Select(int n) { selected = n; }
 int CatalogContent::Selected() const { return selected; }
 int CatalogContent::VisibleRows() const { return 6; }
 int CatalogContent::TakeDecision() { const int n = picked; picked = -1; return n; }
-bool LabelContent::Set(std::vector<LabelLine> lines) { label_lines = std::move(lines); ++label_sets; return true; }
+bool LabelContent::Set(std::vector<LabelLine> lines, Placement) { label_lines = std::move(lines); ++label_sets; return true; }
 bool LabelContent::Retext(const std::vector<LabelLine> &lines) {
     if (lines.size() != label_lines.size()) return false;
     for (unsigned i = 0; i < lines.size(); ++i) if (lines[i].row != label_lines[i].row) return false;

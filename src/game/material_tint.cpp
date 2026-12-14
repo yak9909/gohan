@@ -74,10 +74,19 @@ std::uint32_t Constant(Colour c, bool premultiplied) {
 // カーソルの色付け。最終段を「定数色と前段を定数のアルファで補間」にし（全段使用なら前乗算の積和）、
 // Constant5 に色と強さを書くだけ。ブレンド・深度・フラグメントには触らない（強さ 0 = 元の見た目）。
 // 半透明の材質をスクリーン合成にすると赤・青の見え方が変わるので、ブレンドの有無で手順を変えない。
-bool Patch::Push(View v, Colour c) {
+bool Patch::Push(View v, Colour c, std::uint8_t alpha, bool refresh_fragment) {
     if (Active() || !v.tev || !v.palette || !v.tev_key || !v.lut_valid) return false;
     auto block = *v.tev;
     const auto plan = Prepare(block, std::span<const std::uint32_t, 55>(v.palette, 55));
+    if (alpha != 0xFF) {
+        auto *s4 = Stage(block, 4);
+        if (plan == Plan::Replace || s4[1] != 0x0E1F0E1Fu || s4[3] || s4[4]) return false;
+        s4[0] = 4;           // Constant4
+        s4[1] = 0x00EF000Fu; // 色の入力 = 前段、アルファの入力 = 前段・定数
+        s4[3] = 0;
+        s4[4] = 0x00010000u; // 色 = そのまま、アルファ = 積
+        s4[6] = 0;
+    }
     auto log = std::make_unique<WriteLog<12>>();
     // TEV は64Bずつ控えられる単位に分ける。LUT の相対ポインタは動かさない。
     for (unsigned n = 0; n < 6; ++n) {
@@ -87,6 +96,29 @@ bool Patch::Push(View v, Colour c) {
     }
     log->Write<std::uint32_t>(v.tev_key, 0u);
     log->Write<std::uint32_t>(v.palette + 54, Constant(c, plan == Plan::Replace));
+    if (alpha != 0xFF) log->Write<std::uint32_t>(v.palette + 53, std::uint32_t(alpha) << 24);
+    if (refresh_fragment && v.frag_key) log->Write<std::uint32_t>(v.frag_key, 0u);
+    log_ = std::move(log);
+    return true;
+}
+bool Patch::PushMark(View v, std::uint32_t rgb, std::uint8_t alpha) {
+    if (Active() || !v.tev || !v.palette || !v.tev_key || !v.lut_valid || !v.fb_read || !v.blend || !v.frag_key) return false;
+    // ブレンド: 色の式 = 加算、色 SRC_A / 1 − SRC_A、アルファ ONE / 1 − SRC_A。
+    constexpr std::uint32_t Blend = (6u << 16) | (7u << 20) | (1u << 24) | (7u << 28);
+    auto log = std::make_unique<WriteLog<12>>();
+    for (unsigned n = 0; n < 6; ++n) {
+        std::array<std::uint32_t, 7> s{};
+        std::copy_n(Stage(*v.tev, n), 7, s.begin());
+        s[0] = 5;                                // Constant5
+        s[1] = n == 0 ? 0x000E000Eu : 0x000F000Fu; // 段 0 = 定数、ほか = 前段
+        s[3] = 0; s[4] = 0; s[6] = 0;            // そのまま（REPLACE）、倍率 1
+        log->Write(reinterpret_cast<std::array<std::uint32_t, 7> *>(Stage(*v.tev, n)), s);
+    }
+    log->Write<std::uint32_t>(v.tev_key, 0u);
+    log->Write<std::uint32_t>(v.palette + 54, (std::uint32_t(alpha) << 24) | (rgb & 0xFFFFFFu));
+    log->Write<std::uint32_t>(v.fb_read, 0u);
+    log->Write<std::uint32_t>(v.blend, Blend);
+    log->Write<std::uint32_t>(v.frag_key, 0u);
     log_ = std::move(log);
     return true;
 }

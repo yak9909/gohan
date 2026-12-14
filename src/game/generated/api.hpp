@@ -2042,6 +2042,9 @@ inline constexpr std::uintptr_t ItemSelectNameWindow_LoadArcStep_addr = 0x0031E2
 using ItemSelectNameWindow_Build_t = void (*)(ItemSelectNameWindow *self, void *holder);
 inline constexpr std::uintptr_t ItemSelectNameWindow_Build_addr = 0x0031DECC;
 
+using ItemSelectNameWindow_Show_t = void (*)(ItemSelectNameWindow *self, int arg2, int arg3, std::uint32_t *arg4);
+inline constexpr std::uintptr_t ItemSelectNameWindow_Show_addr = 0x0031DB88;
+
 using ItemSelectNameWindow_Hide_t = int (*)(ItemSelectNameWindow *self);
 inline constexpr std::uintptr_t ItemSelectNameWindow_Hide_addr = 0x0031DB64;
 
@@ -2111,6 +2114,9 @@ inline constexpr std::uintptr_t nwlyt_Pane_RemoveChild_addr = 0x004B6130;
 using nwlyt_Pane_AppendChild_t = void (*)(int arg1, int arg2);
 inline constexpr std::uintptr_t nwlyt_Pane_AppendChild_addr = 0x004B60DC;
 
+using vc_ACSYSTEM_DATA2_t = void (*)(SsysMaLayoutNode *layout);
+inline constexpr std::uintptr_t vc_ACSYSTEM_DATA2_addr = 0x00568030;
+
 using Game_PlaySePanRepeatVaried_t = void (*)(int sound_id, float pan);
 inline constexpr std::uintptr_t Game_PlaySePanRepeatVaried_addr = 0x005827D0;
 
@@ -2128,6 +2134,9 @@ inline constexpr std::uintptr_t gfx_BindShape_addr = 0x004957C4;
 
 using gfx_DrawShapePrimitives_t = void (*)(int arg1, int *arg2, int *arg3, int arg4);
 inline constexpr std::uintptr_t gfx_DrawShapePrimitives_addr = 0x0048D51C;
+
+using TevStage_Init_t = void (*)(std::uint8_t *arg1, int arg2);
+inline constexpr std::uintptr_t TevStage_Init_addr = 0x0034A178;
 
 using TevStage_Emit_t = int * (*)(std::uint8_t *arg1, int *arg2);
 inline constexpr std::uintptr_t TevStage_Emit_addr = 0x0072721C;

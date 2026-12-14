@@ -9,7 +9,8 @@ using namespace generated;
 constexpr float Tile = 20.0f;                // 盤面の 1 マス（画素）
 constexpr float WallPad = 28.0f;             // 壁の窓 = 部屋 + 28（大きさのアニメのキーの差）
 constexpr float KindFrame = 4.0f;            // 大きさのアニメで焼く 8×8（扉の位置だけが違う 3 と 4 のうちゲームが使う物）
-constexpr unsigned BoardBytes = 24576, ChipBytes = 1280;
+constexpr unsigned BoardBytes = 24576, ChipBytes = 1280, GroupBytes = 4096;
+constexpr float GroupPad = 10.0f;            // 枠の大きさ = |差| + 10
 constexpr unsigned BuildsPerFrame = 8;       // 1 フレームで組むコマ
 constexpr std::uint32_t LytReserve = 192 * 1024; // nw::lyt のヒープに残す（ほかの UI の分）
 constexpr int MarkRing = 2;                  // 中心から 5×5 の輪郭
@@ -45,6 +46,73 @@ void Paint(NwLytMaterial *m, const std::uint8_t (&black)[4], const std::uint8_t 
 }
 bool LytRoom() { return heap::Measure(heap::Kind::Layout).free_bytes >= LytReserve; }
 int RoomId() { return CALL(Room_GetCurrentId)(); }
+// ゲームの物が持つ Layout を下画面の描画リストへ載せる（載っていれば重ねない）・外す。
+void Link(SsysMaLayoutNode *node) {
+    auto *mgr = *reinterpret_cast<g_LayoutMgr_t *>(g_LayoutMgr_addr);
+    if (!mgr || !node) return;
+    for (auto *p = mgr->bottom.head; p; p = p->next) if (p == node) return;
+    node->prev = node->next = nullptr;
+    CALL(ssys_ma_lyt_LayoutMgr_AddLayout)(mgr, node, 1);
+}
+void Unlink(SsysMaLayoutNode *node) {
+    auto *mgr = *reinterpret_cast<g_LayoutMgr_t *>(g_LayoutMgr_addr);
+    if (!mgr || !node) return;
+    for (auto *list : {&mgr->top, &mgr->bottom})
+        for (auto *p = list->head; p; p = p->next) if (p == node) {
+            if (node->prev) node->prev->next = node->next; else list->head = node->next;
+            if (node->next) node->next->prev = node->prev; else list->tail = node->prev;
+            node->prev = node->next = nullptr;
+            return;
+        }
+}
+constexpr unsigned NameLayoutOffset = 624; // 窓の中の Layout
+using NameShowFn = void (*)(void *window, void *word, NwLytPane *anchor, const float *offset);
+using ItemWordFn = void *(*)(void *buffer, const std::uint32_t *item, void *design_owner);
+}
+
+SsysMaLayoutNode *MapBoard::NameLayout() { return reinterpret_cast<SsysMaLayoutNode *>(name_ + NameLayoutOffset); }
+// 窓の状態の calc（メンバ関数ポインタ: +12 = 関数か仮想表の位置、+16 = this の調整 × 2 ＋ 仮想の印）。
+void MapBoard::NameCalc() {
+    if (!name_built_) return;
+    auto *window = reinterpret_cast<ItemSelectNameWindow *>(name_);
+    std::uintptr_t fn = window->calc_fn;
+    const auto adjust = std::uint32_t(window->calc_adj);
+    if (!fn && !(adjust & 1u)) return;
+    auto *object = name_ + (std::int32_t(adjust) >> 1);
+    if (adjust & 1u) fn = *reinterpret_cast<const std::uintptr_t *>(*reinterpret_cast<const std::uintptr_t *>(object) + fn);
+    reinterpret_cast<void (*)(void *)>(fn)(object);
+}
+MapBoard::Chip *MapBoard::ChipAt(int x, int y) {
+    for (unsigned k = order_count_; k-- > 0;) { // 後に描いた（上の）物から
+        auto *c = order_[k];
+        if (c->kind < Building && c->x == x && c->y == y) return c;
+    }
+    return nullptr;
+}
+bool MapBoard::ShowNameOn(int x, int y, std::uint32_t value, NwLytPane *anchor, const float (&offset)[3]) {
+    auto *c = ChipAt(x, y);
+    if (!name_built_ || !c || (value & 0x7FFFu) == 0x7FFEu) { HideName(); return false; }
+    const std::uint32_t item = value;
+    void *word = reinterpret_cast<ItemWordFn>(ItemName_MakeWordFix_addr)(word_, &item, nullptr);
+    reinterpret_cast<NameShowFn>(ItemSelectNameWindow_Show_addr)(name_, word, anchor ? anchor : c->button, offset);
+    name_chip_ = c; name_x_ = x; name_y_ = y; name_vx_ = vx_; name_vy_ = vy_;
+    return true;
+}
+bool MapBoard::ShowName(int x, int y, std::uint32_t value) { return ShowNameOn(x, y, value, nullptr, {0, 0, 0}); }
+bool MapBoard::ShowNameAtPoint(int x, int y, std::uint32_t value, int px, int py) {
+    if (!room_) return false;
+    const float offset[3] = {(float(px) - 160.0f) - room_->global_mtx[0][3], (120.0f - float(py)) - room_->global_mtx[1][3], 0.0f};
+    return ShowNameOn(x, y, value, room_, offset);
+}
+void MapBoard::HideName() {
+    if (name_built_ && name_chip_) CALL(ItemSelectNameWindow_Hide)(reinterpret_cast<ItemSelectNameWindow *>(name_));
+    name_chip_ = nullptr;
+    name_x_ = name_y_ = -1;
+}
+bool MapBoard::NameShown(int &x, int &y) const {
+    if (!name_chip_) return false;
+    x = name_x_; y = name_y_;
+    return true;
 }
 
 bool MapBoard::Expand() {
@@ -135,7 +203,28 @@ PanelBuild MapBoard::Build() {
     if (room_id_ < 0) room_id_ = RoomId();
     // 読み込みの途中では壊さない（BottomScreenPanel は Building の間 Reset しない）。
     if (!arc_.LoadStep("Layout/chip/chip.arc")) return PanelBuild::Pending;
+    auto *window = reinterpret_cast<ItemSelectNameWindow *>(name_);
+    if (!name_made_) { CALL(ItemSelectNameWindow_Ctor)(window); name_made_ = true; }
+    if (!name_loaded_) { // itm_slct_win.arc（窓が自分の保持体に読む）
+        if (!CALL(ItemSelectNameWindow_LoadArcStep)(window)) return PanelBuild::Pending;
+        name_loaded_ = true;
+    }
+    if (!modes_.LoadStep()) { // map_village.arc
+        if (*modes_.Failure()) { failure_ = modes_.Failure(); return PanelBuild::Failed; }
+        return PanelBuild::Pending;
+    }
     if (!board_.Ready()) return BuildBoard() ? PanelBuild::Pending : PanelBuild::Failed;
+    if (!name_built_) {
+        CALL(ItemSelectNameWindow_Build)(window, nullptr);
+        name_built_ = true;
+        return PanelBuild::Pending;
+    }
+    if (!group_.Ready()) { // 範囲の枠（ゲームの模様替えの範囲選択と同じ cip_group_00）
+        if (!group_.Build(arc_, "cip_group_00.bclyt", GroupBytes, 2)) { failure_ = "cip_group_00.bclyt を組めません"; return PanelBuild::Failed; }
+        group_win_ = group_.Find("W_Group_00"); group_start_ = group_.Find("P_Start_00"); group_end_ = group_.Find("P_End_00");
+        if (!group_win_ || !group_start_ || !group_end_) { failure_ = "cip_group_00 の部品がありません"; return PanelBuild::Failed; }
+        return PanelBuild::Pending;
+    }
     if (!anims_made_) {
         for (unsigned i = 0; i < Anims; ++i) {
             CALL(UiAnim_Ctor)(&anims_[i]);
@@ -145,6 +234,18 @@ PanelBuild MapBoard::Build() {
         chips_.reset(new Chip[MaxChips]);
         return PanelBuild::Pending;
     }
+    if (!modes_.BuildStep(LytRoom(), mode_)) { // 1 フレームに 1 段
+        if (*modes_.Failure()) { failure_ = modes_.Failure(); return PanelBuild::Failed; }
+        return PanelBuild::Pending;
+    }
+    // 下画面左上の箱（上画面の箱と同じ見た目）。
+    if (!label_set_) { label_.Set({{label_text_, 0, false}}, LabelContent::Placement::BottomLeft); label_set_ = true; label_shown_ = label_text_; }
+    if (!label_ready_) {
+        const auto r = label_.Build();
+        if (r == PanelBuild::Failed) { failure_ = "time_bel_win.bclyt を組めません"; return PanelBuild::Failed; }
+        if (r == PanelBuild::Pending) return PanelBuild::Pending;
+        label_ready_ = true;
+    }
     built_ = true;
     return PanelBuild::Ready;
 }
@@ -152,7 +253,10 @@ PanelBuild MapBoard::Build() {
 void MapBoard::Show(bool shown) {
     if (!built_ || shown == shown_) return;
     shown_ = shown;
+    if (!shown) HideName();
     motion_.Show(shown);
+    if (shown) modes_.Enter(); else modes_.Leave();
+    label_.Show(shown);
 }
 
 bool MapBoard::BuildChip(Chip &c, std::uint8_t kind) {
@@ -252,9 +356,32 @@ void MapBoard::Update() {
     board_.Node()->vptr->calculate(board_.Node()); // 盤面の中心の大域位置を今のフレームにする
     ++frame_;
     Assign();
+    // 盤面を動かした・そのマスのアイテムが無くなった（基準のコマがほかへ回った）ら名前を隠す。
+    if (name_chip_ && (vx_ != name_vx_ || vy_ != name_vy_ || ChipAt(name_x_, name_y_) != name_chip_)) HideName();
+    // 範囲の枠: 引いている間は始点・終点の印と、中点・|差| + 10 の枠。離した後は枠だけ。
+    frame_drawn_ = frame_shown_;
+    if (frame_shown_) {
+        const float ox = room_->global_mtx[0][3], oy = room_->global_mtx[1][3], half = float(View) * 0.5f;
+        const float ax = ox + (float(frame_a_[0] - vx_) - half) * Tile, ay = oy - (float(frame_a_[1] - vy_) - half) * Tile;
+        const float bx = ox + (float(frame_b_[0] - vx_) - half) * Tile, by = oy - (float(frame_b_[1] - vy_) - half) * Tile;
+        const float dx = bx - ax, dy = by - ay;
+        lyt::SetPosition(group_win_, ax + dx * 0.5f, ay + dy * 0.5f);
+        lyt::SetSize(group_win_, (dx < 0 ? -dx : dx) + GroupPad, (dy < 0 ? -dy : dy) + GroupPad);
+        lyt::SetPosition(group_start_, ax, ay);
+        lyt::SetPosition(group_end_, bx, by);
+        lyt::SetVisible(group_start_, frame_markers_);
+        lyt::SetVisible(group_end_, frame_markers_);
+    }
+    NameCalc();
+    const int decided = modes_.Frame(mode_, shown_ && mode_held_, mode_x_, mode_y_);
+    if (decided >= 0) mode_decided_ = decided;
+    if (label_text_ != label_shown_ && label_.Retext({{label_text_, 0, false}})) label_shown_ = label_text_;
+    label_.Update();
 }
 
-bool MapBoard::Finished() const { return !built_ || abandoned_ || motion_.Done(); }
+bool MapBoard::Finished() const {
+    return !built_ || abandoned_ || (motion_.Done() && !modes_.Animating() && label_.Finished());
+}
 bool MapBoard::Moving() const { return built_ && !motion_.Done(); }
 bool MapBoard::Origin(float &x, float &y) const {
     if (!built_ || !room_) return false;
@@ -265,11 +392,20 @@ bool MapBoard::Origin(float &x, float &y) const {
 void MapBoard::Draw() {
     if (!built_ || abandoned_) return;
     board_.Commit(1);
+    // 描く順: 盤面 → 建物とアイテムのコマ → モード一覧 → 範囲の枠 → 左上の箱 → 名前の吹き出し。
     for (unsigned k = 0; k < order_count_; ++k) order_[k]->layout.Commit(1);
+    modes_.Draw();
+    if (frame_drawn_) group_.Commit(1); else group_.Detach();
+    label_.Draw();
+    if (name_built_) Link(NameLayout());
 }
 
 void MapBoard::Detach() {
     board_.Detach();
+    group_.Detach();
+    modes_.Detach();
+    label_.Detach();
+    if (name_made_) Unlink(NameLayout());
     if (chips_) for (unsigned i = 0; i < made_; ++i) chips_[i].layout.Detach();
 }
 
@@ -278,6 +414,21 @@ void MapBoard::Reset() {
     if (chips_) for (unsigned i = 0; i < made_; ++i) chips_[i].layout.Reset();
     chips_.reset();
     made_ = order_count_ = want_count_ = 0;
+    name_chip_ = nullptr;
+    name_x_ = name_y_ = -1;
+    if (name_made_) {
+        if (name_built_) CALL(ssys_ma_lyt_Layout_UnbindAllAnimations)(NameLayout());
+        CALL(ItemSelectNameWindow_Dtor)(reinterpret_cast<ItemSelectNameWindow *>(name_));
+    }
+    name_made_ = name_loaded_ = name_built_ = false;
+    group_.Reset();
+    group_win_ = group_start_ = group_end_ = nullptr;
+    frame_shown_ = frame_drawn_ = false;
+    modes_.Destroy(); // 借りた矢印の材質を戻してから壊す
+    mode_held_ = false; mode_decided_ = -1;
+    label_.Reset();
+    label_set_ = label_ready_ = false;
+    label_shown_.clear();
     if (anims_made_) for (auto &a : anims_) CALL(UiAnim_Dtor)(&a);
     anims_made_ = false;
     motion_.Reset();
@@ -285,7 +436,6 @@ void MapBoard::Reset() {
     arc_.Reset();
     room_ = nullptr;
     room_id_ = -1;
-    failure_ = "";
     built_ = shown_ = abandoned_ = false;
     frame_ = 0;
 }
