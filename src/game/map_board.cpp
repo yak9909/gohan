@@ -18,7 +18,20 @@ constexpr int MarkRing = 2;                  // 中心から 5×5 の輪郭
 // 大きさのアニメのフレーム 4 のテクスチャの倍率 1.25・平行移動 0.5 はそのまま、テクスチャ座標を解く。
 constexpr float GridTexels = 128.0f, GridFirstTexel = 48.0f, GridScale = 1.25f, GridTrans = 0.5f;
 constexpr float AnimTapEnd = 1.0f;           // touch・select の終わり
+constexpr unsigned AnimPulseEnd = 3;         // drag・drop2 の終わり（4 フレーム）
 constexpr unsigned AnimLoopLength = 40;      // 縞の流れ（loop）の一周
+// 範囲の一覧（持ち物の選択窓）。行は 6 つ（6 行目は空）、取消の行は「やめる」。
+constexpr unsigned ListRowSlots = 6, ListRowChars = 8;
+constexpr int ListCancelRow = MapBoard::RowCancel;
+const char16_t *const ListRowText[MapBoard::ListRows] = {u"複製", u"削除", u"埋める", u"移動", u"やめる"};
+// 行の決定音（ゲームの選択肢の種類ごとの音から: 複製・消す・決定・決定・やめる）。選ぶたびに音程が上がる決定音は使わない。
+constexpr std::uint32_t ListRowSounds[MapBoard::ListRows] = {0x01000395, 0x01000393, 0x0100038E, 0x0100038E, 0x01000392};
+// 窓の更新の間だけ、メニューの管理役のボタンの欄（+72 押した瞬間・+80 リピート）にこの値を入れる。
+constexpr unsigned MenuPadTrigger = 72, MenuPadRepeat = 80;
+constexpr std::uint32_t MenuKeyA = 0x1u | 0x4u, MenuKeyB = 0x2u | 0x8u;
+constexpr std::uint32_t MenuKeyUp = 0x400u, MenuKeyDown = 0x800u, MenuKeyLeft = 0x1000u, MenuKeyRight = 0x2000u;
+// リピートはゲームの設定と同じ: 十字だけ、押して 20 フレーム目から 5 フレームごと。
+constexpr std::uint32_t MenuRepeatMask = 0x77F00u, MenuRepeatDelay = 20, MenuRepeatEvery = 5;
 const char *const AnimNames[] = {"cip_01C_02x02_touch.bclan", "cip_01C_02x02_select.bclan", "cip_01C_02x02_drag.bclan",
                                  "cip_01C_02x02_drop2.bclan", "cip_01C_02x02_loop.bclan"};
 // コマの色（材質の黒色・白色。R, G, B, A のバイト順）。Item（雑草・クローバー）は元の黄緑のまま。
@@ -115,6 +128,112 @@ bool MapBoard::NameShown(int &x, int &y) const {
     return true;
 }
 
+// ---- 範囲の一覧（ゲームの持ち物の選択窓をそのまま使う。行の選択・音・アニメは窓が持つ）----
+bool MapBoard::ListBusy() const {
+    if (!list_built_) return false;
+    const auto *w = reinterpret_cast<const ItemSelectWindow *>(list_);
+    return !(w->calc_fn == ItemSelectWindow_Idle_Calc_addr && w->calc_adj == 0);
+}
+// 文字箱の書体で文字列の幅を測る（折り返し無し。ゲームの選択肢が行の幅を決める時と同じ）。
+float MapBoard::MeasureText(NwLytTextBox *box, const std::uint16_t *text, unsigned length) {
+    alignas(8) std::uint8_t bytes[0x74]{};
+    auto *writer = reinterpret_cast<NwFontTextWriter *>(bytes);
+    CALL(nwfont_TextWriter_Ctor)(writer);
+    writer->font = box->font;
+    CALL(nwfont_CharWriter_RecomputeScale)(writer, box->font_width, box->font_height);
+    writer->line_spacing = box->line_space;
+    writer->char_spacing = box->char_space;
+    std::uint32_t no_limit = 0x7F7FFFFFu; // 折り返しの幅 = float の最大
+    std::memcpy(&writer->width_limit, &no_limit, 4);
+    const float w = CALL(nwfont_TextWriter_CalcStringWidth)(writer, text, int(length));
+    CALL(nwfont_TextWriter_Dtor)(writer);
+    return w;
+}
+// 開く: 行ごとに文字・幅（文字箱と下線）・決定音を入れ、基準を置き、名前の欄を隠して開く。
+bool MapBoard::OpenList(int x, int y) {
+    if (!list_built_ || !room_ || ListBusy()) return false;
+    HideName();
+    auto *w = List();
+    static const std::uint16_t empty[1] = {0};
+    for (unsigned i = 0; i < ListRowSlots; ++i) {
+        auto *row = w->rows[i];
+        NwLytTextBox *box; NwLytPane *line;
+        std::memcpy(&box, row + 0, 4);
+        std::memcpy(&line, row + 4, 4);
+        if (i >= ListRows) { CALL(nwlyt_TextBox_SetString)(box, empty, 0, 0); continue; } // 文字が無い行は出ない
+        const auto *text = reinterpret_cast<const std::uint16_t *>(ListRowText[i]);
+        unsigned n = 0;
+        while (text[n]) ++n;
+        CALL(nwlyt_TextBox_SetString)(box, text, 0, n);
+        const float width = MeasureText(box, text, n);
+        box->pane.width = width;
+        if (line) line->width = width;
+        std::memcpy(row + 8, &ListRowSounds[i], 4);
+    }
+    // 基準 = マスの中心（大域の位置）、大きさ = 1 マス。
+    const float half = float(View) * 0.5f;
+    w->pos[0] = room_->global_mtx[0][3] + (float(x - vx_) + 0.5f - half) * Tile;
+    w->pos[1] = room_->global_mtx[1][3] - (float(y - vy_) + 0.5f - half) * Tile;
+    w->pos[2] = 0.0f;
+    const float size = Tile;
+    std::memcpy(anchor_pane_ + 72, &size, 4);
+    std::memcpy(anchor_pane_ + 76, &size, 4);
+    w->base_pane = anchor_pane_;
+    CALL(ItemSelectWindow_SetNameVisible)(w, 0);
+    w->restore_hand_on_close = 0; // 閉じた後に手のカーソルを出さない
+    CALL(ItemSelectWindow_Open)(w, ListCancelRow);
+    list_prev_ = 0;
+    return true;
+}
+void MapBoard::CloseList() {
+    if (!ListBusy() || List()->calc_fn == ItemSelectWindow_SelectOut_Calc_addr) return;
+    CALL(ItemSelectWindow_ChangeState)(List(), ItemSelectWindow_SelectOut_Calc_addr, 0);
+}
+// 毎フレーム: 窓の更新（状態 → 行のボタン → 計算）。その間だけ A・B・十字をメニューの管理役の欄に入れて戻す。
+// 行が決まったら閉じ始め、取消でなければ行を渡す。
+void MapBoard::StepList() {
+    if (!ListBusy()) return;
+    std::uint32_t held = 0;
+    if (list_keys_.a) held |= MenuKeyA;
+    if (list_keys_.b) held |= MenuKeyB;
+    if (list_keys_.up) held |= MenuKeyUp;
+    if (list_keys_.down) held |= MenuKeyDown;
+    if (list_keys_.left) held |= MenuKeyLeft;
+    if (list_keys_.right) held |= MenuKeyRight;
+    const std::uint32_t trigger = held & ~list_prev_;
+    std::uint32_t repeat = 0;
+    for (unsigned i = 0; i < 32; ++i) {
+        const std::uint32_t bit = 1u << i;
+        if (!(held & bit)) { list_hold_[i] = 0; continue; }
+        const std::uint32_t c = list_hold_[i];
+        if ((MenuRepeatMask & bit) && (c == MenuRepeatDelay || (c > MenuRepeatDelay && (c - MenuRepeatDelay) % MenuRepeatEvery == 0)))
+            repeat |= bit;
+        list_hold_[i] = c + 1;
+    }
+    list_prev_ = held;
+    const auto menu = *reinterpret_cast<const std::uintptr_t *>(g_BsMenuMgr_addr);
+    const bool inject = menu && (trigger | repeat);
+    std::uint32_t old_trigger = 0, old_repeat = 0;
+    if (inject) {
+        std::memcpy(&old_trigger, reinterpret_cast<void *>(menu + MenuPadTrigger), 4);
+        std::memcpy(&old_repeat, reinterpret_cast<void *>(menu + MenuPadRepeat), 4);
+        std::memcpy(reinterpret_cast<void *>(menu + MenuPadTrigger), &trigger, 4);
+        std::memcpy(reinterpret_cast<void *>(menu + MenuPadRepeat), &repeat, 4);
+    }
+    CALL(ItemSelectWindow_Update)(List());
+    if (inject) {
+        std::memcpy(reinterpret_cast<void *>(menu + MenuPadTrigger), &old_trigger, 4);
+        std::memcpy(reinterpret_cast<void *>(menu + MenuPadRepeat), &old_repeat, 4);
+    }
+    auto *w = List();
+    if (w->calc_fn == ItemSelectWindow_Decided_Calc_addr && w->calc_adj == 0) {
+        const int row = w->result_row;
+        const bool cancelled = w->cancelled != 0;
+        CALL(ItemSelectWindow_ChangeState)(w, ItemSelectWindow_SelectOut_Calc_addr, 0);
+        if (!cancelled && row >= 0 && row < ListRows) list_decided_ = row;
+    }
+}
+
 bool MapBoard::Expand() {
     const float room = float(View) * Tile, wall = room + WallPad;
     for (const char *name : {"P_Room_00", "P_RoomGrid_00", "N_Sound_00", "B_Room_00"}) {
@@ -209,6 +328,11 @@ PanelBuild MapBoard::Build() {
         if (!CALL(ItemSelectNameWindow_LoadArcStep)(window)) return PanelBuild::Pending;
         name_loaded_ = true;
     }
+    if (!list_made_) { CALL(ItemSelectWindow_Ctor)(List()); list_made_ = true; }
+    if (!list_loaded_) { // 範囲の一覧も、ゲームと同じく窓が自分の保持体に itm_slct_win.arc を読む
+        if (!CALL(ItemSelectWindow_LoadArcStep)(List())) return PanelBuild::Pending;
+        list_loaded_ = true;
+    }
     if (!modes_.LoadStep()) { // map_village.arc
         if (*modes_.Failure()) { failure_ = modes_.Failure(); return PanelBuild::Failed; }
         return PanelBuild::Pending;
@@ -223,6 +347,17 @@ PanelBuild MapBoard::Build() {
         if (!group_.Build(arc_, "cip_group_00.bclyt", GroupBytes, 2)) { failure_ = "cip_group_00.bclyt を組めません"; return PanelBuild::Failed; }
         group_win_ = group_.Find("W_Group_00"); group_start_ = group_.Find("P_Start_00"); group_end_ = group_.Find("P_End_00");
         if (!group_win_ || !group_start_ || !group_end_) { failure_ = "cip_group_00 の部品がありません"; return PanelBuild::Failed; }
+        return PanelBuild::Pending;
+    }
+    if (!list_built_) { // 範囲の一覧。行の文字箱に 8 字の器を取る（文字は開くたびに入れる）
+        CALL(ItemSelectWindow_Build)(List(), 0);
+        list_built_ = true;
+        for (unsigned i = 0; i < ListRowSlots; ++i) {
+            NwLytTextBox *box;
+            std::memcpy(&box, List()->rows[i], 4);
+            if (!box) { failure_ = "itm_slct_win の行がありません"; return PanelBuild::Failed; }
+            CALL(nwlyt_TextBox_AllocStringBuffer_0)(box, ListRowChars, box->batch ? box->batch->flags : 0);
+        }
         return PanelBuild::Pending;
     }
     if (!anims_made_) {
@@ -253,7 +388,7 @@ PanelBuild MapBoard::Build() {
 void MapBoard::Show(bool shown) {
     if (!built_ || shown == shown_) return;
     shown_ = shown;
-    if (!shown) HideName();
+    if (!shown) { HideName(); CloseList(); list_keys_ = {}; } // 退場の間に一覧を閉じ終える
     motion_.Show(shown);
     if (shown) modes_.Enter(); else modes_.Leave();
     label_.Show(shown);
@@ -273,10 +408,11 @@ bool MapBoard::BuildChip(Chip &c, std::uint8_t kind) {
     return c.all && c.rotate && c.button;
 }
 
-void MapBoard::SetChips(std::span<const Want> wants, int vx, int vy) {
+void MapBoard::SetChips(std::span<const Want> wants, int vx, int vy, unsigned carry_frames, unsigned drop_frames) {
     want_count_ = 0;
     for (const auto &w : wants) if (want_count_ < MaxChips) wants_[want_count_++] = w;
     vx_ = vx; vy_ = vy;
+    carry_frames_ = carry_frames; drop_frames_ = drop_frames;
 }
 
 // 欲しいコマに組み立て済みのコマを割り当てる（前のフレームで同じマス・種類を受け持っていた物を優先。足りなければ組む）。
@@ -287,7 +423,10 @@ void MapBoard::Assign() {
         const auto &w = wants_[k];
         for (unsigned i = 0; i < made_; ++i) {
             auto &c = chips_[i];
-            if (c.layout.Ready() && !c.used && c.kind == w.kind && c.x == w.x && c.y == w.y) { c.used = true; assigned[k] = &c; break; }
+            // 持ち上げたコマは盤面のコマと混ぜない（同じマスでも別に受け持つ）。
+            if (c.layout.Ready() && !c.used && c.kind == w.kind && c.x == w.x && c.y == w.y && c.ghost == w.ghost) {
+                c.used = true; assigned[k] = &c; break;
+            }
         }
     }
     unsigned builds = 0;
@@ -305,21 +444,24 @@ void MapBoard::Assign() {
             else c.layout.Reset();
         }
     }
-    // 位置: 盤面の中心 + (マス − 盤面の中央) × 1 マス、y は下へ減る。描く順は 建物 → アイテム。
+    // 位置: 盤面の中心 + (マス − 盤面の中央) × 1 マス、y は下へ減る。描く順は 建物 → アイテム → 持ち上げたコマ（一番上）。
     const float ox = room_->global_mtx[0][3], oy = room_->global_mtx[1][3], half = float(View) * 0.5f;
     order_count_ = 0;
-    for (unsigned pass = 0; pass < 2; ++pass)
+    ghost_start_ = 0;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        if (pass == 2) ghost_start_ = order_count_;
         for (unsigned k = 0; k < want_count_; ++k) {
             auto *c = assigned[k];
             const auto &w = wants_[k];
-            if (!c || (w.kind >= Building ? 0u : 1u) != pass) continue;
-            c->x = w.x; c->y = w.y;
+            if (!c || (w.ghost ? 2u : w.kind >= Building ? 0u : 1u) != pass) continue;
+            c->x = w.x; c->y = w.y; c->ghost = w.ghost;
             const float cx = float(w.x - vx_) + 0.5f - half, cy = float(w.y - vy_) + 0.5f - half;
             lyt::SetPosition(c->all, ox + cx * Tile, oy - cy * Tile);
             SetRotateZ(c->rotate, 0.0f);
             Calc(*c, w.look);
             order_[order_count_++] = c;
         }
+    }
 }
 
 // コマの見た目を焼く（アニメを結ぶ → フレーム → 計算 → 外す。値はペインに残る）。建物には当てない。
@@ -329,15 +471,27 @@ void MapBoard::Calc(Chip &c, std::uint8_t look) {
     Anim ids[3];
     float frames[3];
     unsigned n = 0;
-    if (look == Plain) {
+    const float loop = float(frame_ % AnimLoopLength);
+    switch (look) {
+    case Plain: // 解除 = touch・select の先頭
         ids[n] = Touch; frames[n++] = 0.0f;
         ids[n] = Select; frames[n++] = 0.0f;
-    } else {
+        break;
+    case Selected: // 選択 = touch・select の終わり ＋ 縞の流れ
         if (c.look != Selected) {
             ids[n] = Touch; frames[n++] = AnimTapEnd;
             ids[n] = Select; frames[n++] = AnimTapEnd;
         }
-        ids[n] = Loop; frames[n++] = float(frame_ % AnimLoopLength);
+        ids[n] = Loop; frames[n++] = loop;
+        break;
+    case Carried: // 持ち上げ = drag（持ち上げてからのフレーム、4 フレームで止める）＋ 縞
+        ids[n] = Drag; frames[n++] = float(carry_frames_ < AnimPulseEnd ? carry_frames_ : AnimPulseEnd);
+        ids[n] = Loop; frames[n++] = loop;
+        break;
+    default: // 置いた直後 = drop2 ＋ 縞（まだ選択のまま）
+        ids[n] = Drop2; frames[n++] = float(drop_frames_ < AnimPulseEnd ? drop_frames_ : AnimPulseEnd);
+        ids[n] = Loop; frames[n++] = loop;
+        break;
     }
     for (unsigned i = 0; i < n; ++i) {
         CALL(Layout_BindAnim)(node, &anims_[ids[i]]);
@@ -372,6 +526,7 @@ void MapBoard::Update() {
         lyt::SetVisible(group_start_, frame_markers_);
         lyt::SetVisible(group_end_, frame_markers_);
     }
+    StepList();
     NameCalc();
     const int decided = modes_.Frame(mode_, shown_ && mode_held_, mode_x_, mode_y_);
     if (decided >= 0) mode_decided_ = decided;
@@ -380,7 +535,8 @@ void MapBoard::Update() {
 }
 
 bool MapBoard::Finished() const {
-    return !built_ || abandoned_ || (motion_.Done() && !modes_.Animating() && label_.Finished());
+    // 一覧も閉じ終わってから（閉じ終わりで手のカーソルの状態をゲームが戻す）。
+    return !built_ || abandoned_ || (motion_.Done() && !modes_.Animating() && label_.Finished() && !ListBusy());
 }
 bool MapBoard::Moving() const { return built_ && !motion_.Done(); }
 bool MapBoard::Origin(float &x, float &y) const {
@@ -392,12 +548,16 @@ bool MapBoard::Origin(float &x, float &y) const {
 void MapBoard::Draw() {
     if (!built_ || abandoned_) return;
     board_.Commit(1);
-    // 描く順: 盤面 → 建物とアイテムのコマ → モード一覧 → 範囲の枠 → 左上の箱 → 名前の吹き出し。
-    for (unsigned k = 0; k < order_count_; ++k) order_[k]->layout.Commit(1);
+    // 描く順: 盤面 → 建物とアイテムのコマ → モード一覧 → 範囲の枠 → 持ち上げたコマ → 左上の箱 → 名前の吹き出し → 範囲の一覧。
+    const unsigned ghosts = ghost_start_ < order_count_ ? ghost_start_ : order_count_;
+    for (unsigned k = 0; k < ghosts; ++k) order_[k]->layout.Commit(1);
     modes_.Draw();
     if (frame_drawn_) group_.Commit(1); else group_.Detach();
+    for (unsigned k = ghosts; k < order_count_; ++k) order_[k]->layout.Commit(1);
     label_.Draw();
     if (name_built_) Link(NameLayout());
+    auto *list = reinterpret_cast<SsysMaLayoutNode *>(List()->layout);
+    if (ListBusy()) Link(list); else if (list_made_) Unlink(list);
 }
 
 void MapBoard::Detach() {
@@ -406,6 +566,7 @@ void MapBoard::Detach() {
     modes_.Detach();
     label_.Detach();
     if (name_made_) Unlink(NameLayout());
+    if (list_made_) Unlink(reinterpret_cast<SsysMaLayoutNode *>(List()->layout));
     if (chips_) for (unsigned i = 0; i < made_; ++i) chips_[i].layout.Detach();
 }
 
@@ -421,6 +582,14 @@ void MapBoard::Reset() {
         CALL(ItemSelectNameWindow_Dtor)(reinterpret_cast<ItemSelectNameWindow *>(name_));
     }
     name_made_ = name_loaded_ = name_built_ = false;
+    if (list_made_) {
+        if (list_built_) CALL(ssys_ma_lyt_Layout_UnbindAllAnimations)(reinterpret_cast<SsysMaLayoutNode *>(List()->layout));
+        CALL(ItemSelectWindow_Dtor)(List());
+    }
+    list_made_ = list_loaded_ = list_built_ = false;
+    list_decided_ = -1; list_prev_ = 0;
+    for (auto &h : list_hold_) h = 0;
+    ghost_start_ = 0;
     group_.Reset();
     group_win_ = group_start_ = group_end_ = nullptr;
     frame_shown_ = frame_drawn_ = false;

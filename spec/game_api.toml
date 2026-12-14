@@ -93,6 +93,13 @@ functions = [
     # 村の物体を 1 体ずつ色付けして描く。
     "fgobj_Object_DrawCached", "fgobj_Object_DrawFull", "gfx_RenderContext_BindMaterial", "gfx_BindShape",
     "gfx_DrawShapePrimitives", "TevStage_Init", "TevStage_Emit", "GpuCmd_Advance", "gfx_ResetDrawStateCache",
+    # P5b 範囲の一覧（持ち物の選択窓）。
+    "ItemSelectWindow_Ctor", "ItemSelectWindow_Dtor", "ItemSelectWindow_LoadArcStep", "ItemSelectWindow_Build",
+    "ItemSelectWindow_Open", "ItemSelectWindow_ChangeState", "ItemSelectWindow_Update", "ItemSelectWindow_SetNameVisible",
+    "ItemSelectWindow_Idle_Calc", "ItemSelectWindow_Decided_Calc", "ItemSelectWindow_SelectOut_Calc",
+    # P5b 移動の写し（村の物体の資源から体を作り、自前の描画ノードで描く）。
+    "ItemParam_GetRecord", "Item_GetFieldObjDef", "ItemModel_NameForType", "Field_GetCollisionClassAtCellXZ",
+    "FurnitureItem_HasVariantFlags", "FurnitureItem_IsVariantClass8", "Item_IsInParamRange", "Item_IsWrapped",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -135,7 +142,7 @@ types = [
     "CommonScrollBar", "NwFontTextWriter", "MenuFlags", "UiAnim", "ArcResAccReader", "InstSelect8", "AcnlTouchState", "SeadControllerMgrPrefix",
     "T022_GraphicMemoryMgrPrefix", "ScriptWordFix38", "AcnlMenuScreenNodeF006",
     "BsShadowMapCommandEntry",
-    "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf",
+    "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf", "ItemSelectWindow",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。

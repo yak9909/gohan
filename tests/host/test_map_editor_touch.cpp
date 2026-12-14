@@ -22,7 +22,16 @@ struct Fake final : World {
     }
     void BeginStroke() override { ++strokes; }
     void Place(int x, int y) override { placed.push_back({x, y}); }
-    void Erase(int x, int y) override { erased.push_back({x, y}); }
+    void Erase(int x, int y) override {
+        erased.push_back({x, y});
+        if (x >= 0 && y >= 0 && x < rules::TilesX && y < rules::TilesY) At(x, y) = rules::EmptyItem;
+    }
+    std::vector<Cell> put;
+    void Put(int x, int y, std::uint32_t value) override { put.push_back({x, y}); At(x, y) = value; }
+    bool list = false; Cell list_cell{-1, -1}; unsigned list_opens = 0, list_closes = 0;
+    void OpenList(int x, int y) override { if (!list) { list = true; list_cell = {x, y}; ++list_opens; } }
+    bool ListBusy() override { return list; }
+    void CloseList() override { if (list) { list = false; ++list_closes; } }
     void Pick(int x, int y) override { picked.push_back({x, y}); }
     void ShowNameAtPoint(int x, int y, int, int) override {
         std::uint32_t v;
@@ -144,10 +153,11 @@ void SelectTapAndDrag() {
     rules::Rect r;
     assert(t.ShownSelection(r) && r == (rules::Rect{VX + 1, VY + 1, VX + 1, VY + 1}));
     assert(w.sounds.back() == sound::SelectOn && w.name && !w.name_point);
-    t.Step(In(Mode::Select, true, Px(1), Py(1)), w); // 範囲の中で押す（一覧は後の段）
+    t.Step(In(Mode::Select, true, Px(1), Py(1)), w); // 範囲の中で押す
     assert(t.State() == Touch::Kind::SelPendIn);
-    t.Step(In(Mode::Select, false), w);
-    assert(t.Selected(VX + 1, VY + 1));
+    t.Step(In(Mode::Select, false), w); // 離した: 押したマスを基準に一覧
+    assert(t.Selected(VX + 1, VY + 1) && w.list && w.list_cell == (Cell{VX + 1, VY + 1}) && !t.CenterShown());
+    w.CloseList();
     t.Step(In(Mode::Select, true, Px(3), Py(1)), w); // 範囲の外で押す: 前の選択を解く
     assert(!t.Selected(VX + 1, VY + 1) && w.sounds.back() == sound::SelectOff);
     t.Step(In(Mode::Select, false), w);
@@ -158,14 +168,14 @@ void SelectTapAndDrag() {
     // 前のタップで選んだマスの外を押したので解除の音、マスを出たので引き始めの音。
     assert(t.Dragging() && w.sounds.size() == 2 && w.sounds[0] == sound::SelectOff && w.sounds[1] == sound::RangeStart);
     rules::Cell a, b; bool markers;
-    assert(t.Frame(a, b, markers) && markers && a == (Cell{VX + 2, VY + 2}) && b == (Cell{VX + 4, VY + 4}));
+    assert(t.Frame(VX, VY, a, b, markers) && markers && a == (Cell{VX + 2, VY + 2}) && b == (Cell{VX + 4, VY + 4}));
     t.Step(In(Mode::Select, true, Px(5), Py(4)), w); // 格子線 1 本動いた
     assert(w.pitched.size() == 1);
     t.Step(In(Mode::Select, true, Px(4), Py(4)), w);
     assert(w.pitched.size() == 2);
     t.Step(In(Mode::Select, false), w);
     assert(t.ShownSelection(r) && r == (rules::Rect{VX + 2, VY + 2, VX + 3, VY + 3}) && w.sounds.back() == sound::SelectOn);
-    assert(t.Frame(a, b, markers) && !markers && b == (Cell{VX + 4, VY + 4}));
+    assert(t.Frame(VX, VY, a, b, markers) && !markers && b == (Cell{VX + 4, VY + 4}));
     // 幅 0 で離すと何も選ばない
     t.Step(In(Mode::Select, true, Px(5), Py(5)), w);
     t.Step(In(Mode::Select, true, Px(5), Py(7) - 9), w); // 縦にだけ動かした: 横の格子線が同じ
@@ -200,8 +210,137 @@ void CenterA() {
     assert(w.pitched.size() == 1);
     t.Center(Mode::Select, VX + 3, VY, 3, false, false, w); // 離した: もう広げない
     assert(t.ShownSelection(r) && r.x1 == VX + 6);
-    t.LeaveSelect();
-    assert(!t.ShownSelection(r));
+    assert(w.list); // 離したので一覧
+    t.LeaveSelect(w);
+    assert(!t.ShownSelection(r) && !w.list);
+}
+bool Has(const std::vector<std::uint32_t> &v, std::uint32_t id) {
+    for (auto x : v) if (x == id) return true;
+    return false;
+}
+// A で真ん中の 3×3 を選び、離して一覧を出してから閉じる（範囲 VX+2..VX+4, VY+2..VY+4）。
+void SelectCenter(Touch &t, Fake &w, int vx = VX) {
+    t.Center(Mode::Select, vx, VY, 3, true, true, w);
+    t.Center(Mode::Select, vx, VY, 3, false, false, w);
+    assert(w.list && w.list_cell == (Cell{vx + 3, VY + 3}));
+    w.CloseList();
+}
+void AReleaseOpensList() {
+    Fake w; Touch t;
+    SelectCenter(t, w);
+    assert(w.list_opens == 1 && t.Selected(VX + 2, VY + 2) && t.Selected(VX + 4, VY + 4));
+}
+void ListBlocksTouch() {
+    Fake w; Touch t;
+    SelectCenter(t, w);
+    w.list = true;
+    t.Step(In(Mode::Select, true, Px(0), Py(0)), w); // 一覧が出ている間はゲームが使う
+    assert(!t.Selected(VX, VY) && t.Selected(VX + 2, VY + 2) && w.sounds.back() == sound::SelectOn);
+    w.list = false;
+    t.Step(In(Mode::Select, true, Px(0), Py(0)), w); // 閉じても、その指を離すまでは使わない
+    assert(t.Selected(VX + 2, VY + 2));
+    t.Step(In(Mode::Select, false), w);
+    t.Step(In(Mode::Select, true, Px(0), Py(0)), w); // 新しい指: 範囲の外を押したので選択を解く
+    assert(!t.Selected(VX + 2, VY + 2) && w.sounds.back() == sound::SelectOff);
+}
+void LiftMoveDrop() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    w.At(VX + 3, VY + 3) = 0x80002001u; // 旗ごと運ぶ
+    SelectCenter(t, w);
+    t.Step(In(Mode::Select, true, Px(3), Py(3)), w); // 範囲の中を押す
+    assert(t.State() == Touch::Kind::SelPendIn);
+    t.Step(In(Mode::Select, true, Px(3) + 40, Py(3)), w); // 24 画素以上動いた: 移動で持ち上げる（2 マス右）
+    assert(t.State() == Touch::Kind::CarryDrag && t.Moving() && t.CarriedItems().size() == 2);
+    assert(Has(w.sounds, sound::PickUp) && Has(w.pitched, sound::CarryStep) && !t.CenterShown());
+    int ox, oy;
+    t.CarryOffset(VX, VY, ox, oy);
+    assert(ox == 2 && oy == 0);
+    rules::Cell a, b; bool markers;
+    assert(t.Frame(VX, VY, a, b, markers) && a == (Cell{VX + 4, VY + 2})); // 枠も行き先へ
+    t.Step(In(Mode::Select, false), w); // 離した: 置く
+    assert(w.sounds.back() == sound::Put && t.Carrying() == Touch::Carry::None);
+    assert(rules::IsEmpty(w.At(VX + 2, VY + 2)) && rules::IsEmpty(w.At(VX + 3, VY + 3)));
+    assert(w.At(VX + 4, VY + 2) == 0x50 && w.At(VX + 5, VY + 3) == 0x80002001u);
+    // 選択も行き先へ: 着いたマスと空きのマスは選び、行き先に元からあった物は選ばない。
+    assert(t.Selected(VX + 4, VY + 2) && t.Selected(VX + 5, VY + 3) && t.Selected(VX + 6, VY + 4) && !t.Selected(VX + 2, VY + 2));
+    assert(t.ItemLook(VX + 4, VY + 2) == Touch::Look::Dropped);
+    for (int f = 0; f < 5; ++f) t.Step(In(Mode::Select, false), w);
+    assert(t.ItemLook(VX + 4, VY + 2) == Touch::Look::Selected);
+}
+void LiftKeepsUncarried() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    w.At(VX + 5, VY + 2) = 0x60; // 行き先に元からある物（運ばない）
+    SelectCenter(t, w);
+    t.RunListAction(3, VX, VY, w);
+    t.Center(Mode::Select, VX + 1, VY, 3, true, true, w); // 1 マス右へ
+    assert(w.At(VX + 3, VY + 2) == 0x50 && w.At(VX + 5, VY + 2) == 0x60);
+    assert(t.Selected(VX + 3, VY + 2) && t.Selected(VX + 4, VY + 3) && !t.Selected(VX + 5, VY + 2));
+}
+void ArmedCopyWithA() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    SelectCenter(t, w);
+    t.RunListAction(0, VX, VY, w); // 複製: 浮かべて待つ
+    assert(t.Carrying() == Touch::Carry::CopyArmed && w.sounds.back() == sound::PickUp);
+    t.Center(Mode::Select, VX + 1, VY + 1, 3, true, true, w); // 盤面を動かしてから A: その分ずらして置く
+    assert(t.Carrying() == Touch::Carry::None && w.sounds.back() == sound::Put);
+    assert(w.At(VX + 2, VY + 2) == 0x50 && w.At(VX + 3, VY + 3) == 0x50); // 元は残る
+}
+void ArmedMoveByTouch() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    SelectCenter(t, w);
+    t.RunListAction(3, VX, VY, w); // 移動: 浮かべて待つ
+    assert(t.Carrying() == Touch::Carry::MoveArmed);
+    t.Step(In(Mode::Select, true, Px(0), Py(0)), w); // 盤面の中の次のタッチで動かす（範囲の外でもよい）
+    assert(t.State() == Touch::Kind::CarryDrag && t.Carrying() == Touch::Carry::Move);
+    t.Step(In(Mode::Select, true, Px(0), Py(1)), w);
+    t.Step(In(Mode::Select, false), w);
+    assert(rules::IsEmpty(w.At(VX + 2, VY + 2)) && w.At(VX + 2, VY + 3) == 0x50);
+}
+void ArmedCancelOutside() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    SelectCenter(t, w);
+    t.RunListAction(3, VX, VY, w);
+    t.Step(In(Mode::Select, true, 5, 5), w); // 盤面の外: 取り消し
+    assert(t.Carrying() == Touch::Carry::None && w.sounds.back() == sound::Invalid && w.At(VX + 2, VY + 2) == 0x50 && w.put.empty());
+}
+void NotPlaceable() {
+    Fake w; Touch t;
+    w.At(3, VY + 3) = 0x50;
+    t.Center(Mode::Select, 0, VY, 1, true, true, w); // 1×1（村の左端の近く）
+    t.Center(Mode::Select, 0, VY, 1, false, false, w);
+    w.CloseList();
+    t.RunListAction(3, 0, VY, w);
+    t.Center(Mode::Select, -4, VY, 1, true, true, w); // 村の外へ: 置けないので元へ戻す
+    assert(w.sounds.back() == sound::Invalid && w.At(3, VY + 3) == 0x50 && w.put.empty() && t.Carrying() == Touch::Carry::None);
+}
+void ListActions() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    SelectCenter(t, w);
+    t.RunListAction(1, VX, VY, w); // 削除: 選択のマスを全部
+    assert(w.erased.size() == 9 && rules::IsEmpty(w.At(VX + 2, VY + 2)));
+    const unsigned strokes = w.strokes;
+    t.RunListAction(2, VX, VY, w); // 埋める: 知らせは 1 回
+    assert(w.placed.size() == 9 && w.strokes == strokes + 1);
+    t.RunListAction(4, VX, VY, w); // やめる
+    assert(t.Carrying() == Touch::Carry::None);
+    t.RunListAction(0, VX, VY, w); // 写す物が無い: 持ち上げない
+    assert(t.Carrying() == Touch::Carry::None);
+}
+void LeaveSelectClears() {
+    Fake w; Touch t;
+    w.At(VX + 2, VY + 2) = 0x50;
+    SelectCenter(t, w);
+    t.RunListAction(3, VX, VY, w);
+    w.list = true;
+    const auto sounds = w.sounds.size();
+    t.LeaveSelect(w); // 音を出さずに一覧を閉じ、運ぶのをやめ、選択を解く
+    assert(!w.list && t.Carrying() == Touch::Carry::None && !t.Selected(VX + 2, VY + 2) && w.sounds.size() == sounds);
 }
 } // namespace
 
@@ -215,6 +354,16 @@ int main() {
     ListStroke();
     SelectTapAndDrag();
     CenterA();
+    AReleaseOpensList();
+    ListBlocksTouch();
+    LiftMoveDrop();
+    LiftKeepsUncarried();
+    ArmedCopyWithA();
+    ArmedMoveByTouch();
+    ArmedCancelOutside();
+    NotPlaceable();
+    ListActions();
+    LeaveSelectClears();
     std::puts("test_map_editor_touch: ok");
     return 0;
 }

@@ -16,6 +16,10 @@ inline constexpr unsigned TraceSteps = 64;      // なぞった線 1 回で進�
 inline constexpr unsigned MaxCursor = 128;      // 上画面のカーソルのマス
 inline constexpr int NearMargin = 1;            // 盤面の周り何マスまで上画面に出すか
 inline constexpr int MaxRange = 7;              // 実行範囲の一辺の上限
+inline constexpr unsigned LiftFrames = 6;       // 範囲の中の長押しで持ち上げる
+inline constexpr unsigned MaxCarry = 2048;      // 持ち上げる・写す物の数
+inline constexpr unsigned PulseEnd = 3;         // 持ち上げ・置いた直後のアニメの終わり（4 フレーム）
+inline constexpr float CarryHysteresis = 2.0f / 32.0f; // 持ち上げた物の行き先の揺れ止め（マス）
 inline constexpr std::uint16_t EmptyItem = 0x7FFE, FgobjMax = 0xFD, MyDesignItem = 0x9D;
 inline constexpr std::uint32_t NoPlaceItem = 0xFFFF; // 配置するアイテムが未設定（メニューの値）
 
@@ -56,6 +60,23 @@ Rect CenterRange(int vx, int vy, int side);
 Rect Bounding(Rect a, Rect b);
 // 盤面の周り（±NearMargin）で村の中か。
 bool NearView(int vx, int vy, int x, int y);
+// 指の動き（画素）→ マスのずれ。四捨五入し、前のずれと 1 だけ違う時は境目から CarryHysteresis 以内なら前のまま。
+int SnapAxis(float pixels, int previous);
+// 選択のマスの印（村のマスごとに 1 ビット）。
+struct SelectionMask {
+    std::uint8_t bits[TilesX * TilesY / 8]{};
+    bool Has(int x, int y) const {
+        if (x < 0 || y < 0 || x >= TilesX || y >= TilesY) return false;
+        const unsigned i = unsigned(y) * TilesX + unsigned(x);
+        return (bits[i >> 3] >> (i & 7u)) & 1u;
+    }
+    void Set(int x, int y) {
+        if (x < 0 || y < 0 || x >= TilesX || y >= TilesY) return;
+        const unsigned i = unsigned(y) * TilesX + unsigned(x);
+        bits[i >> 3] = std::uint8_t(bits[i >> 3] | (1u << (i & 7u)));
+    }
+    void Clear() { for (auto &b : bits) b = 0; }
+};
 
 // 盤面のコマの種類（色）。Building は最後（>= で見分ける）。
 enum class Chip : std::uint8_t { Item, Fgobj, Rock, Flower, Yellow, Buried, Design, Building, Count };
@@ -75,7 +96,7 @@ struct Bounds { int x0 = 0, y0 = 0, x1 = TilesX - View, y1 = TilesY - View; };
 Bounds BoundsFromAcres(int ax0, int ay0, int ax1, int ay1);
 void ClampView(const Bounds &, int &vx, int &vy);
 
-// 上画面のカーソルと色付けを決める今の状態（P5a の範囲）。
+// 上画面のカーソルと色付けを決める今の状態。
 struct View3D {
     Mode mode = Mode::Place;
     int vx = 0, vy = 0;
@@ -83,7 +104,14 @@ struct View3D {
     bool dragging = false;                 // 範囲を引いている途中
     bool name = false; Cell name_cell;     // 名前の吹き出しを出しているアイテムのマス
     bool selection = false; Rect selected; // 見せる選択（引いている途中は今の四角）
+    const SelectionMask *mask = nullptr;   // 選択のマスの印（無ければ四角の中が全部。引いている途中は見ない）
     bool center = false; int side = 1;     // 真ん中の実行範囲を出すか・一辺（RangeSide 済み）
+    bool carrying = false;                 // 持ち上げている（カーソルは行き先だけ、色付けは無し）
+    const Cell *destinations = nullptr; unsigned destination_count = 0; // 持ち上げた物の行き先
+    // 見せる選択のマスか（引いている途中は四角の全部、確定した範囲は印も見る）。
+    bool ShownSelected(int x, int y) const {
+        return selection && selected.Has(x, y) && (dragging || !mask || mask->Has(x, y));
+    }
 };
 struct CursorCell { Cell cell; std::uint8_t dims = 0; }; // dims: 0 普通、1 実行範囲の真ん中以外
 // 上画面のカーソルのマス（重複を足さない、MaxCursor まで）。マイデザインの薄さは呼ぶ側が DesignDims で足す。

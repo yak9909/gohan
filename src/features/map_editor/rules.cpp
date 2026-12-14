@@ -83,6 +83,17 @@ bool NearView(int vx, int vy, int x, int y) {
     return x >= vx - NearMargin && y >= vy - NearMargin && x < vx + View + NearMargin && y < vy + View + NearMargin &&
         InVillage(x, y);
 }
+// ゲームの家具の移動と同じ揺れ止め: 境目から CarryHysteresis 以内なら前のずれのまま。
+int SnapAxis(float pixels, int previous) {
+    const float f = pixels / Tile;
+    const int r = Floor(f + 0.5f);
+    if (r == previous) return previous;
+    if (r == previous + 1 || r == previous - 1) {
+        const float d = f - (static_cast<float>(r < previous ? r : previous) + 0.5f);
+        if (d < CarryHysteresis && d > -CarryHysteresis) return previous;
+    }
+    return r;
+}
 
 bool IsEmpty(std::uint32_t value) { return (value & 0x7FFFu) == EmptyItem; }
 std::uint16_t PickValue(std::uint32_t value) { return static_cast<std::uint16_t>(value & 0x7FFFu); }
@@ -126,6 +137,14 @@ void ClampView(const Bounds &b, int &vx, int &vy) {
 unsigned CursorCells(const View3D &v, CursorCell *out, unsigned capacity) {
     unsigned n = 0;
     auto add = [&](int x, int y, std::uint8_t dims) { if (n < capacity) out[n++] = {{x, y}, dims}; };
+    // 持ち上げている間は、行き先のうち盤面の周りのマスだけ。
+    if (v.carrying) {
+        for (unsigned k = 0; k < v.destination_count && n < capacity; ++k) {
+            const auto c = v.destinations[k];
+            if (NearView(v.vx, v.vy, c.x, c.y)) add(c.x, c.y, 0);
+        }
+        return n;
+    }
     const bool finger = v.finger && !v.dragging;
     if (finger) add(v.finger_cell.x, v.finger_cell.y, 0);
     if (v.mode == Mode::Place && v.name && !(finger && v.name_cell == v.finger_cell) && NearView(v.vx, v.vy, v.name_cell.x, v.name_cell.y))
@@ -133,7 +152,7 @@ unsigned CursorCells(const View3D &v, CursorCell *out, unsigned capacity) {
     if (v.mode == Mode::Select && v.selection)
         for (int y = v.selected.y0; y <= v.selected.y1 && n < capacity; ++y)
             for (int x = v.selected.x0; x <= v.selected.x1 && n < capacity; ++x) {
-                if (!NearView(v.vx, v.vy, x, y) || (finger && x == v.finger_cell.x && y == v.finger_cell.y)) continue;
+                if (!NearView(v.vx, v.vy, x, y) || (finger && x == v.finger_cell.x && y == v.finger_cell.y) || !v.ShownSelected(x, y)) continue;
                 add(x, y, 0);
             }
     if (v.center) {
@@ -153,6 +172,7 @@ unsigned CursorCells(const View3D &v, CursorCell *out, unsigned capacity) {
 std::uint8_t DesignDims(std::uint8_t dims) { return dims == 1 ? 3 : 2; }
 
 Tint TintAt(const View3D &v, int x, int y) {
+    if (v.carrying) return Tint::None; // 持ち上げている間は色を付けない（元の物の色を戻す）
     const Tint mark = v.mode == Mode::Pick ? Tint::Blue : v.mode == Mode::Place ? Tint::White : Tint::Red;
     if (v.finger && !v.dragging && x == v.finger_cell.x && y == v.finger_cell.y) return mark;
     if (v.mode == Mode::Place && v.name && x == v.name_cell.x && y == v.name_cell.y) return mark;
@@ -161,6 +181,6 @@ Tint TintAt(const View3D &v, int x, int y) {
             if (x == v.vx + View / 2 && y == v.vy + View / 2) return Tint::White;
         } else if (CenterRange(v.vx, v.vy, v.side).Has(x, y)) return mark;
     }
-    return v.mode == Mode::Select && v.selection && v.selected.Has(x, y) ? mark : Tint::None;
+    return v.mode == Mode::Select && v.ShownSelected(x, y) ? mark : Tint::None;
 }
 } // namespace gohan::features::map_editor::rules
