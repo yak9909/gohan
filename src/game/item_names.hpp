@@ -15,6 +15,7 @@ class HiddenTable {
     bool Parse(std::string_view text);
     void Clear();
     const HiddenEntry *Find(std::uint16_t id) const;
+    const HiddenEntry *At(std::size_t index) const { return index < count_ ? &entries_[index] : nullptr; }
     std::size_t Count() const { return count_; }
   private:
     std::unique_ptr<char[]> text_;
@@ -36,6 +37,12 @@ class Names {
     void Request(); // 初めて使う時だけ開始。ゲームのスレッドで待たない。
     void Poll();
     bool NameUtf8(std::uint16_t id, char *out, std::size_t capacity);
+    // 名前の検索に使う読み。ボツアイテムは表のかな、普通の品は名前（タグを除いた物）。
+    bool KanaUtf8(std::uint16_t id, char *out, std::size_t capacity);
+    // 検索で全件を巡る数え方。普通の品の ID は 0x2000 + 番号。
+    std::size_t NormalCount() const { return normal_.Count(); }
+    std::size_t HiddenCount() const { return hidden_.Count(); }
+    const HiddenEntry *HiddenAt(std::size_t index) const { return hidden_.At(index); }
     const HiddenEntry *CustomName(std::uint16_t id) const;
     void SetCustom(bool on);
     bool Custom() const { return custom_.Get(); }

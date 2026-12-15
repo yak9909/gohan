@@ -42,7 +42,7 @@ bool WirePocket() {
     return pocketReady;
 }
 void ShutdownPocket() { pocketReady = false; }
-Result AddPocket(std::uint16_t id) { return pocketReady ? AddPocket(access, id, mode) : Result::Unsupported; }
+Result AddPocket(std::uint16_t id, int *slot) { return pocketReady ? AddPocket(access, id, mode, slot) : Result::Unsupported; }
 bool WireHidden() {
     if (!VerifyNative(iconCheck)) return false;
     PausedGame pause;

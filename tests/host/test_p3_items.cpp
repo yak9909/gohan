@@ -78,7 +78,8 @@ void PocketTest() {
         assert(FindPocketSlot(access, player, mode) == (mode == HiddenMode::Hide ? 0 : 3));
     }
     player.pocket_flags[3] = 0xFF;
-    assert(AddPocket(access, 5, HiddenMode::Custom) == Result::Ok);
+    int slot = -1;
+    assert(AddPocket(access, 5, HiddenMode::Custom, &slot) == Result::Ok && slot == 3);
     assert(player.pocket[3].id == 5 && player.pocket[3].flags == 0x1234 && player.pocket_flags[3] == 0);
     assert((loaded == std::vector<unsigned>{3}));
     assert(AddPocket(access, 6, HiddenMode::Show) == Result::Failed);

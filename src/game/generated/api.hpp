@@ -41,6 +41,7 @@ struct ButtonActionNode;
 struct BsMenuMapList;
 struct BsShadowMapCommandEntry;
 struct CameraViewPrefix;
+struct CellPhoneKeyCycle;
 struct NwLytPaneLink;
 struct NwLytAnimationLinkList;
 struct NwLytAnimTransform;
@@ -69,6 +70,7 @@ struct CommonScrollBar;
 struct DropData;
 struct FgobjDrawFuncPmf;
 struct FgobjObject;
+struct GohanNativeDate;
 struct InstSelect8;
 struct NwFontCmapScanPair;
 struct NwFontCmapScanPrefix;
@@ -104,6 +106,7 @@ struct SsysMaAllocator;
 struct SsysMaLayoutList;
 struct SsysMaLayoutMgr;
 struct T022_GraphicMemoryMgrPrefix;
+struct TextManager;
 
 enum AcnlCatalogSoundId_F015 : std::uint32_t
 {
@@ -711,6 +714,14 @@ struct CameraViewPrefix
 };
 #pragma pack(pop)
 
+struct CellPhoneKeyCycle
+{
+  std::uint8_t unk_0[4];
+  std::uint16_t chars[16];
+  int char_count;
+  int position;
+};
+
 typedef std::uint8_t u8;
 
 #pragma pack(push, 1)
@@ -1182,6 +1193,20 @@ struct FgobjObject
   void *body;
   std::uint8_t unk_10C[17];
   std::uint8_t draw_func_index;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct GohanNativeDate
+{
+  int year;
+  std::uint8_t month;
+  std::uint8_t day;
+  std::uint8_t weekday;
+  std::uint8_t hour;
+  std::uint8_t minute;
+  std::uint8_t second;
+  std::uint16_t millis;
 };
 #pragma pack(pop)
 
@@ -1673,6 +1698,30 @@ struct T022_GraphicMemoryMgrPrefix
   void *commandHeap;
   void *vramAHeap;
   void *vramBHeap;
+};
+
+enum TextInputConstraintFlags : std::uint32_t
+{
+  TextInputConstraint_FilterNumericCharacters = 0x1,
+  TextInputConstraint_CheckNumericCountOnSubmit = 0x20,
+};
+static_assert(sizeof(TextInputConstraintFlags) == 4);
+
+struct TextManager
+{
+  void *vtbl;
+  std::uint8_t unk_4[4];
+  int length;
+  int max_length;
+  std::uint16_t *buffer;
+  int cursor;
+  int unk_18;
+  std::uint8_t unk_1C[8];
+  int romaji_pending;
+  int romaji_commit_extra;
+  std::uint8_t unk_2C[88];
+  CellPhoneKeyCycle *cellphone_key;
+  std::uint8_t unk_88[24];
 };
 
 // プロトタイプ未設定
@@ -2470,6 +2519,42 @@ inline constexpr std::uintptr_t Item_GetParamCategory_addr = 0x002FCB64;
 using Item_GetSellPrice_t = int (*)(const ItemID *item);
 inline constexpr std::uintptr_t Item_GetSellPrice_addr = 0x00305688;
 
+using BsSkb_ReturnWait_Calc_t = int (*)(void *self);
+inline constexpr std::uintptr_t BsSkb_ReturnWait_Calc_addr = 0x0057D720;
+
+using TextManager_SetText_t = int (*)(TextManager *tm, const std::uint16_t *text, int length);
+inline constexpr std::uintptr_t TextManager_SetText_addr = 0x00522638;
+
+using TextManager_InputChar_t = int (*)(TextManager *tm, std::uint16_t ch, int romaji_mode, int a4);
+inline constexpr std::uintptr_t TextManager_InputChar_addr = 0x005216FC;
+
+using TextManager_Backspace_t = int (*)(TextManager *tm, int a2);
+inline constexpr std::uintptr_t TextManager_Backspace_addr = 0x005226EC;
+
+using Date_GetRaw_t = GohanNativeDate * (*)();
+inline constexpr std::uintptr_t Date_GetRaw_addr = 0x002FB3A4;
+
+using Time_SetFromDate_t = void (*)(const GohanNativeDate *date);
+inline constexpr std::uintptr_t Time_SetFromDate_addr = 0x0056C5BC;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Time_StoreToSave_addr = 0x0056A9C4;
+
+using Menu_RequestOpen_t = int (*)(int menuId, char arg);
+inline constexpr std::uintptr_t Menu_RequestOpen_addr = 0x006D1330;
+
+using Menu_IsIdleAndEmpty_t = bool (*)();
+inline constexpr std::uintptr_t Menu_IsIdleAndEmpty_addr = 0x006D1074;
+
+using NetGame_GetFlag132AD_t = std::uint8_t (*)();
+inline constexpr std::uintptr_t NetGame_GetFlag132AD_addr = 0x00300914;
+
+using Room_HasFlags_t = bool (*)(unsigned int mask, int roomId);
+inline constexpr std::uintptr_t Room_HasFlags_addr = 0x002F75E4;
+
+using ButtonActionControl_ResetAllButtons_t = void (*)(void *control);
+inline constexpr std::uintptr_t ButtonActionControl_ResetAllButtons_addr = 0x002F6E40;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -2662,6 +2747,9 @@ inline constexpr std::uintptr_t kBuildingNameMessageIndexTable_addr = 0x00887B94
 using kFgobjDrawFuncTable_t = FgobjDrawFuncPmf[2];
 inline constexpr std::uintptr_t kFgobjDrawFuncTable_addr = 0x00948F90;
 
+using vc_NUMBERS_t = TextInputConstraintFlags;
+inline constexpr std::uintptr_t vc_NUMBERS_addr = 0x00AD0158;
+
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
 inline constexpr std::uintptr_t sead_SafeStringBase_char_vtable = 0x008FEC00;
@@ -2675,6 +2763,8 @@ inline constexpr std::uintptr_t InstSelect_8_vtable = 0x008E54B4;
 inline constexpr std::uintptr_t script_WordPtr_vtable = 0x0090491C;
 
 inline constexpr std::uintptr_t BsMenuMapVillage_vtable = 0x008EBA24;
+
+inline constexpr std::uintptr_t BsMenuChat_vtable = 0x008E5120;
 
 inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
 inline constexpr std::uint32_t TabChangeState_len = 16;
@@ -2735,6 +2825,26 @@ inline constexpr std::uint32_t InventoryRowCommit_crc32 = 0xAA667347;
 inline constexpr std::uintptr_t InventoryDecide_addr = 0x0019ED80;
 inline constexpr std::uint32_t InventoryDecide_len = 4;
 inline constexpr std::uint32_t InventoryDecide_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t ChatSend_addr = 0x00522D40;
+inline constexpr std::uint32_t ChatSend_len = 32;
+inline constexpr std::uint32_t ChatSend_crc32 = 0xBDB3D7AC;
+
+inline constexpr std::uintptr_t ChatReturnWait_addr = 0x0057D720;
+inline constexpr std::uint32_t ChatReturnWait_len = 4;
+inline constexpr std::uint32_t ChatReturnWait_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t KeyboardWait_addr = 0x0057B778;
+inline constexpr std::uint32_t KeyboardWait_len = 4;
+inline constexpr std::uint32_t KeyboardWait_crc32 = 0x393EA005;
+
+inline constexpr std::uintptr_t KeyboardInputChar_addr = 0x005216FC;
+inline constexpr std::uint32_t KeyboardInputChar_len = 4;
+inline constexpr std::uint32_t KeyboardInputChar_crc32 = 0xBBE700CB;
+
+inline constexpr std::uintptr_t KeyboardBackspace_addr = 0x005226EC;
+inline constexpr std::uint32_t KeyboardBackspace_len = 4;
+inline constexpr std::uint32_t KeyboardBackspace_crc32 = 0x2F862E7F;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -3183,5 +3293,41 @@ inline constexpr std::uint32_t InventoryDrop_crc32 = 0x0C5F5924;
 inline constexpr std::uintptr_t InventoryEat_addr = 0x0019C150;
 inline constexpr std::uint32_t InventoryEat_len = 4;
 inline constexpr std::uint32_t InventoryEat_crc32 = 0xBC997988;
+
+inline constexpr std::uintptr_t ChatSetText_addr = 0x00522638;
+inline constexpr std::uint32_t ChatSetText_len = 4;
+inline constexpr std::uint32_t ChatSetText_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t ChatDateRead_addr = 0x002FB3A4;
+inline constexpr std::uint32_t ChatDateRead_len = 4;
+inline constexpr std::uint32_t ChatDateRead_crc32 = 0x07FD5F3E;
+
+inline constexpr std::uintptr_t ChatDateWrite_addr = 0x0056C5BC;
+inline constexpr std::uint32_t ChatDateWrite_len = 4;
+inline constexpr std::uint32_t ChatDateWrite_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ChatDateStore_addr = 0x0056A9C4;
+inline constexpr std::uint32_t ChatDateStore_len = 4;
+inline constexpr std::uint32_t ChatDateStore_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ChatMenuOpen_addr = 0x006D1330;
+inline constexpr std::uint32_t ChatMenuOpen_len = 4;
+inline constexpr std::uint32_t ChatMenuOpen_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ChatMenuIdle_addr = 0x006D1074;
+inline constexpr std::uint32_t ChatMenuIdle_len = 4;
+inline constexpr std::uint32_t ChatMenuIdle_crc32 = 0x28AD6757;
+
+inline constexpr std::uintptr_t ChatNetFlag_addr = 0x00300914;
+inline constexpr std::uint32_t ChatNetFlag_len = 4;
+inline constexpr std::uint32_t ChatNetFlag_crc32 = 0x889FC869;
+
+inline constexpr std::uintptr_t ChatRoomFlags_addr = 0x002F75E4;
+inline constexpr std::uint32_t ChatRoomFlags_len = 4;
+inline constexpr std::uint32_t ChatRoomFlags_crc32 = 0xC152E9FC;
+
+inline constexpr std::uintptr_t ChatResetButtons_addr = 0x002F6E40;
+inline constexpr std::uint32_t ChatResetButtons_len = 4;
+inline constexpr std::uint32_t ChatResetButtons_crc32 = 0xC31DF273;
 
 } // namespace gohan::game::generated

@@ -13,11 +13,12 @@ struct PocketAccess {
     void (*loadIcon)(void *, unsigned);
 };
 int FindPocketSlot(const PocketAccess &, generated::AcnlPlayerInventoryFinanceF010 &, HiddenMode);
-Result AddPocket(const PocketAccess &, std::uint16_t id, HiddenMode);
+// slot があれば入れた枠の番号（0〜15）を返す。
+Result AddPocket(const PocketAccess &, std::uint16_t id, HiddenMode, int *slot = nullptr);
 void RefreshPocket(const PocketAccess &);
 bool WirePocket();
 void ShutdownPocket();
-Result AddPocket(std::uint16_t id);
+Result AddPocket(std::uint16_t id, int *slot = nullptr);
 bool WireHidden();
 void ShutdownHidden();
 Result SetHidden(HiddenMode mode);

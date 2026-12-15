@@ -54,6 +54,20 @@ bool Names::NameUtf8(std::uint16_t id, char *out, std::size_t capacity) {
     core::ToUtf8({clean, used}, out, capacity);
     return used != 0;
 }
+bool Names::KanaUtf8(std::uint16_t id, char *out, std::size_t capacity) {
+    if (!out || !capacity) return false;
+    out[0] = 0;
+    if (const auto *entry = hidden_.Find(id & 0x7FFF)) {
+        std::size_t n = 0;
+        while (entry->kana[n] && n + 1 < capacity) ++n;
+        // 入らない分は字の境目で切る。
+        if (entry->kana[n]) while (n && (static_cast<unsigned char>(entry->kana[n]) & 0xC0) == 0x80) --n;
+        for (std::size_t i = 0; i < n; ++i) out[i] = entry->kana[i];
+        out[n] = 0;
+        return true;
+    }
+    return NameUtf8(id, out, capacity);
+}
 void Names::Shutdown() {
     custom_.Set(false); hiddenReady_.Set(false); requested_ = false;
     // 名前をゲームへ渡した後は、後続の読み取りに備えて停止するまで保持する。

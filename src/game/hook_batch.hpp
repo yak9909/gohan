@@ -4,7 +4,9 @@
 
 namespace gohan::game {
 struct CodeCheck { std::uintptr_t address; std::uint32_t length, crc; };
-enum class HookKind { Hook, Mitm };
+// Redirect: 入口を Mitm と同じ形で横取りするが、元の関数は CTRPF の写し（OriginalFunction）で呼ばない。
+// 先頭が PC 相対の関数に使い、呼び手は先頭の命令の結果を自分で補って続きへ戻る入口（アセンブラで書く）を持つ。
+enum class HookKind { Hook, Mitm, Redirect };
 struct HookSpec { CodeCheck check; std::uintptr_t callback; HookKind kind = HookKind::Hook; std::uint32_t flags = 3; };
 // 実機は Pause の間に照合・導入・巻き戻しを行う。PC では同じ境界を代役で検査する。
 struct HookBackend {
