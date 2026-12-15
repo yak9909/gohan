@@ -21,6 +21,10 @@ class CatalogContent final : public PanelContent {
     void Detach() override;
     void Reset() override;
     void Input(const NativeTouch &t) { touch_ = t; }
+    // 普通のチャットの上に重ねる（描く時に一番前の優先度で登録する）。組み立てる前に決める。
+    void SetFront(bool front) { front_ = front; }
+    // A で今の行を決める（行の決定のアニメを通す）。決めた行の番号、決められなければ -1。
+    int Confirm();
     void Select(int);
     int Selected() const;
     int VisibleRows() const;
@@ -55,7 +59,8 @@ class CatalogContent final : public PanelContent {
         generated::NwLytTextBox *name = nullptr, *box = nullptr;
         float x = 0, y = 0, name_x = 0, name_y = 0;
     } extra_[8];
-    bool extras_ = false, setup_ = false, kind_made_ = false, shown_ = false, started_ = false;
+    bool extras_ = false, setup_ = false, kind_made_ = false, shown_ = false, started_ = false, front_ = false;
     int decision_ = -1;
+    void *confirmed_node_ = nullptr; // A で決めた行の部品。決定のアニメの完了で二重に取らない
 };
 }

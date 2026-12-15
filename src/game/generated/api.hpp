@@ -2255,6 +2255,9 @@ inline constexpr std::uintptr_t ButtonActionControl_IsDecided_addr = 0x00722C34;
 using ButtonActionControl_ClearDecided_t = void (*)(void *control);
 inline constexpr std::uintptr_t ButtonActionControl_ClearDecided_addr = 0x002F72C4;
 
+using ButtonActionControl_Decide_t = void (*)(void *control);
+inline constexpr std::uintptr_t ButtonActionControl_Decide_addr = 0x002F6C28;
+
 using Heap_Alloc_t = void * (*)(unsigned int size, void *heap, int alignment);
 inline constexpr std::uintptr_t Heap_Alloc_addr = 0x002FD0CC;
 
@@ -3253,6 +3256,14 @@ inline constexpr std::uint32_t PanelCall9_crc32 = 0x2B61A4DA;
 inline constexpr std::uintptr_t PanelCall10_addr = 0x00299F7C;
 inline constexpr std::uint32_t PanelCall10_len = 16;
 inline constexpr std::uint32_t PanelCall10_crc32 = 0xA3844A6A;
+
+inline constexpr std::uintptr_t PanelCall11_addr = 0x002F6C28;
+inline constexpr std::uint32_t PanelCall11_len = 16;
+inline constexpr std::uint32_t PanelCall11_crc32 = 0x83A8CE44;
+
+inline constexpr std::uintptr_t PanelCall12_addr = 0x002F72C4;
+inline constexpr std::uint32_t PanelCall12_len = 16;
+inline constexpr std::uint32_t PanelCall12_crc32 = 0x75D095FE;
 
 inline constexpr std::uintptr_t InventoryIdle_addr = 0x0071C610;
 inline constexpr std::uint32_t InventoryIdle_len = 4;

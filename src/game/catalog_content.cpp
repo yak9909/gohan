@@ -57,7 +57,7 @@ bool CatalogContent::Wire() {
     static const CodeCheck checks[] = {
 #define CHECK(i) {PanelCall##i##_addr, PanelCall##i##_len, PanelCall##i##_crc32}
         CHECK(0), CHECK(1), CHECK(2), CHECK(3), CHECK(4), CHECK(5), CHECK(6),
-        CHECK(7), CHECK(8), CHECK(9), CHECK(10)
+        CHECK(7), CHECK(8), CHECK(9), CHECK(10), CHECK(11), CHECK(12)
 #undef CHECK
     };
     if (!VerifyNative(checks)) return false;
@@ -95,19 +95,49 @@ void *CatalogContent::WordAt(InstSelect8 *list, int index) {
     if (!owner || list != owner->list_ || index < 0 || unsigned(index) >= owner->words_.size()) return nullptr;
     return &owner->words_[index].fixed;
 }
+// 行のボタンの制御（一覧の +0xA00）の +180 が、決定した行の部品。行の部品は 1 つ 224 B で 8 つ並ぶ。
+namespace {
+constexpr unsigned DecidedNode = 180, RowNodeBytes = 224, RowNodes = 8;
+void *&DecidedNodeOf(void *control) {
+    return *reinterpret_cast<void **>(static_cast<std::uint8_t *>(control) + DecidedNode);
+}
+}
 void CatalogContent::SetSelect(InstSelect8 *list, int index, int before) {
+    // 選択を動かしたら、A で決めた行の決定の状態を外す。
+    if (owner && owner->list_ == list && owner->confirmed_node_) {
+        CALL(ButtonActionControl_ClearDecided)(list->unk_A00);
+        owner->confirmed_node_ = nullptr;
+    }
     CALL(InstSelect_SetSelectVisual)(list, index, before);
 }
 void CatalogContent::WaitCalc(InstSelect8 *list) {
     // 決定時は元の待機処理が index を通知する。所有する表の他の欄は元のまま使う。
+    // A で決めた行は Confirm で通知済みなので、決定のアニメが終わった時に二重に通知しない。
+    bool decided = false;
     if (owner && owner->list_ == list) {
         void *control = list->unk_A00;
-        if (CALL(ButtonActionControl_IsDecided)(control)) {
+        decided = CALL(ButtonActionControl_IsDecided)(control);
+        const bool acquired = owner->confirmed_node_ && DecidedNodeOf(control) == owner->confirmed_node_;
+        if (decided && !acquired) {
             const int value = list->scroll_bar.top_row + CALL(ButtonActionControl_GetDecidedIndex)(control);
             if (value >= 0 && unsigned(value) < owner->rows_.size()) owner->decision_ = value;
         }
     }
     CALL(SelectBase_WaitCalc)(list);
+    if (decided && owner && owner->list_ == list) owner->confirmed_node_ = nullptr;
+}
+int CatalogContent::Confirm() {
+    if (!setup_ || list_->input_disabled || !list_->row_nodes) return -1;
+    const int selected = list_->selected_index, row = selected - list_->scroll_bar.top_row;
+    if (selected < 0 || unsigned(selected) >= rows_.size() || row < 0 || unsigned(row) >= RowNodes) return -1;
+    void *control = list_->unk_A00;
+    void *node = static_cast<std::uint8_t *>(list_->row_nodes) + unsigned(row) * RowNodeBytes;
+    if (confirmed_node_) CALL(ButtonActionControl_ClearDecided)(control);
+    DecidedNodeOf(control) = node;
+    // 行のアニメを始めるだけでは完了が来ない。ボタンの制御の決定の状態を通して、行を元の色へ戻す。
+    CALL(ButtonActionControl_Decide)(control);
+    confirmed_node_ = node;
+    return selected;
 }
 PanelBuild CatalogContent::Build() {
     if (!arc_.LoadStep("Layout/catalog/catalogue.arc")) return PanelBuild::Pending;
@@ -210,6 +240,14 @@ bool CatalogContent::Finished() const {
 }
 void CatalogContent::Draw() {
     if (!setup_) return;
+    if (front_) {
+        // チャットの上に重ねる時は、下画面に登録する部品を全部一番後ろ（＝一番前に描く）へ入れる。
+        // 登録は優先度の昇順で、同じ値は登録した順。チャットの窓とキーボードより後に登録されても前に出る。
+        constexpr std::uint8_t Front = 0xFF;
+        frame_.Node()->priority = Front;
+        list_->layout.priority = Front;
+        list_->scroll_bar.layout.priority = Front;
+    }
     frame_.Commit(); // 毎フレーム計算し、子に付けたつまみの位置を反映する。
     CALL(SelectBase_Draw)(list_);
 }
@@ -232,7 +270,7 @@ void CatalogContent::Reset() {
     std::vector<Word>().swap(words_); std::vector<CatalogRow>().swap(rows_);
     std::vector<std::uint8_t>().swap(layout_data_); std::string().swap(label_);
     for (auto &e : extra_) e = {};
-    setup_ = kind_made_ = started_ = shown_ = false; decision_ = -1;
+    setup_ = kind_made_ = started_ = shown_ = false; decision_ = -1; confirmed_node_ = nullptr;
 }
 int CatalogContent::Selected() const { return list_ && setup_ ? list_->selected_index : 0; }
 int CatalogContent::VisibleRows() const {

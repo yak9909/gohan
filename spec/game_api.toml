@@ -69,7 +69,7 @@ functions = [
     "CommonScrollBar_ApplyDragPoint",
     "InstSelect8_Ctor", "InstSelect_SetSelectVisual",
     "ButtonActionControl_GetDecidedIndex",
-    "ButtonActionControl_IsDecided", "ButtonActionControl_ClearDecided",
+    "ButtonActionControl_IsDecided", "ButtonActionControl_ClearDecided", "ButtonActionControl_Decide",
     "Heap_Alloc", "Game_PlaySound", "sead_ExpHeap_getFreeSize", "sead_ExpHeap_getMaxAllocatableSize",
     "graphic_MemoryMgr_FreeByMemoryType",
     "nwfont_TextWriter_Ctor",
@@ -839,6 +839,19 @@ length = 16
 [[checks]]
 name = "PanelCall10"
 function = "CommonScrollBar_ApplyDragPoint"
+offset = 0
+length = 16
+
+# チャットの上の一覧の A: 行のボタンの制御の決定と、その取り消し。
+[[checks]]
+name = "PanelCall11"
+function = "ButtonActionControl_Decide"
+offset = 0
+length = 16
+
+[[checks]]
+name = "PanelCall12"
+function = "ButtonActionControl_ClearDecided"
 offset = 0
 length = 16
 

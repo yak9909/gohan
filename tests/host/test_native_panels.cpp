@@ -132,6 +132,28 @@ void Lists() {
     for (unsigned i = 0; i < 10; ++i) list.Step(Hidden(), 0, 800 + i, false, 0, 0, false);
     assert(list.Drained() && !list.Show({{"after stop", 0, "", ""}}));
 }
+bool chat_open = true;
+int confirms = 0;
+bool front = false;
+void OverChat() {
+    // チャットの上の一覧: 前に描き、A は行の決定を通し、チャットが消えたら退場を待たずに片付ける。
+    held = returned = 0; chat_open = true; confirms = 0; front = false;
+    ui::lists::CatalogList list;
+    ui::LeaseStatus shown;
+    assert(list.Show({{"a", 0, "", ""}, {"b", 0, "", ""}}, {}, false, true, true));
+    for (unsigned i = 0; i < 3; ++i) list.Step(shown, 0, 900 + i, false, 0, 0, false);
+    assert(catalog_shown && (held & 1));
+    selected = 1;
+    list.Step(shown, 0, 910, false, 0, 0, true);
+    assert(confirms == 1 && front && list.TakeDecision() == 1);
+    list.Step(shown, 0, 911, false, 0, 0, true); assert(confirms == 1); // 押したままは 1 回
+    chat_open = false;
+    list.Step(shown, 0, 920, false, 0, 0, false);
+    assert(catalog_shown); // 退場のアニメ（Show(false)）を通さない
+    for (unsigned i = 0; i < 5; ++i) list.Step(shown, 0, 921 + i, false, 0, 0, false);
+    assert(list.Drained() && !(held & 1));
+    catalog_shown = false; chat_open = true;
+}
 void Layout() {
     std::vector<std::uint8_t> raw(20, 0);
     std::memcpy(raw.data(), "CLYT", 4); raw[4] = 0xFF; raw[5] = 0xFE; raw[6] = 20;
@@ -204,6 +226,9 @@ bool Acquire(std::uint32_t n, bool chat) { return ::Acquire(n, chat); }
 bool Release(std::uint32_t n) { return ::Release(n); }
 bool ResourcesReturned(std::uint32_t n) { return ::Returned(n); }
 }
+namespace gohan::game::chat {
+bool Open() { return chat_open; }
+}
 namespace gohan::game {
 bool CatalogContent::Set(std::vector<CatalogRow> r, std::string, bool e) { catalog_rows = std::move(r); extra_calls += e; return true; }
 PanelBuild CatalogContent::Build() { return PanelBuild::Ready; }
@@ -217,6 +242,7 @@ void CatalogContent::Select(int n) { selected = n; }
 int CatalogContent::Selected() const { return selected; }
 int CatalogContent::VisibleRows() const { return 6; }
 int CatalogContent::TakeDecision() { const int n = picked; picked = -1; return n; }
+int CatalogContent::Confirm() { ++confirms; front = front_; return selected; }
 bool LabelContent::Set(std::vector<LabelLine> lines, Placement) { label_lines = std::move(lines); ++label_sets; return true; }
 bool LabelContent::Retext(const std::vector<LabelLine> &lines) {
     if (lines.size() != label_lines.size()) return false;
@@ -250,7 +276,7 @@ int main() {
     assert(gate.Filter(pad, true).buttons == 0);
     assert(!gate.Filter(pad).touching);
 
-    Panel(); Lists(); Labels(); Layout();
+    Panel(); Lists(); OverChat(); Labels(); Layout();
     int owned, foreign;
     assert(game::OwnedDrag(&owned, &owned, 1, 0, 2));
     assert(!game::OwnedDrag(&foreign, &owned, 1, 0, 2));

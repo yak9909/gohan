@@ -1,4 +1,5 @@
 #include "ui/lists/catalog_list.hpp"
+#include "game/chat.hpp"
 #include <algorithm>
 namespace gohan::ui::lists {
 bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bool confirm_with_a, bool over_chat) {
@@ -20,9 +21,11 @@ bool CatalogList::Cleanup() { Close(); return Drained(); }
 int CatalogList::TakeDecision() { core::LockGuard lock(mutex_); const int v = decision_; decision_ = -1; return v; }
 void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bool touching, int x, int y, bool confirm, bool input_enabled) {
     if (!mutex_.TryLock()) return;
+    // チャットの上の一覧は、チャットが消えたら退場のアニメを待たずに描くのをやめる。
+    if (panel_.Top() && !panel_.Drained() && !game::chat::Open()) { wanted_ = false; panel_.Abort(); }
     const bool changed = generation_ != model_.Generation();
     if (changed && !panel_.Drained()) panel_.Request(false);
-    if (panel_.Drained()) panel_.SetTop(over_chat_);
+    if (panel_.Drained()) { panel_.SetTop(over_chat_); content_.SetFront(over_chat_); }
     if (wanted_ && panel_.Drained()) {
         std::vector<game::CatalogRow> rows;
         for (unsigned i = 0; i < model_.Size(); ++i) {
@@ -41,7 +44,11 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
     if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_) {
         const int move = repeat_.Step(dirs, now, content_.VisibleRows());
         if (move) content_.Select(std::max(0, content_.Selected()) + move);
-        if (confirm_with_a_ && confirm && !confirm_) decision_ = content_.Selected();
+        if (confirm_with_a_ && confirm && !confirm_) {
+            // チャットの上では A をゲームへ渡さないので、行の決定のアニメもこちらで通す。
+            if (panel_.Top()) { const int picked = content_.Confirm(); if (picked >= 0) decision_ = picked; }
+            else decision_ = content_.Selected();
+        }
         const int picked = content_.TakeDecision(); if (picked >= 0) decision_ = picked;
     } else repeat_.Step(0, now, 6);
     confirm_ = confirm;

@@ -214,7 +214,8 @@ void Entry::StepList(Engine &engine, u32 now, const Input &input, u16 pressed) {
         mask_ ^= 1u << index_;
         if (immediate) engine.EditUi(static_cast<s32>(mask_)); // 枠は開いたまま、その場で設定へ入れる
     }
-    if (check && !immediate && (pressed & key::X) != 0) return Finish(engine, static_cast<s32>(mask_), now);
+    // 複数選択の B は取消でなく決定（設定と同じく閉じるだけで入る）。入れた値は適用待ちになる。
+    if (check && !immediate && (pressed & (key::X | key::B)) != 0) return Finish(engine, static_cast<s32>(mask_), now);
     if ((pressed & key::B) != 0) return Cancel(engine);
 }
 
