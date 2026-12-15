@@ -311,6 +311,8 @@ void InputDialog::Drag(int x) {
 
 void InputDialog::Keys(Engine &engine, u16 pressed, u32 now) {
     if (!Active() || !pressed) return;
+    // 複数選択の B は取消でなく決定（入れた値は適用待ち）。
+    if ((pressed & key::B) && kind_ == Kind::Check && !immediate_) return Finish(engine, now);
     if (pressed & key::B) return Cancel(engine);
     if (kind_ == Kind::Number) {
         if (pressed & (key::Left | key::Right)) {

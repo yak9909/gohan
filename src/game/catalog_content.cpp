@@ -57,7 +57,7 @@ bool CatalogContent::Wire() {
     static const CodeCheck checks[] = {
 #define CHECK(i) {PanelCall##i##_addr, PanelCall##i##_len, PanelCall##i##_crc32}
         CHECK(0), CHECK(1), CHECK(2), CHECK(3), CHECK(4), CHECK(5), CHECK(6),
-        CHECK(7), CHECK(8), CHECK(9), CHECK(10)
+        CHECK(7), CHECK(8), CHECK(9), CHECK(10), CHECK(11), CHECK(12)
 #undef CHECK
     };
     if (!VerifyNative(checks)) return false;
@@ -95,19 +95,83 @@ void *CatalogContent::WordAt(InstSelect8 *list, int index) {
     if (!owner || list != owner->list_ || index < 0 || unsigned(index) >= owner->words_.size()) return nullptr;
     return &owner->words_[index].fixed;
 }
+// 行のボタンの制御（一覧の +0xA00）の +180 が、決定した行の部品。行の部品は 1 つ 224 B で 8 つ並ぶ。
+// 行の部品（ボタンの節）: 仮想表の 7 番目が選択の見た目、13 番目がアニメを流す。+112・+152 が選択・決定のアニメ、
+// +215 が「選んだ」の終端の色、+217 が選択中の印。
+namespace {
+constexpr unsigned DecidedNode = 180, RowNodeBytes = 224, RowNodes = 8;
+constexpr unsigned NodeSelectAnim = 112, NodeDecideAnim = 152, NodeSelectOk = 215, NodeSelected = 217;
+void *&DecidedNodeOf(void *control) {
+    return *reinterpret_cast<void **>(static_cast<std::uint8_t *>(control) + DecidedNode);
+}
+std::uint8_t *SelectedNode(InstSelect8 *list) {
+    const int row = list->selected_index - list->scroll_bar.top_row;
+    return row >= 0 && unsigned(row) < RowNodes && list->row_nodes
+        ? static_cast<std::uint8_t *>(list->row_nodes) + unsigned(row) * RowNodeBytes : nullptr;
+}
+using PlayAnim = void (*)(void *, void *, int);
+PlayAnim PlayOf(std::uint8_t *node) { return reinterpret_cast<PlayAnim>((*reinterpret_cast<std::uintptr_t **>(node))[13]); }
+// ゲームの選択の解除（SetSelect の 0）は選択の色だけ戻す。A で残した決定の終端の色もここで外す。
+void ClearSelectionVisual(std::uint8_t *node) {
+    if (!node) return;
+    reinterpret_cast<void (*)(void *, int, int)>((*reinterpret_cast<std::uintptr_t **>(node))[7])(node, 0, 0);
+    PlayOf(node)(node, node + NodeSelectAnim, 0);
+    PlayOf(node)(node, node + NodeDecideAnim, 0);
+}
+}
 void CatalogContent::SetSelect(InstSelect8 *list, int index, int before) {
+    if (!owner || owner->list_ != list) { CALL(InstSelect_SetSelectVisual)(list, index, before); return; }
+    // 選択を動かしたら、A で決めた行の決定の状態と、前の行の見た目を外す。
+    if (owner->confirmed_node_) {
+        CALL(ButtonActionControl_ClearDecided)(list->unk_A00);
+        owner->confirmed_node_ = nullptr;
+    }
+    ClearSelectionVisual(static_cast<std::uint8_t *>(owner->selected_node_));
     CALL(InstSelect_SetSelectVisual)(list, index, before);
+    owner->selected_node_ = SelectedNode(list);
 }
 void CatalogContent::WaitCalc(InstSelect8 *list) {
-    // 決定時は元の待機処理が index を通知する。所有する表の他の欄は元のまま使う。
-    if (owner && owner->list_ == list) {
-        void *control = list->unk_A00;
-        if (CALL(ButtonActionControl_IsDecided)(control)) {
-            const int value = list->scroll_bar.top_row + CALL(ButtonActionControl_GetDecidedIndex)(control);
-            if (value >= 0 && unsigned(value) < owner->rows_.size()) owner->decision_ = value;
-        }
-    }
+    if (!owner || owner->list_ != list) { CALL(SelectBase_WaitCalc)(list); return; }
+    // ゲームの待機処理は決定の後始末で、同じ行でも選択の色を外す。決定の前の行を覚えておき、処理の後に戻す。
+    // A で決めた行は Confirm で通知済みなので、決定のアニメが終わった時に二重に通知しない。
+    void *control = list->unk_A00;
+    const bool decided = CALL(ButtonActionControl_IsDecided)(control);
+    const bool acquired = owner->confirmed_node_ && DecidedNodeOf(control) == owner->confirmed_node_;
+    // 決めた行はボタンの制御が持つ番号から出す（アニメの途中に選択が動いても、触れて決めた行を取る）。
+    const int value = decided ? list->scroll_bar.top_row + CALL(ButtonActionControl_GetDecidedIndex)(control) : -1;
+    if (decided && !acquired && value >= 0 && unsigned(value) < owner->rows_.size()) owner->decision_ = value;
     CALL(SelectBase_WaitCalc)(list);
+    if (decided) owner->confirmed_node_ = nullptr;
+    const int selected = list->selected_index;
+    auto *node = SelectedNode(list);
+    const bool changed = owner->selected_node_ != node;
+    if (changed) ClearSelectionVisual(static_cast<std::uint8_t *>(owner->selected_node_));
+    owner->selected_node_ = node;
+    if (selected < 0 || unsigned(selected) >= owner->rows_.size() || !node) return;
+    if (decided || changed) {
+        // 触れて選んだ時の終端とは色が違う。ゲームの選択の移動と同じ「選んだ」の色にそろえる。
+        node[NodeSelectOk] = 1;
+        PlayOf(node)(node, node + NodeSelectAnim, 1);
+        PlayOf(node)(node, node + NodeDecideAnim, 1);
+    }
+    node[NodeSelected] = 1;
+}
+bool CatalogContent::InputLocked() const {
+    // 枠か一覧のアニメの途中と、隠している間は、行の操作を受けない。
+    return !setup_ || !shown_ || !motion_.Done() || list_->animation_active;
+}
+int CatalogContent::Confirm() {
+    if (InputLocked() || list_->input_disabled || !list_->row_nodes) return -1;
+    const int selected = list_->selected_index, row = selected - list_->scroll_bar.top_row;
+    if (selected < 0 || unsigned(selected) >= rows_.size() || row < 0 || unsigned(row) >= RowNodes) return -1;
+    void *control = list_->unk_A00;
+    void *node = static_cast<std::uint8_t *>(list_->row_nodes) + unsigned(row) * RowNodeBytes;
+    if (confirmed_node_) CALL(ButtonActionControl_ClearDecided)(control);
+    DecidedNodeOf(control) = node;
+    // 行のアニメを始めるだけでは完了が来ない。ボタンの制御の決定の状態を通して、行を元の色へ戻す。
+    CALL(ButtonActionControl_Decide)(control);
+    confirmed_node_ = node;
+    return selected;
 }
 PanelBuild CatalogContent::Build() {
     if (!arc_.LoadStep("Layout/catalog/catalogue.arc")) return PanelBuild::Pending;
@@ -201,6 +265,8 @@ void CatalogContent::ExtraRows() {
 }
 void CatalogContent::Update() {
     if (!setup_) return;
+    // 行のボタンの入力の止めの欄は毎フレーム自分で書く（ゲームは書かない）。
+    list_->input_disabled = InputLocked() ? 1 : 0;
     NativeInputInjection inject;
     if (inject.Begin(touch_)) CALL(SelectBase_Update)(list_);
     motion_.Step(); ExtraRows();
@@ -210,6 +276,14 @@ bool CatalogContent::Finished() const {
 }
 void CatalogContent::Draw() {
     if (!setup_) return;
+    if (front_) {
+        // チャットの上に重ねる時は、下画面に登録する部品を全部一番後ろ（＝一番前に描く）へ入れる。
+        // 登録は優先度の昇順で、同じ値は登録した順。チャットの窓とキーボードより後に登録されても前に出る。
+        constexpr std::uint8_t Front = 0xFF;
+        frame_.Node()->priority = Front;
+        list_->layout.priority = Front;
+        list_->scroll_bar.layout.priority = Front;
+    }
     frame_.Commit(); // 毎フレーム計算し、子に付けたつまみの位置を反映する。
     CALL(SelectBase_Draw)(list_);
 }
@@ -220,6 +294,8 @@ void CatalogContent::Detach() {
 void CatalogContent::Reset() {
     Detach();
     if (list_) {
+        // 片付けの中で差し替えた関数が呼ばれても、壊した行の部品に触れないよう先に手放す。
+        selected_node_ = confirmed_node_ = nullptr;
         if (setup_) CALL(SelectBase_Finalize)(list_);
         table_.Restore();
         const auto *vt = static_cast<const std::uintptr_t *>(list_->vptr);
@@ -232,7 +308,7 @@ void CatalogContent::Reset() {
     std::vector<Word>().swap(words_); std::vector<CatalogRow>().swap(rows_);
     std::vector<std::uint8_t>().swap(layout_data_); std::string().swap(label_);
     for (auto &e : extra_) e = {};
-    setup_ = kind_made_ = started_ = shown_ = false; decision_ = -1;
+    setup_ = kind_made_ = started_ = shown_ = false; decision_ = -1; confirmed_node_ = selected_node_ = nullptr;
 }
 int CatalogContent::Selected() const { return list_ && setup_ ? list_->selected_index : 0; }
 int CatalogContent::VisibleRows() const {

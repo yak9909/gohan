@@ -35,8 +35,9 @@ bool Open();
 bool ReadText(char *out, std::size_t capacity);
 // 入力欄を置き換え、カーソルを末尾へ。text が null なら空にする。
 void SetText(const char16_t *text);
-// 取消の結果を出す（チャットが自分で閉じる）。開いていなければ何もしない。
-void Cancel();
+// キーボードの取消のボタンと同じく知らせる（チャットが自分で閉じる）。開いていない・キーボードが入力待ちでない
+// （閉じ始めている等）時は何もせず false。
+bool Cancel();
 // チャットの窓とキーボードが消えた（閉じ終わった）。
 bool Retired();
 } // namespace gohan::game::chat

@@ -535,8 +535,8 @@ void Panel::DrawFooter(Surface &s, const Engine &e, int dx, bool dialog) {
         hint(key::Up | key::Down, "選ぶ"); hint(key::A, "切替"); hint(key::B, "閉じる");
     } else if (kind == UiKind::List || kind == UiKind::CheckList) {
         hint(key::Up | key::Down, "選ぶ"); hint(key::A, kind == UiKind::CheckList ? "切替" : "決定");
-        if (kind == UiKind::CheckList) hint(key::X, "決定");
-        hint(key::B, "取消");
+        if (kind == UiKind::CheckList) hint(key::X | key::B, "決定");
+        else hint(key::B, "取消");
     } else if (e.InSettingsRows()) {
         // 設定画面の行（5.2）。n変更は出さない。仮のフォルダ（固定中の項目・お気に入り）の中は、一覧と同じ案内になる。
         hint(key::A, "決定"); hint(key::B, "戻る"); hint(key::Start, "閉じる");

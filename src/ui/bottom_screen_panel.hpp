@@ -20,6 +20,12 @@ class BottomScreenPanel {
     bool SetTop(bool top) { if (stage_ == Stage::Empty && !held_) top_ = top; return top_ == top; }
     bool Top() const { return top_; }
     void Stop() { wanted_ = false; stopping_ = true; }
+    // 退場のアニメを待たずに描くのをやめ、数フレーム後に片付ける（重ねた先の画面が消えた時）。
+    // 組み立て途中なら組み立て終えてから退場する（組みかけは壊せない）。
+    void Abort() {
+        wanted_ = false;
+        if (stage_ == Stage::Visible) { content_.Detach(); stage_ = Stage::Retiring; idle_ = 0; }
+    }
     void Step(const LeaseStatus &);
     bool Drained() const { return stage_ == Stage::Empty && !held_; }
     bool Visible() const { return stage_ == Stage::Visible; }
