@@ -88,6 +88,7 @@ std::uint16_t item_id = 0;
 unsigned item_wait = 0;
 // time set: チャットを閉じ終わるのを待ってから時刻の窓を開く。
 bool after_close = false;
+bool cancel_pending = false; // チャットの取消をまだ出せていない（キーボードが入力待ちでない）
 unsigned wait_frames = 0;
 ui::NativeScreen screen(ScreenOwner, {ui::bottom_screen_lease::Acquire, ui::bottom_screen_lease::Release,
                                       ui::bottom_screen_lease::ResourcesReturned});
@@ -336,7 +337,12 @@ void ChangeTime(const Command &command) {
 }
 void StepAfterClose() {
     if (!after_close) return;
-    if (++wait_frames > WaitLimit) { after_close = false; Error("画面を切り替えられませんでした。"); return; }
+    if (++wait_frames > WaitLimit) { after_close = cancel_pending = false; Error("画面を切り替えられませんでした。"); return; }
+    // 送信の直後はキーボードが入力待ちへ戻る途中のことがある。戻ったら取消を出す（旧版は段を見ずに出した）。
+    if (cancel_pending) {
+        if (game::chat::Open() && !game::chat::Cancel()) return;
+        cancel_pending = false;
+    }
     const auto status = ui::bottom_screen_lease::Status();
     if (game::chat::Open() || !game::chat::Retired() || status.stage != ui::LeaseStage::Shown || status.requested ||
         ui::native_panels::PanelInput().Blocked() || screen.Busy()) return;
@@ -383,7 +389,8 @@ void Run(const Command &command) {
     case Kind::Style: Error(NotYetText); break;
     case Kind::TimeMenu:
         // チャットを閉じ（取消の結果）、閉じ終わって地図が戻ってから時刻の窓を開く。
-        if (!game::chat::Cancel()) { Error(ScreenText); break; }
+        if (!game::chat::Open()) { Error(ScreenText); break; }
+        cancel_pending = !game::chat::Cancel();
         after_close = true; wait_frames = 0;
         break;
     case Kind::Time: ChangeTime(command); break;
@@ -393,7 +400,7 @@ void Run(const Command &command) {
 void Disable() {
     hotkey_pause = false; hotkey_blocked = 0; hotkey_held = false;
     if (list != ListKind::None) CloseList();
-    after_close = false; item_waiting = false; incoming = false;
+    after_close = cancel_pending = false; item_waiting = false; incoming = false;
     // 検索の途中で切れたら、開きかけのクローゼットも閉じる（開いた後は閉じるまで見届ける）。
     if (closet_search) { closet_search = false; closet_session.Close(); std::vector<std::uint16_t>().swap(matches); }
 }
@@ -466,7 +473,7 @@ void Shutdown() {
     game::PausedGame pause;
     core::frame::Global().Remove(Step);
     if (list != ListKind::None) Catalog().Close();
-    list = ListKind::None; retiring = searching = after_close = item_waiting = incoming = closet_search = false;
+    list = ListKind::None; retiring = searching = after_close = cancel_pending = item_waiting = incoming = closet_search = false;
     list_pause = hotkey_pause = enabled = false; hotkey_blocked = 0;
     std::vector<std::uint16_t>().swap(matches);
     // 開いている収納の画面は、仮想表を元へ戻してからフックを外す（画面はゲームが閉じる）。
