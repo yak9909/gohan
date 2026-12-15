@@ -1,8 +1,10 @@
 #include "features/chat/chat_commands.hpp"
+#include "features/chat/closet_session.hpp"
 #include "features/chat/command_parser.hpp"
 #include "game/chat.hpp"
 #include "game/cheats.hpp"
 #include "game/clock.hpp"
+#include "game/closet.hpp"
 #include "game/hook_batch.hpp"
 #include "game/item_names.hpp"
 #include "game/pocket_items.hpp"
@@ -33,8 +35,8 @@ constexpr const char *RangeText = "日時が範囲外か、通信中のため変
 constexpr const char *FormatText = "コマンドの書式が違います。listで一覧を開けます。";
 constexpr const char *OtherListText = "別のリストを使用中です。";
 constexpr const char *NotYetText = "このコマンドはまだ使えません。";
-constexpr const char *ClosetNotYetText = "クローゼットの表示はまだ使えません。";
 constexpr std::uint32_t ScreenOwner = 1u << 4; // 時刻の窓の間の下画面の持ち主
+constexpr std::uint32_t ClosetOwner = 1u << 5; // クローゼットの間の下画面の持ち主
 constexpr unsigned PageItems = 254;           // 旧版の一覧の 256 行から「前の候補」「次の候補」を除いた数
 constexpr unsigned SearchStep = 512;          // 名前の検索で 1 フレームに見る件数
 constexpr unsigned WaitLimit = 180;           // チャットが閉じ終わるのを待つ上限
@@ -89,12 +91,26 @@ bool after_close = false;
 unsigned wait_frames = 0;
 ui::NativeScreen screen(ScreenOwner, {ui::bottom_screen_lease::Acquire, ui::bottom_screen_lease::Release,
                                       ui::bottom_screen_lease::ResourcesReturned});
+// クローゼット: 名前・ID の検索の結果をゲームの収納の画面に出す。検索はフレームを分け、終わってから渡す。
+namespace closet_game = game::closet;
+const ClosetNative closet_native{
+    closet_game::Wired, closet_game::Room, closet_game::Manager, closet_game::PlayerReady, game::chat::Open,
+    closet_game::OnlyChat, closet_game::ChatGone, closet_game::Arm, closet_game::Disarm, closet_game::RequestOpen,
+    closet_game::MenuOpenState, closet_game::Present, closet_game::TakeGone, closet_game::BuildStep,
+    closet_game::TakeAllocFailed, closet_game::RequestClose, closet_game::SetItems, closet_game::ClearItems,
+    closet_game::ShiftPages, closet_game::SignalClose, closet_game::ClearMenuFlags, closet_game::ReopenChat,
+    closet_game::ChatWaiting, closet_game::WaitChatEnd,
+    ui::bottom_screen_lease::Acquire, ui::bottom_screen_lease::Release, ui::bottom_screen_lease::ResourcesReturned,
+    ui::bottom_screen_lease::HandOver};
+ClosetSession closet_session(ClosetOwner, closet_native);
+bool closet_search = false, closet_by_id = false;
+std::uint16_t closet_anchor = 0;
 // 一覧を開け閉めした時に触れていた指を、離すまでゲームへ渡さない。
 block::Owner input_owner;
 bool touch_capture = false;
 
 void Error(const char *message) { menu::PostText(Title, message, true); }
-bool KeyboardPaused() { return list_pause || hotkey_pause; }
+bool KeyboardPaused() { return list_pause || hotkey_pause || closet_session.Busy(); }
 std::uint16_t HeldButtons() { return static_cast<std::uint16_t>(ui::input::Read().buttons & HotkeyButtons); }
 void Store(const char *text) {
     std::strncpy(incoming_text, text, sizeof(incoming_text) - 1);
@@ -189,17 +205,19 @@ void FillPage() {
     if (!ShowRows(std::move(rows), true)) { Error(OtherListText); CloseList(); return; }
     Catalog().Select(0);
 }
-void StepSearch() {
-    if (!searching) return;
+// 検索を 1 フレーム分進める。all なら名前のあるすべての ID（ID の検索のクローゼット）。
+// 終われば matches を ID 順に並べて重複を除く。誤りは文を返す（終わっていなければ Running）。
+enum class Search { Running, Done, Failed };
+Search AdvanceSearch(bool all, const char *&message) {
     auto &names = game::items::SharedNames();
     if (!names.Settled()) {
-        if (++search_wait > NamesLimit) { Error("ゲームのアイテム名を読めません。"); CloseList(); }
-        return;
+        if (++search_wait > NamesLimit) { message = "ゲームのアイテム名を読めません。"; return Search::Failed; }
+        return Search::Running;
     }
     if (!normalized_ready) {
-        if (!names.NormalCount()) { Error("ゲームのアイテム名を読めません。"); CloseList(); return; }
-        if (!NormalizeKana(query, normalized, sizeof(normalized)) || !*normalized) {
-            Error("かなでアイテム名を入力してください。"); CloseList(); return;
+        if (!names.NormalCount()) { message = "ゲームのアイテム名を読めません。"; return Search::Failed; }
+        if (!all && (!NormalizeKana(query, normalized, sizeof(normalized)) || !*normalized)) {
+            message = "かなでアイテム名を入力してください。"; return Search::Failed;
         }
         normalized_ready = true;
     }
@@ -212,16 +230,58 @@ void StepSearch() {
         if (id >= 0x7FFE) continue;
         char kana[128], folded[128];
         if (!names.KanaUtf8(static_cast<std::uint16_t>(id), kana, sizeof(kana))) continue;
-        if (!NormalizeKana(kana, folded, sizeof(folded)) || !std::strstr(folded, normalized)) continue;
+        if (!all && (!NormalizeKana(kana, folded, sizeof(folded)) || !std::strstr(folded, normalized))) continue;
         matches.push_back(static_cast<std::uint16_t>(id));
     }
-    if (search_index < total) return;
-    searching = false;
+    if (search_index < total) return Search::Running;
     std::sort(matches.begin(), matches.end());
     matches.erase(std::unique(matches.begin(), matches.end()), matches.end());
-    if (matches.empty()) { Error("一致するアイテムがありません。"); CloseList(); return; }
+    if (matches.empty()) { message = "一致するアイテムがありません。"; return Search::Failed; }
+    return Search::Done;
+}
+void StepSearch() {
+    if (!searching) return;
+    const char *message = nullptr;
+    const auto state = AdvanceSearch(false, message);
+    if (state == Search::Running) return;
+    searching = false;
+    if (state == Search::Failed) { Error(message); CloseList(); return; }
     page = 0;
     FillPage();
+}
+// クローゼット: 検索が終わったら結果を渡し、結果は返す（名前の表はほかの機能と共有なので残す）。
+void StepClosetSearch() {
+    if (!closet_search) return;
+    if (!closet_session.Busy()) { closet_search = false; std::vector<std::uint16_t>().swap(matches); return; }
+    const char *message = nullptr;
+    const auto state = AdvanceSearch(closet_by_id, message);
+    if (state == Search::Running) return;
+    closet_search = false;
+    if (state == Search::Failed) { Error(message); closet_session.Close(); }
+    else {
+        std::vector<std::uint32_t> items(matches.begin(), matches.end()); // 旗 0 の 4 B
+        std::size_t first = 0;
+        if (closet_by_id) {
+            const auto it = std::lower_bound(matches.begin(), matches.end(), closet_anchor);
+            first = it == matches.end() ? matches.size() - 1 : std::size_t(it - matches.begin());
+        }
+        if (!closet_session.Publish(std::move(items), first)) {
+            closet_session.Close(); Error("検索結果をクローゼットへ渡せませんでした。");
+        }
+        touch_capture = true;
+    }
+    std::vector<std::uint16_t>().swap(matches);
+}
+void OpenCloset(const char *text, std::uint16_t anchor, bool by_id) {
+    if (const char *message = closet_session.Begin(Catalog().InUse())) { Error(message); return; }
+    // 開く要求は段が持つ。検索は入場のアニメを待たずに進める。
+    if (text) std::strncpy(query, text, sizeof(query) - 1);
+    else query[0] = 0;
+    query[sizeof(query) - 1] = 0;
+    closet_search = true; closet_by_id = by_id; closet_anchor = anchor;
+    normalized_ready = false; search_index = 0; search_wait = 0;
+    matches.clear();
+    game::items::SharedNames().Request();
 }
 
 // ---- 動作 ----
@@ -303,18 +363,19 @@ void StepList() {
     } else if (!game::chat::Open()) CloseList();
 }
 void Run(const Command &command) {
-    if (list != ListKind::None || retiring || after_close || screen.Busy() || item_waiting) { Error(BusyText); return; }
+    if (list != ListKind::None || retiring || after_close || screen.Busy() || item_waiting || closet_session.Busy() ||
+        closet_search) { Error(BusyText); return; }
     const bool closet_view = closet.Get();
     switch (command.kind) {
     case Kind::List: OpenCommands(); break;
     case Kind::ItemId:
-        if (closet_view) { Error(ClosetNotYetText); break; }
+        if (closet_view) { OpenCloset(nullptr, command.item, true); break; }
         item_id = command.item; item_wait = 0; item_waiting = true;
         game::items::SharedNames().Request();
         StepItemWait();
         break;
     case Kind::ItemName:
-        if (closet_view) Error(ClosetNotYetText); else OpenNames(command.query);
+        if (closet_view) OpenCloset(command.query, 0, false); else OpenNames(command.query);
         break;
     case Kind::Weather:
         if (game::cheats::WriteWeather(command.weather) != game::Result::Ok) Error("天気の処理が競合しています。");
@@ -333,6 +394,8 @@ void Disable() {
     hotkey_pause = false; hotkey_blocked = 0; hotkey_held = false;
     if (list != ListKind::None) CloseList();
     after_close = false; item_waiting = false; incoming = false;
+    // 検索の途中で切れたら、開きかけのクローゼットも閉じる（開いた後は閉じるまで見届ける）。
+    if (closet_search) { closet_search = false; closet_session.Close(); std::vector<std::uint16_t>().swap(matches); }
 }
 
 void Step() {
@@ -342,8 +405,13 @@ void Step() {
     if (!enabled && now) game::items::SharedNames().Request(); // 名前は先に読み始めておく
     enabled = now;
     // 開け閉めの時の指は、離すまでゲームへ渡さない。
-    if (touch_capture && !ui::input::Read().touching) touch_capture = false;
-    block::Global().Set(input_owner, {touch_capture ? block::part::Touch : 0u, 0});
+    const auto pad = ui::input::Read();
+    if (touch_capture && !pad.touching) touch_capture = false;
+    // クローゼットは項目を OFF にしても、閉じてチャットへ戻るまで見届ける（十字・B・押したままのボタンもここ）。
+    const auto closet_step = closet_session.Step({pad.buttons, ui::native_panels::PanelInput().Blocked(), ui::input::NowMs()},
+                                                 ui::bottom_screen_lease::Status());
+    if (closet_step.error) Error(closet_step.error);
+    block::Global().Set(input_owner, {(touch_capture ? block::part::Touch : 0u) | closet_step.block, 0});
     // 時刻の窓は項目を OFF にしても、開いた窓の終わりと地図の戻りを見届ける。
     const auto event = screen.Step(ui::bottom_screen_lease::Status(), game::clock::Room(),
                                    enabled && game::clock::Offline() && game::clock::NormalClockRoom());
@@ -354,6 +422,7 @@ void Step() {
     if (!enabled) { incoming = false; return; }
     StepAfterClose();
     StepSearch();
+    StepClosetSearch();
     StepItemWait();
     StepList();
     if (!incoming) return;
@@ -376,15 +445,17 @@ bool Wire() {
     }
     if (!game::clock::Wire()) return false;
     if (game::chat::Wire() != game::Result::Ok) { game::clock::Shutdown(); return false; }
+    // クローゼットが入らない版でも、ほかのコマンドは使える（開く時に知らせる）。
+    game::closet::Wire();
     if (block::Global().Acquire("chat commands", input_owner) != block::Result::Ok) {
         game::PausedGame pause;
-        game::chat::Shutdown(); game::clock::Shutdown();
+        game::closet::Shutdown(); game::chat::Shutdown(); game::clock::Shutdown();
         return false;
     }
     const auto change = core::frame::Global().Add(Step, 100);
     if (change.result != core::frame::Result::Queued && change.result != core::frame::Result::Unchanged) {
         game::PausedGame pause;
-        game::chat::Shutdown(); game::clock::Shutdown();
+        game::closet::Shutdown(); game::chat::Shutdown(); game::clock::Shutdown();
         block::Global().Release(input_owner);
         return false;
     }
@@ -395,9 +466,12 @@ void Shutdown() {
     game::PausedGame pause;
     core::frame::Global().Remove(Step);
     if (list != ListKind::None) Catalog().Close();
-    list = ListKind::None; retiring = searching = after_close = item_waiting = incoming = false;
+    list = ListKind::None; retiring = searching = after_close = item_waiting = incoming = closet_search = false;
     list_pause = hotkey_pause = enabled = false; hotkey_blocked = 0;
-    game::chat::Shutdown(); game::clock::Shutdown();
+    std::vector<std::uint16_t>().swap(matches);
+    // 開いている収納の画面は、仮想表を元へ戻してからフックを外す（画面はゲームが閉じる）。
+    closet_session.Shutdown();
+    game::closet::Shutdown(); game::chat::Shutdown(); game::clock::Shutdown();
     block::Global().Release(input_owner);
     ready = false;
 }

@@ -1,7 +1,7 @@
 build = "acnl_jpn_v15"
 output = "src/game/generated/api.hpp"
 namespace = "gohan::game::generated"
-vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat"]
+vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat", "BsMenuChest", "ChangeStockItem"]
 functions = [
     "HeapAllocator_Ctor", "Heap_CreateNamed_0", "HeapAllocator_DestroyHeap", "G3dResHolder_Ctor", "G3dResHolder_RequestLoad", "G3dResHolder_Setup", "G3dResHolder_Dtor", "G3dResource_FindModelByName", "g3d_SkeletalModel_Ctor", "ModelInstance_Create", "ModelInstance_Destroy", "g3d_MaterialAnim_Ctor", "g3d_MaterialAnim_BuildFromRes", "g3d_MaterialAnim_ReleaseBuilt", "ModelInstance_BindAnimSlot", "ModelInstance_EvaluateAndApplyAnims", "Anim_SetRate", "Anim_SetFrame", "g3d_FuncNode_Create", "g3d_FuncNode_SetCallbacks", "SceneNodeHolder_Destroy", "TransformNodeHolder_SetMatrix3x4", "TransformNodeHolder_UpdateWorldAndSkeleton", "fgobj_Object_SetModelView", "gfx_DrawMesh", "Field_GetGroundHeightAtWorld", "FieldPosition_ToRenderSpace", "Matrix3x4_AppendRotationX16", "fgobj_DrawCallbackLayer0", "fgobj_DrawCallbackLayer1", "fgobj_DrawList", "Scene_SubmitNode",
     "SsysMaLayoutNode_FindPicture", "nwlyt_TexMap_UpdateGpuRegs", "vc_LOADICON", "Item_IsEmpty", "Inventory_FindEmptySlot", "Inventory_GetSlot", "ItemName_ResolvePhrase", "script_WordRes_Ctor",
@@ -109,6 +109,15 @@ functions = [
     "BsSkb_ReturnWait_Calc", "TextManager_SetText", "TextManager_InputChar", "TextManager_Backspace",
     "Date_GetRaw", "Time_SetFromDate", "Time_StoreToSave", "Menu_RequestOpen", "Menu_IsIdleAndEmpty",
     "NetGame_GetFlag132AD", "Room_HasFlags", "ButtonActionControl_ResetAllButtons",
+    # P6c クローゼット（タンスの収納の画面と子の棚、持ち物の窓、ページ送り）。
+    "BsMenuChest_Ctor", "BsMenuChest_Dtor", "BsMenuChest_DeletingDtor", "BsMenuChest_LoadStep", "BsMenuChest_Calc",
+    "BsMenuChest_SetItemAtUiIndex", "BsMenuChest_WaitInput", "BsMenuChest_WaitPageOrTab", "BsMenuChest_WaitLeave",
+    "ChangeStockItem_Ctor", "ChangeStockItem_SetupSlots", "ChangeStockItem_GetItem", "ChangeStockItem_SetItem",
+    "ChangeStockItem_FindEmptyUiIndex", "ChangeStockItem_RefreshItems", "ChangeListBase_HandlePageStep",
+    "ChangeListBase_UpdatePageCounters", "ChangeListBase_WaitInput", "ChangeRentalBase_ExitUpdate",
+    "ItemDragWindow_SetSlotDisabled", "ItemDragWindow_ExitUpdate", "UiAnim_SetFrameToEnd",
+    "DragIconControl_GetSourceIndex", "DragIconControl_GetTargetIndex", "Heap_AllocDefault",
+    "ButtonActionControl_StateDecideAnim",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -134,6 +143,8 @@ globals = [
     "kFgobjDrawFuncTable",
     # P6b チャットコマンド（vc_CHATPOINT・g_KeyboardGuiStateBase は型が無いので番地の定数で）
     "vc_NUMBERS",
+    # P6c クローゼット（作っている画面の登録 ID と、メニューの番号から登録 ID を引く表）
+    "g_OpeningScreenId", "g_MenuScreenIdTable",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -156,6 +167,8 @@ types = [
     "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf", "ItemSelectWindow",
     "BsMenuItem", "AcnlItemSelectSystemPrefixF010", "AcnlItemSelectRowF010", "AcnlItemOptionDescriptorF010",
     "TextManager", "GohanNativeDate",
+    "AcnlBsMenuChestPrefixF006", "AcnlChangeStockItemPrefixF006", "ItemDragWindow", "DragIconControl",
+    "AcnlDragControlPrefixF010", "ButtonActionNode",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -1030,5 +1043,162 @@ length = 4
 [[checks]]
 name = "ChatResetButtons"
 function = "ButtonActionControl_ResetAllButtons"
+offset = 0
+length = 4
+
+# P6c クローゼット: タンスの Ctor（印を付ける）、持ち物を読む（生の 4 B）、タンスの品を書く（持ち物へそのまま）、
+# ページの関数（先頭が PC 相対の LDR なので 2 語目の PUSH に入れる。r2 は先頭の LDR が入れた値のまま元へ渡す）。
+[[hooks]]
+name = "ClosetCtor"
+function = "BsMenuChest_Ctor"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "ClosetPocketRead"
+function = "Inventory_GetSlot"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "ClosetWriteItem"
+function = "BsMenuChest_SetItemAtUiIndex"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "ClosetPageStep"
+function = "ChangeListBase_HandlePageStep"
+offset = 4
+length = 4
+
+[[checks]]
+name = "ClosetPageEntry"
+function = "ChangeListBase_HandlePageStep"
+offset = 0
+length = 4
+[[checks]]
+name = "ClosetCall0"
+function = "BsMenuChest_LoadStep"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall1"
+function = "BsMenuChest_Calc"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall2"
+function = "BsMenuChest_WaitPageOrTab"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall3"
+function = "BsMenuChest_WaitLeave"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall4"
+function = "ChangeStockItem_Ctor"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall5"
+function = "ChangeStockItem_SetupSlots"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall6"
+function = "ChangeStockItem_RefreshItems"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall7"
+function = "ChangeListBase_UpdatePageCounters"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall8"
+function = "ChangeRentalBase_ExitUpdate"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall9"
+function = "ItemDragWindow_SetSlotDisabled"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall10"
+function = "ItemDragWindow_ExitUpdate"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall11"
+function = "UiAnim_SetFrameToEnd"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall12"
+function = "DragIconControl_GetSourceIndex"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall13"
+function = "DragIconControl_GetTargetIndex"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall14"
+function = "Heap_AllocDefault"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall15"
+function = "Actor_RequestDestroy"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall16"
+function = "SsysMaLayoutNode_FindPane"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall17"
+function = "Save_GetCurrentPlayer"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall18"
+function = "BsMenuBg_StartLeave"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall19"
+function = "BsMenuTab_ChangeState"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ClosetCall20"
+function = "Game_PlaySound"
 offset = 0
 length = 4

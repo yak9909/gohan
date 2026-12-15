@@ -29,6 +29,8 @@ template <std::size_t N> class WriteLog {
             std::memcpy(s.address, s.old, s.bytes);
         }
     }
+    // 書いた先がもう無い（ゲームが破棄した）時に、戻さずに控えを捨てる。
+    void Forget() { count_ = 0; }
     std::size_t Count() const { return count_; }
     static constexpr std::size_t Capacity() { return N; }
   private:
