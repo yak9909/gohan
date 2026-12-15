@@ -205,7 +205,7 @@ void WatchPreview() {
     } else if (s.ready) preview_noticed = s.id;
 }
 
-void ShowList() {
+bool ShowList() {
     std::vector<ui::lists::Row> rows;
     for (auto id : kinds) {
         char prefix[8];
@@ -214,9 +214,11 @@ void ShowList() {
         const int message = town::NameMessage(id);
         rows.push_back({town::NameOf(id), message < 0 ? 0u : std::uint32_t(message) + 1, prefix, {}});
     }
-    ui::native_panels::Catalog().Show(std::move(rows), "STR_Fobj_name", false, false);
+    // チャットの上に重ねた一覧（チャットコマンド）が残っている間は出せない。
+    if (!ui::native_panels::Catalog().Show(std::move(rows), "STR_Fobj_name", false, false)) return false;
     ui::native_panels::Catalog().Select(int(kind));
     list_shown = int(kind);
+    return true;
 }
 
 void StopVisuals() {
@@ -259,7 +261,17 @@ menu::Result Start(bool quiet) {
     world::Highlight::Clear();
     running = true;
     UpdateTiles();
-    ShowList();
+    if (!ShowList()) {
+        // 一覧はほかの持ち主の物なので閉じない（StopVisuals は使わない）。
+        game::field_camera::Release(&owner_token);
+        world::UnitCursor::Desired(&owner_token, false, {});
+        world::UnitCursor::Release(&owner_token);
+        world::Highlight::Clear();
+        selected = hover_shown = -1;
+        running = false;
+        Error("別のリストを使用中です");
+        return menu::Result::Busy;
+    }
     UpdateLabels();
     return menu::Result::Ok;
 }

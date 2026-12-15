@@ -43,7 +43,7 @@ __attribute__((naked, noinline)) void PublishOriginal(std::uint32_t, std::int32_
 }
 
 __attribute__((noinline)) void Send(std::uint32_t ready, std::int32_t result) {
-    if (client && ready == 1 && result == AcnlKeyboard_Submit) {
+    if (client && ready == 1 && result == AcnlKeyboard_Submit && client->active()) {
         char text[100];
         if (ReadText(text, sizeof(text))) {
             const auto take = client->send(text);
@@ -57,7 +57,7 @@ __attribute__((noinline)) void Send(std::uint32_t ready, std::int32_t result) {
 __attribute__((noinline)) int ReturnWait(void *self) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     char text[100];
-    const bool command = client && ReadText(text, sizeof(text)) && client->is_command(text);
+    const bool command = client && client->active() && ReadText(text, sizeof(text)) && client->is_command(text);
     if (!command) return hook.OriginalFunction<int>(self);
     // 島のチャットの数字の制限でコマンドが打てない。コマンドの間だけ外して戻す。
     // 書いた値は元の関数の呼び出しの前に必ずメモリへ出る（呼び出し先が読む大域）。
@@ -134,10 +134,12 @@ void Shutdown() {
 }
 
 bool Open() {
+    // 作り直しの途中などで欄に半端な値が残ることがある。ヒープの中の番地だけ読む。
     auto *mgr = *reinterpret_cast<g_BsMenuMgr_t *>(g_BsMenuMgr_addr);
-    if (!mgr) return false;
+    if (!memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(mgr))) return false;
     auto *chat = At<std::uint8_t *>(mgr, MgrChat);
-    if (!chat || At<std::uintptr_t>(chat, 0) != BsMenuChat_vtable) return false;
+    if (!memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(chat)) || At<std::uintptr_t>(chat, 0) != BsMenuChat_vtable)
+        return false;
     const auto storage = reinterpret_cast<std::uintptr_t>(chat + ChatStorage);
     if (At<std::uintptr_t>(chat, ChatBuffer) != storage || At<std::uint32_t>(chat, ChatCapacity) != 65 ||
         !At<void *>(chat, ChatKeyboard) || !*reinterpret_cast<g_BsSkb_t *>(g_BsSkb_addr)) return false;

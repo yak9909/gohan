@@ -9,8 +9,8 @@
 
 namespace gohan::features::menu_screen::dev_panels {
 namespace {
+bool shown = false; // 開発用の一覧を出している（決定はこの間だけ受け取る）
 menu::Result ToggleCatalog() {
-    static bool shown = false;
     if (shown) ui::native_panels::Catalog().Close();
     else {
         std::vector<ui::lists::Row> rows;
@@ -50,6 +50,8 @@ const menu::Bound bindings[] = {
 };
 } // namespace
 void PollCatalogDecision() {
+    // 一覧はほかの機能（公共事業・チャットコマンド）も使う。自分が出している間だけ決定を取る。
+    if (!shown) return;
     const int n = ui::native_panels::Catalog().TakeDecision();
     if (n >= 0) menu::PostText("選んだ行", std::to_string(n).c_str());
 }

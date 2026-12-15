@@ -8,6 +8,8 @@
 namespace gohan::game::chat {
 enum class Take { NotCommand, Taken, Busy };
 struct CommandClient {
+    // 有効か。偽の間は入力欄を読まずに元の処理を通す。
+    bool (*active)();
     // 「送信」の結果を出す時、入力欄の文字（UTF-8）を渡す。NotCommand なら普通に送る。
     // Taken なら入力欄を空にし、Busy なら残す。どちらも送らずキーボードの待ちへ戻る（チャットは閉じない）。
     Take (*send)(const char *text);

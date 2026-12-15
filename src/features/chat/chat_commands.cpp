@@ -134,7 +134,8 @@ bool KeyboardWait() {
     const bool hot = HandleHotkey();
     return hot || KeyboardPaused();
 }
-const game::chat::CommandClient client{Send, IsCommand};
+bool Active() { return enabled; }
+const game::chat::CommandClient client{Active, Send, IsCommand};
 const game::chat::KeyboardFilter filter{KeyboardWait, KeyboardPaused};
 
 // ---- 一覧 ----
