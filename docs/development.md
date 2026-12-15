@@ -373,7 +373,9 @@ python -m gohan_tools build-sd
 ROM やローカル設定は不要です。`spec/hidden_items.tsv` を検査し、
 `out/sdmc/luma/plugins/gohan/0004000000086200/hidden_items.tsv` と `out/manifest.json` を作ります。
 入力の行を変更せずにコピーし、入出力の SHA-256 を残します。make からは自動実行しません。
-自前のアイコンは次の段の範囲です。
+`gohan.local.toml` の `[hhd] resource_directory` を指すと、その中の `hhd_decorate.arc`（ゴミ箱の部品。
+最大 64 KiB）を検査して `out/sdmc/luma/plugins/gohan/common/` へ写します。未指定なら写さず、前の出力は消します。
+arc はゲームの素材を含むので収録しません。無い時は「手紙アイコン->ゴミ箱」を ON にできません。
 
 | 登録 | P3a 後の数 | 内訳 |
 | --- | ---: | --- |

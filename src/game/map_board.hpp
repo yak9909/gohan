@@ -1,4 +1,5 @@
 #pragma once
+#include "game/choice_window.hpp"
 #include "game/label_content.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/map_mode_list.hpp"
@@ -25,7 +26,7 @@ class MapBoard final : public PanelContent {
     // 範囲の一覧の行（決まった行の番号）。
     enum ListRow : int { RowCopy, RowErase, RowFill, RowMove, RowCancel, ListRows };
     // 一覧へ渡すボタン（押している物）。
-    struct ListKeys { bool a = false, b = false, up = false, down = false, left = false, right = false; };
+    using ListKeys = ChoiceWindow::Keys;
 
     PanelBuild Build() override;
     void Show(bool) override;
@@ -39,13 +40,13 @@ class MapBoard final : public PanelContent {
     void SetChips(std::span<const Want>, int vx, int vy, unsigned carry_frames = 0, unsigned drop_frames = ~0u);
     // 範囲の一覧（ゲームの持ち物の選択窓）。基準はマス (x, y) の中心。出ていれば開かない。
     bool OpenList(int x, int y);
-    bool ListBusy() const;
+    bool ListBusy() const { return list_.Busy(); }
     // 閉じ始める（出ていなければ何もしない）。
-    void CloseList();
+    void CloseList() { list_.Close(); }
     // 毎フレーム（Update の前）: 一覧へ渡すボタン。一覧が出ていない間は使わない。
     void SetListKeys(const ListKeys &keys) { list_keys_ = keys; }
     // 決まった行（取消・窓の外のタッチは −1 のまま）。受け取ったら消える。
-    int TakeListDecision() { const int d = list_decided_; list_decided_ = -1; return d; }
+    int TakeListDecision() { return list_.TakeDecision(); }
     // 盤面の中心（下画面の中心を原点、y は上が正）。組み終わる前は false。
     bool Origin(float &x, float &y) const;
     // 出入りのアニメの途中（タッチを受けない）。
@@ -97,16 +98,8 @@ class MapBoard final : public PanelContent {
     bool name_made_ = false, name_loaded_ = false, name_built_ = false;
     Chip *name_chip_ = nullptr;
     int name_x_ = -1, name_y_ = -1, name_vx_ = 0, name_vy_ = 0;
-    // 範囲の一覧（ゲームの持ち物の選択窓。2,832 B 以上）と、基準のペインの代わり（+72/+76 = 大きさだけ読まれる）。
-    void StepList();
-    float MeasureText(generated::NwLytTextBox *, const std::uint16_t *text, unsigned length);
-    generated::ItemSelectWindow *List() { return reinterpret_cast<generated::ItemSelectWindow *>(list_); }
-    alignas(8) std::uint8_t list_[2880]{};
-    alignas(8) std::uint8_t anchor_pane_[80]{};
-    bool list_made_ = false, list_loaded_ = false, list_built_ = false;
+    ChoiceWindow list_; // 範囲の一覧（ゲームの持ち物の選択窓）
     ListKeys list_keys_{};
-    std::uint32_t list_prev_ = 0, list_hold_[32]{};
-    int list_decided_ = -1;
     unsigned carry_frames_ = 0, drop_frames_ = ~0u;
     unsigned ghost_start_ = 0;
     lyt::ArcLayout group_; // cip_group_00（範囲の枠）

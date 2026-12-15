@@ -1,0 +1,315 @@
+#include "game/pocket_trash.hpp"
+#include "game/game_sound.hpp"
+#include "game/hhd_trash.hpp"
+#include "game/hook_batch.hpp"
+#include "game/memory.hpp"
+#include "game/pocket_screen.hpp"
+#include <CTRPluginFramework.hpp>
+#include <cstring>
+
+// ゴミ箱は、ゲームの「掴んで落とす」部品（group と node）を 1 組作って持ち物のドラッグの制御へ足す。
+// 落とし先の判定・掴みの片付けはゲームが行い、こちらは落とし先が自分の node だった時だけ持ち物を空にする。
+namespace gohan::game::pocket_trash {
+namespace {
+using namespace generated;
+using Screen = BsMenuItem;
+using Control = AcnlDragControlPrefixF010;
+using Node = AcnlPartsDragNodeF012;
+using Group = AcnlDragIconGroupF012;
+using Player = AcnlPlayerInventoryFinanceF010;
+#define CALL(n) reinterpret_cast<n##_t>(n##_addr)
+static_assert(offsetof(Screen, item_drag_window) == 7872 && offsetof(Screen, drag_icon_control) == 41392);
+static_assert(offsetof(Control, source) == 180 && offsetof(Control, groups) == 228 && offsetof(Control, dragging) == 248 &&
+              offsetof(Control, target) == 260);
+static_assert(sizeof(Node) == 304 && sizeof(Group) == 320 && offsetof(Group, registry) == 12 &&
+              offsetof(Group, can_start_drag) == 317);
+static_assert(offsetof(ButtonActionNode, enabled) == 217 && offsetof(SsysMaLayoutNode, draw_info) == 48 &&
+              offsetof(SsysMaLayoutNode, animation_flags) == 252);
+// 持ち物の画面の中: 背景の Layout、手紙の部品、組み立ての段。
+constexpr unsigned BackgroundLayout = 7872 + 36, LetterPart = 41768, BuildStage = 41780;
+constexpr std::uint8_t BuiltStage = 5;
+// 手紙の部品の中: Layout、隠すペイン、手紙のボタン（+12 が当たりのペイン）、閉じている旗。
+constexpr unsigned LetterLayout = 600, LetterRoot = 632, LetterButton = 8664, LetterHidden = 9288;
+constexpr unsigned ButtonHitPane = 12;
+constexpr unsigned NodeFlag221 = 221;        // ボタンの部品の 1 B（ゴミ箱では 0 にする）
+constexpr std::uint8_t ForceMatrix = 4;      // 描画の情報の旗: 見えないペインの子の行列も計算する
+constexpr std::uint8_t Priority = 0x84;      // 持ち物の背景（0x83）の前
+constexpr unsigned ShortcutNone = 19;
+constexpr std::uint32_t MenuInTransition = 0x20;
+constexpr std::uint16_t EmptyItem = 0x7FFE;
+constexpr unsigned RetryFrames = 30, RetireFrames = 3;
+constexpr std::uint32_t SoundOver = 0x0100080B, SoundThrow = 0x01000962, SoundDeleteAll = 0x01000393;
+
+bool wired = false, enabled = false;
+HhdTrash trash;
+ConfirmChoice confirm;
+bool choosing = false, build_failed = false;
+Player *choice_player = nullptr;
+alignas(8) std::uint8_t node_storage[sizeof(Node)], group_storage[sizeof(Group)];
+bool node_made = false, group_made = false;
+// 今の持ち物の画面へ足している間の控え。
+Screen *linked = nullptr;
+NwLytPane *hidden_pane = nullptr;
+bool hidden_was_visible = false, hover = false;
+std::uint8_t letter_was_enabled = 0;
+unsigned idle_frames = 0, retry_frames = 0;
+float center_x = 0, center_y = 0;
+
+Node *OwnNode() { return reinterpret_cast<Node *>(node_storage); }
+Group *OwnGroup() { return reinterpret_cast<Group *>(group_storage); }
+bool IsOwn(const void *node) { return node == node_storage; }
+template <class T> T &At(void *base, unsigned offset) {
+    return *reinterpret_cast<T *>(static_cast<std::uint8_t *>(base) + offset);
+}
+void *Letter(Screen *screen) {
+    void *letter = At<void *>(screen, LetterPart);
+    return memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(letter)) ? letter : nullptr;
+}
+Player *CurrentPlayer() {
+    const auto address = reinterpret_cast<std::uintptr_t>(reinterpret_cast<Player *(*)()>(Save_GetCurrentPlayer_addr)());
+    return memory::IsHeapPointer(address) ? reinterpret_cast<Player *>(address) : nullptr;
+}
+void EmptyPocket(Screen *screen, Player &player, unsigned slot) {
+    const std::uint32_t word = EmptyItem;
+    std::memcpy(&player.pocket[slot], &word, sizeof(word));
+    player.pocket_flags[slot] = 0;
+    reinterpret_cast<int (*)(void *, unsigned)>(vc_LOADICON_addr)(screen->item_drag_window, slot);
+}
+int FinishDrag(Control *control) {
+    // フックの戻り値はゲームの処理が r0 に残した値をそのまま返す。
+    return reinterpret_cast<int (*)(Control *, int, unsigned)>(DragIconControl_FinishDrag_addr)(control, 1, 0);
+}
+void Remove(void *list, void *entry) {
+    CALL(SeadList_Remove)(static_cast<AcnlMenuScreenListF006 *>(list), static_cast<AcnlMenuScreenNodeF006 *>(entry));
+}
+
+// 手紙のボタンを元へ戻し、自分の部品を持ち物の画面から外す。画面がもう無ければ控えだけ捨てる。
+void Unlink(Screen *alive) {
+    if (linked && alive == linked) {
+        auto *control = &alive->drag_icon_control;
+        if (IsOwn(control->source) || IsOwn(control->target)) {
+            const auto *vt = static_cast<const std::uintptr_t *>(control->nodes.vptr);
+            reinterpret_cast<void (*)(Control *)>(vt[3])(control); // 掴みをやめる
+        }
+        Remove(&control->nodes, OwnNode());
+        Remove(&control->groups, &OwnGroup()->registry);
+        if (hidden_pane) lyt::SetVisible(hidden_pane, hidden_was_visible);
+        if (void *letter = Letter(alive)) At<std::uint8_t>(letter, LetterButton + 217) = letter_was_enabled;
+    }
+    linked = nullptr;
+    hidden_pane = nullptr;
+    hover = false;
+}
+void Free() {
+    trash.Detach();
+    // 部品の破棄（仮想表の先頭）。部品が持つアニメは Layout より先に外れる。
+    const auto destroy = [](void *object) { (**reinterpret_cast<void (***)(void *)>(object))(object); };
+    if (node_made) destroy(node_storage);
+    if (group_made) destroy(group_storage);
+    node_made = group_made = false;
+    trash.Reset();
+}
+bool BuildParts() {
+    if (trash.Ready() && node_made && group_made) return true;
+    if (!trash.Build(SharedTrashFile().Data(), Priority)) return false;
+    CALL(DragIconGroup_Ctor)(reinterpret_cast<AcnlDragIconGroupF010 *>(group_storage));
+    group_made = true;
+    CALL(PartsDragIconNode_Ctor)(reinterpret_cast<AcnlPartsDragNodeF010 *>(node_storage));
+    node_made = true;
+    // 1 番目 = 資源の器、2 番目 = Layout。残り（ペイン・アニメの名前）は無し。
+    const std::uint32_t setup[11] = {static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(trash.Arc().Reader())),
+                                     static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(trash.Layout().Node()))};
+    reinterpret_cast<void (*)(Group *, const std::uint32_t *)>(DragIconGroup_Setup_addr)(OwnGroup(), setup);
+    OwnGroup()->can_start_drag = 0; // ゴミ箱自身は掴めない。押すことと品を受け取ることは残す
+    AcnlButtonNodeSetupF011 button{};
+    button.hit_pane = trash.HitPane();
+    button.index = ShortcutNone;
+    CALL(ButtonActionNode_SetPanes)(node_storage, &button);
+    CALL(DragIconGroup_AddNode)(OwnGroup(), OwnNode(), nullptr);
+    reinterpret_cast<ButtonActionNode *>(node_storage)->enabled = 1;
+    node_storage[NodeFlag221] = 0;
+    return true;
+}
+bool Link(Screen *screen, void *letter) {
+    if (linked) return true;
+    auto *pane = At<NwLytPane *>(letter, LetterRoot);
+    if (!pane) return false;
+    hidden_pane = pane;
+    hidden_was_visible = (pane->flags & 1u) != 0;
+    letter_was_enabled = At<std::uint8_t>(letter, LetterButton + 217);
+    // 足す関数は group の node を制御へ移す。前の画面で移した後なら、空の group へ node を戻してから足す。
+    if (!OwnGroup()->nodes.head)
+        CALL(SeadList_PushBack)(&OwnGroup()->nodes, reinterpret_cast<AcnlMenuScreenNodeF006 *>(node_storage));
+    CALL(DragIconControl_AppendIconGroup)(&screen->drag_icon_control, reinterpret_cast<AcnlDragIconGroupF010 *>(group_storage));
+    linked = screen;
+    trash.Play(HhdTrash::Motion::In);
+    return true;
+}
+// 手紙のボタンを隠し、その真ん中へゴミ箱を置く。
+void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
+    // 不透明度は子へ継がれないペインがあるので、可視の旗で手紙の部品ごと止める。
+    At<std::uint8_t>(letter, LetterButton + 217) = 0;
+    lyt::SetVisible(hidden_pane, false);
+    // 見えないペインの子は行列も計算されない。入場の途中の位置が残らないよう、計算させて親の移動に付いて動かす。
+    auto *background = &At<SsysMaLayoutNode>(screen, BackgroundLayout);
+    auto *layout = &At<SsysMaLayoutNode>(letter, LetterLayout);
+    CALL(nw_lyt_Layout_AnimatePanes)(reinterpret_cast<std::uint8_t *>(layout) + 16, layout->animation_flags & ~1u);
+    const std::uint8_t saved = background->draw_info.flags;
+    background->draw_info.flags = saved | ForceMatrix;
+    CALL(vc_ACSYSTEM_DATA2)(background);
+    background->draw_info.flags = saved;
+    AcnlUiRectF005 rect;
+    CALL(nwlyt_Pane_GetLocalRect)(&rect, letter_hit);
+    const AcnlUiPoint3F005 middle{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f, 0.0f};
+    AcnlUiPoint3F005 world;
+    CALL(Mtx34_TransformPoint)(&world, reinterpret_cast<const AcnlUiMtx34F005 *>(&letter_hit->global_mtx), &middle);
+    center_x = world.x;
+    center_y = world.y;
+    trash.Center(center_x, center_y);
+}
+
+// ---- フック ----
+__attribute__((noinline)) int WaitInput(Screen *screen) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (linked && screen == linked && screen == ActivePocketScreen()) {
+        auto *control = &screen->drag_icon_control;
+        const bool decided = CALL(ButtonActionControl_IsDecided)(control);
+        const bool from = IsOwn(control->source), to = IsOwn(control->target);
+        if (decided && !enabled && (from || to)) return FinishDrag(control);
+        if (decided && to) {
+            const unsigned slot = static_cast<unsigned>(
+                CALL(DragIconControl_GetSourceIndex)(reinterpret_cast<AcnlDragEndpointsF008 *>(control)));
+            auto *player = CurrentPlayer();
+            if (slot < 16 && player) {
+                EmptyPocket(screen, *player, slot);
+                trash.Play(HhdTrash::Motion::Ok);
+                hover = false;
+                // 品が無くなるとゲームの片付けの音は鳴らないので、ここで鳴らす。
+                sound::Play(SoundThrow);
+            }
+            // 手紙など持ち物の枠以外は捨てず、掴みだけ解いて元へ戻す。
+            return FinishDrag(control);
+        }
+        if (decided && from && !control->target) {
+            FinishDrag(control);
+            if (!choosing && confirm.Open(center_x, center_y, u"全て削除", SoundDeleteAll)) {
+                choosing = true;
+                choice_player = CurrentPlayer();
+            }
+            return 0;
+        }
+    }
+    return hook.OriginalFunction<int>(screen);
+}
+__attribute__((noinline)) int Update(Screen *screen) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    // 確認を出している間は、持ち物の画面の更新を止める。
+    if (choosing && screen == linked && screen == ActivePocketScreen() &&
+        !(*reinterpret_cast<const std::uint32_t *>(vc_MENU_FLAGS_addr) & MenuInTransition))
+        return 2;
+    return hook.OriginalFunction<int>(screen);
+}
+__attribute__((noinline)) int Dispose(Screen *screen) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    // 手紙の部品とドラッグの制御が破棄される前に外す。画面は一覧から外れていても、まだ生きている。
+    if (linked && screen == linked) Unlink(screen);
+    return hook.OriginalFunction<int>(screen);
+}
+const HookSpec hooks[] = {
+    {{PocketTrashWait_addr, PocketTrashWait_len, PocketTrashWait_crc32}, reinterpret_cast<std::uintptr_t>(WaitInput), HookKind::Mitm},
+    {{PocketTrashUpdate_addr, PocketTrashUpdate_len, PocketTrashUpdate_crc32}, reinterpret_cast<std::uintptr_t>(Update), HookKind::Mitm},
+    {{PocketTrashDispose_addr, PocketTrashDispose_len, PocketTrashDispose_crc32}, reinterpret_cast<std::uintptr_t>(Dispose), HookKind::Mitm},
+};
+const CodeCheck checks[] = {
+    {PocketTrashCall1_addr, PocketTrashCall1_len, PocketTrashCall1_crc32},
+    {PocketTrashCall2_addr, PocketTrashCall2_len, PocketTrashCall2_crc32},
+    {PocketTrashCall3_addr, PocketTrashCall3_len, PocketTrashCall3_crc32},
+    {PocketTrashCall4_addr, PocketTrashCall4_len, PocketTrashCall4_crc32},
+    {PocketTrashCall5_addr, PocketTrashCall5_len, PocketTrashCall5_crc32},
+    {PocketTrashCall6_addr, PocketTrashCall6_len, PocketTrashCall6_crc32},
+    {PocketTrashCall7_addr, PocketTrashCall7_len, PocketTrashCall7_crc32},
+    {PocketTrashCall8_addr, PocketTrashCall8_len, PocketTrashCall8_crc32},
+    {PocketTrashCall9_addr, PocketTrashCall9_len, PocketTrashCall9_crc32},
+    {PocketTrashCall10_addr, PocketTrashCall10_len, PocketTrashCall10_crc32},
+    {PocketTrashCall11_addr, PocketTrashCall11_len, PocketTrashCall11_crc32},
+};
+HookBatch batch(NativeHookBackend(), hooks);
+
+void StepChoice(const Input &in, Screen *screen, bool context) {
+    if (!choosing) return;
+    const bool valid = context && screen == linked && choice_player && CurrentPlayer() == choice_player;
+    confirm.Step(valid, in.keys, in.touching, in.x, in.y);
+    if (confirm.Busy()) return;
+    choosing = false;
+    if (confirm.TakeResult() != ConfirmChoice::Result::Yes || !valid) return;
+    for (unsigned i = 0; i < 16; ++i) EmptyPocket(screen, *choice_player, i);
+    trash.Play(HhdTrash::Motion::Ok);
+    sound::Play(SoundThrow);
+}
+} // namespace
+
+Result Wire() {
+    if (wired) return Result::Ok;
+    if (!VerifyNative(checks)) return Result::Unsupported;
+    const auto result = batch.Wire();
+    wired = result == Result::Ok;
+    return result;
+}
+void Enable(bool on) {
+    enabled = on && wired;
+    build_failed = false;
+}
+Output Step(const Input &in) {
+    Output out;
+    if (!wired) return out;
+    auto *screen = ActivePocketScreen();
+    const bool context = screen && screen->state_calc_fn == BsMenuItem_WaitInput_Calc_addr && !screen->state_calc_adj &&
+                         !in.menu_visible;
+    StepChoice(in, screen, context);
+    void *letter = screen ? Letter(screen) : nullptr;
+    auto *letter_hit = letter ? At<NwLytPane *>(letter, LetterButton + ButtonHitPane) : nullptr;
+    const bool valid = enabled && letter && letter_hit && At<std::uint8_t>(screen, BuildStage) >= BuiltStage &&
+                       screen->state_calc_fn != BsMenuItem_CloseUpdate_addr && !At<std::uint8_t>(letter, LetterHidden);
+    out.choosing = choosing;
+    if (!valid || (linked && screen != linked)) {
+        Unlink(screen && screen == linked ? screen : nullptr);
+        retry_frames = 0;
+        if (++idle_frames >= RetireFrames && trash.Touched()) Free(); // 描くのをやめて数フレーム後に返す
+        return out;
+    }
+    if (retry_frames) { --retry_frames; return out; }
+    if (!BuildParts()) {
+        // 入場の時だけヒープが足りないことがある。項目は ON のまま、少し後に組み直す。
+        Free();
+        retry_frames = RetryFrames;
+        out.build_failed = !build_failed;
+        build_failed = true;
+        return out;
+    }
+    build_failed = false;
+    idle_frames = 0;
+    if (!Link(screen, letter)) return out;
+    Follow(screen, letter, letter_hit);
+    const auto *control = &screen->drag_icon_control;
+    const bool over = IsOwn(control->target) || (IsOwn(control->source) && !control->dragging);
+    // 捨てるアニメの途中は替えない。
+    if ((trash.Current() != HhdTrash::Motion::Ok || trash.Done()) && over != hover) {
+        trash.Play(over ? HhdTrash::Motion::On : HhdTrash::Motion::Off);
+        if (over) sound::Play(SoundOver);
+        hover = over;
+    }
+    trash.Step();
+    trash.Draw();
+    return out;
+}
+void Shutdown() {
+    enabled = false;
+    choosing = false;
+    confirm.Shutdown();
+    Unlink(linked && linked == ActivePocketScreen() ? linked : nullptr);
+    trash.Detach();
+    batch.Shutdown();
+    wired = false;
+}
+#undef CALL
+} // namespace gohan::game::pocket_trash
