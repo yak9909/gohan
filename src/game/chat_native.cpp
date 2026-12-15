@@ -21,6 +21,9 @@ constexpr unsigned ChatLimit = 32;
 // キーボードの送信・取消などのボタン（+920 が押下の制御）。
 constexpr unsigned KeyboardButtons[] = {1416, 1420, 1424};
 constexpr unsigned ButtonControl = 920;
+// キーボードの +4424 が立っていれば、ボタンの結果をメニューの入力の結果にも書く（タブがチャットの終わりに読む）。
+// +4580 は押したボタンの結果（送信 2・取消 1）。
+constexpr unsigned KeyboardTabNotice = 4424, KeyboardResult = 4580;
 // 入力の制限のうち、コマンドの間だけ外す旗（数字の制限）。
 constexpr std::uint32_t NumberLimits = 0x30;
 
@@ -165,7 +168,14 @@ void SetText(const char16_t *text) {
     if (text) tm->cursor = tm->length;
 }
 void Cancel() {
-    if (Open()) PublishOriginal(1, AcnlKeyboard_Cancel);
+    if (!Open()) return;
+    // キーボードの取消のボタンと同じ順で知らせる。結果 1 を出すだけでは、メニューの入力の結果が送信の 1
+    // （起動時は 2）のまま残り、チャットの終わりを待つタブが「チャットから戻る」へ進まず、タブの決定を待ち続ける。
+    if (auto *keyboard = static_cast<std::uint8_t *>(*reinterpret_cast<g_BsSkb_t *>(g_BsSkb_addr))) {
+        if (At<std::uint8_t>(keyboard, KeyboardTabNotice)) *reinterpret_cast<g_MenuInputResult_t *>(g_MenuInputResult_addr) = 0;
+        At<std::int32_t>(keyboard, KeyboardResult) = AcnlKeyboard_Cancel;
+    }
+    PublishOriginal(1, AcnlKeyboard_Cancel);
 }
 bool Retired() {
     auto *mgr = *reinterpret_cast<g_BsMenuMgr_t *>(g_BsMenuMgr_addr);

@@ -62,5 +62,7 @@ class CatalogContent final : public PanelContent {
     bool extras_ = false, setup_ = false, kind_made_ = false, shown_ = false, started_ = false, front_ = false;
     int decision_ = -1;
     void *confirmed_node_ = nullptr; // A で決めた行の部品。決定のアニメの完了で二重に取らない
+    void *selected_node_ = nullptr;  // 見た目を付けている選択中の行の部品
+    bool InputLocked() const;
 };
 }
