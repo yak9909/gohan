@@ -91,8 +91,39 @@ static void TestLeaseAroundMenu() {
     assert(g.Step(p) == LeaseCommand::Resume && g.Restoring() && !g.Holding());
 }
 
+// クローゼットからチャットへ戻る: 隠したまま持ち主を返して手渡す（地図とタブを戻さない）。
+static void TestHandOver() {
+    ui::LeaseMachine m;
+    auto p = Field();
+    m.Step(p); p.map_present = false; p.hide_done = true; p.field_ready = false; m.Step(p); m.Step(p);
+    assert(m.Hidden() && m.Holding());
+    // ゲームの画面（チャット）がタブを出さずに開いている。持ち主を返すのと同じフレームで手渡す。
+    p.owners = 0; p.menu_open = true; p.tab_settled = true;
+    m.HandOver();
+    assert(m.Step(p) == LeaseCommand::None && m.Stage() == LeaseStage::Shown && m.Restored() && !m.Holding());
+    assert(m.Drained());
+    // その後、チャットが普通に終わってゲームが地図同期タブ入場をしても止めない・戻す命令も出さない。
+    p.menu_open = false; p.field_ready = false; p.tab_settled = false;
+    for (int i = 0; i < 5; ++i) assert(m.Step(p) == LeaseCommand::None && !m.Holding());
+    p.map_present = true; p.field_ready = true; p.tab_settled = true;
+    assert(m.Step(p) == LeaseCommand::None && m.Stage() == LeaseStage::Shown);
+    // ほかの持ち主が残っていれば手渡さない（従来どおり隠したまま）。
+    ui::LeaseMachine k; p = Field();
+    k.Step(p); p.map_present = false; p.hide_done = true; p.field_ready = false; k.Step(p); k.Step(p);
+    k.HandOver();
+    assert(k.Step(p) == LeaseCommand::None && k.Stage() == LeaseStage::Hidden);
+    // 手渡しの印は一度きり。後で持ち主が全部いなくなれば従来どおり戻す。
+    p.owners = 0;
+    assert(k.Step(p) == LeaseCommand::Restore);
+    // Hidden でない時の手渡しは何もしない。
+    ui::LeaseMachine s; p = Field(); p.owners = 0;
+    s.HandOver();
+    assert(s.Step(p) == LeaseCommand::None && s.Stage() == LeaseStage::Shown);
+}
+
 int main() {
     TestScreen();
     TestLeaseAroundMenu();
+    TestHandOver();
     std::puts("test_chat_screen: OK");
 }

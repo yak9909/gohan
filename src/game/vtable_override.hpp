@@ -27,6 +27,8 @@ template <std::size_t Slots, std::size_t Edits = 8> class VtableOverride {
         return installed_;
     }
     void Restore() { log_.Restore(); installed_ = false; edits_ = 0; slot_ = nullptr; }
+    // 対象をゲームが破棄した（自分で元の表へ戻してから破棄を呼んだ）時に、書き戻さずに手放す。
+    void Forget() { log_.Forget(); installed_ = false; edits_ = 0; slot_ = nullptr; }
     bool Active() const { return installed_; }
     std::uintptr_t Slot(std::size_t i) const { return copy_[i + 2]; }
     std::uintptr_t Original() const { return original_; }

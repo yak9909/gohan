@@ -13,6 +13,13 @@ struct AcnlUiAnimStorageF010;
 struct AcnlDragIconGroupF010;
 struct AcnlPartsDragNodeF010;
 struct AcnlDragControlPrefixF010;
+struct NwLytAnimTransform;
+struct UiAnim;
+struct DragIconControl;
+struct ItemDragWindow;
+struct AcnlBsMenuChestPrefixF006;
+struct AcnlChangeStockItemPrefixF006;
+struct AcnlDragEndpointsF008;
 struct AcnlEncryptedValueF010;
 struct ItemID;
 struct ItemParamRecord;
@@ -44,7 +51,6 @@ struct CameraViewPrefix;
 struct CellPhoneKeyCycle;
 struct NwLytPaneLink;
 struct NwLytAnimationLinkList;
-struct NwLytAnimTransform;
 struct NwLytAnimationLink;
 struct NwLytDrawContext;
 struct NwLytDrawInfoVtable;
@@ -65,7 +71,6 @@ struct NwLytPaneVtable;
 struct NwLytPane;
 struct SsysMaLayoutNodeVtable;
 struct SsysMaLayoutNode;
-struct UiAnim;
 struct CommonScrollBar;
 struct DropData;
 struct FgobjDrawFuncPmf;
@@ -107,13 +112,6 @@ struct SsysMaLayoutList;
 struct SsysMaLayoutMgr;
 struct T022_GraphicMemoryMgrPrefix;
 struct TextManager;
-
-enum AcnlCatalogSoundId_F015 : std::uint32_t
-{
-  ACNL_SE_SYS_BOOK_ICON_SELECTED_F015 = 0x1000413,
-  ACNL_SE_SYS_CTLG_TOP_BTN_SELECTED_F015 = 0x100046C,
-};
-static_assert(sizeof(AcnlCatalogSoundId_F015) == 4);
 
 #pragma pack(push, 2)
 struct AcnlMenuScreenNodeF006
@@ -204,6 +202,179 @@ struct AcnlDragControlPrefixF010
   std::uint8_t dragging;
   std::uint8_t unknown249[11];
   AcnlPartsDragNodeF010 *target;
+};
+#pragma pack(pop)
+
+struct NwLytAnimTransform;
+
+#pragma pack(push, 4)
+
+struct UiAnim
+{
+  void *vptr;
+  float total_frames;
+  float cur_time;
+  float prev_time;
+  float rate;
+  std::uint8_t flags;
+  std::uint8_t unk_15[3];
+  NwLytAnimTransform *transform;
+  std::uint8_t bound;
+  std::uint8_t unk_1D[1];
+  std::uint16_t content_count;
+  void *content_work;
+  std::uint8_t unk_24[4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct DragIconControl
+{
+  AcnlDragControlPrefixF010 base;
+  std::uint8_t unknown_264[16];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct ItemDragWindow
+{
+  void *vtable;
+  const char *state_name;
+  std::uint8_t state_active;
+  std::uint8_t unknown_9[3];
+  void *state_calc;
+  int state_adjust;
+  unsigned int state_frames;
+  std::uint8_t state_changed;
+  std::uint8_t unknown_25[3];
+  void *state_table;
+  unsigned int state_count;
+  std::uint8_t layout[332];
+  std::uint8_t layout_2[332];
+  std::uint8_t arc_readers[1168];
+  UiAnim anims_a[3];
+  UiAnim *active_anim;
+  UiAnim anims_b[5];
+  std::uint8_t item_nodes[14016];
+  std::uint8_t parts_nodes[1216];
+  std::uint8_t variant_nodes[14656];
+  std::uint8_t unknown_32080[1440];
+  DragIconControl drag_control;
+  std::uint8_t unknown_33800[41];
+  std::uint8_t use_variant_nodes;
+  std::uint8_t unknown_33842[54];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlBsMenuChestPrefixF006
+{
+  void *vtable;
+  std::uint8_t unknown_4[4];
+  unsigned int menu_id;
+  std::uint8_t unknown_12[28];
+  void *state_vtable;
+  const char *state_name;
+  std::uint8_t state_active;
+  std::uint8_t unknown_49[3];
+  void *state_calc;
+  int state_adjust;
+  unsigned int state_frames;
+  std::uint8_t state_changed;
+  std::uint8_t unknown_65[3];
+  void *state_table;
+  unsigned int state_count;
+  void *cabinet;
+  ItemDragWindow item_drag_window;
+  DragIconControl drag_control;
+  std::uint8_t choice_window[3172];
+  std::uint8_t item_name_window[1264];
+  int hovered_index;
+  int named_index;
+  std::uint8_t input_locked;
+  std::uint8_t unknown_38701[3];
+  unsigned int build_step;
+};
+#pragma pack(pop)
+
+enum AcnlCatalogSoundId_F015 : std::uint32_t
+{
+  ACNL_SE_SYS_BOOK_ICON_SELECTED_F015 = 0x1000413,
+  ACNL_SE_SYS_CTLG_TOP_BTN_SELECTED_F015 = 0x100046C,
+};
+static_assert(sizeof(AcnlCatalogSoundId_F015) == 4);
+
+#pragma pack(push, 2)
+struct AcnlChangeStockItemPrefixF006
+{
+  void *vtable;
+  const char *base_state_name;
+  std::uint8_t base_state_active;
+  std::uint8_t unknown_9[3];
+  void *base_state_calc;
+  int base_state_adjust;
+  unsigned int base_state_frames;
+  std::uint8_t base_state_changed;
+  std::uint8_t unknown_25[3];
+  void *base_state_table;
+  unsigned int base_state_count;
+  const char *base_layout_name;
+  std::uint8_t arc_reader[584];
+  std::uint8_t base_layout[332];
+  std::uint8_t in_anim[40];
+  std::uint8_t out_anim[40];
+  std::uint8_t base_controls[1584];
+  unsigned int base_build_step;
+  void *state_vtable;
+  const char *state_name;
+  std::uint8_t state_active;
+  std::uint8_t unknown_2633[3];
+  void *state_calc;
+  int state_adjust;
+  unsigned int state_frames;
+  std::uint8_t state_changed;
+  std::uint8_t unknown_2649[3];
+  void *state_table;
+  unsigned int state_count;
+  const char *slot_layout_name;
+  const char **tab_groups;
+  const char *slot_position_name;
+  std::uint8_t slot_layout[332];
+  std::uint8_t animations[360];
+  void *active_scroll_anim;
+  std::uint8_t unknown_3368[8];
+  void *slot_root_pane;
+  std::uint8_t tab_and_page_nodes[1824];
+  std::uint8_t tab_controls[320];
+  std::uint8_t page_controls[320];
+  std::uint8_t total_page_text[196];
+  std::uint8_t current_page_text[196];
+  unsigned int current_tab;
+  unsigned int page_by_tab[4];
+  unsigned int page_count;
+  unsigned int controls_index_base;
+  unsigned int page_sound;
+  unsigned int chosen_control;
+  std::uint8_t tabs_enabled;
+  std::uint8_t unknown_6273[3];
+  unsigned int build_step;
+  std::uint8_t item_widgets[8760];
+  std::uint8_t item_cursor[480];
+  std::uint8_t setup_done;
+  std::uint8_t unknown_15521[3];
+  unsigned int item_index_base;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlDragEndpointsF008
+{
+  std::uint8_t unknown_0[180];
+  void *source_node;
+  std::uint8_t unknown_184[76];
+  void *target_node;
 };
 #pragma pack(pop)
 
@@ -742,8 +913,6 @@ struct NwLytAnimationLinkList
 };
 #pragma pack(pop)
 
-struct NwLytAnimTransform;
-
 #pragma pack(push, 1)
 
 struct NwLytAnimationLink
@@ -1096,26 +1265,6 @@ struct SsysMaLayoutNode
   std::uint8_t unk_122[18];
   unsigned int display;
   std::uint8_t unk_138[20];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-
-struct UiAnim
-{
-  void *vptr;
-  float total_frames;
-  float cur_time;
-  float prev_time;
-  float rate;
-  std::uint8_t flags;
-  std::uint8_t unk_15[3];
-  NwLytAnimTransform *transform;
-  std::uint8_t bound;
-  std::uint8_t unk_1D[1];
-  std::uint16_t content_count;
-  void *content_work;
-  std::uint8_t unk_24[4];
 };
 #pragma pack(pop)
 
@@ -1883,7 +2032,7 @@ inline constexpr std::uintptr_t Field_GrowUpWiltSaplingToItem3_addr = 0x00316345
 // プロトタイプ未設定
 inline constexpr std::uintptr_t Field_GrowUpWiltSaplingToItem4_addr = 0x003163C5;
 
-// プロトタイプ未設定
+using Save_GetCurrentPlayer_t = AcnlPlayerSave * (*)();
 inline constexpr std::uintptr_t Save_GetCurrentPlayer_addr = 0x002FB900;
 
 // プロトタイプ未設定
@@ -1982,7 +2131,7 @@ inline constexpr std::uintptr_t nwlyt_Picture_DrawToCommandList_addr = 0x0073CB5
 // プロトタイプ未設定
 inline constexpr std::uintptr_t DrawCtx_FlushBatch_addr = 0x004B8360;
 
-// プロトタイプ未設定
+using BsMenuTab_WaitChatEndUpdate_t = void (*)(void *self);
 inline constexpr std::uintptr_t BsMenuTab_WaitChatEndUpdate_addr = 0x006D5510;
 
 using ChatWindow_ConsumeInputResult_t = int (*)(void *self);
@@ -2558,6 +2707,84 @@ inline constexpr std::uintptr_t Room_HasFlags_addr = 0x002F75E4;
 using ButtonActionControl_ResetAllButtons_t = void (*)(void *control);
 inline constexpr std::uintptr_t ButtonActionControl_ResetAllButtons_addr = 0x002F6E40;
 
+using BsMenuChest_Ctor_t = AcnlBsMenuChestPrefixF006 * (*)(AcnlBsMenuChestPrefixF006 *self);
+inline constexpr std::uintptr_t BsMenuChest_Ctor_addr = 0x001C42D4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsMenuChest_Dtor_addr = 0x001C4408;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsMenuChest_DeletingDtor_addr = 0x001C4380;
+
+using BsMenuChest_LoadStep_t = int (*)(AcnlBsMenuChestPrefixF006 *self, void *allocator);
+inline constexpr std::uintptr_t BsMenuChest_LoadStep_addr = 0x001C3BCC;
+
+using BsMenuChest_Calc_t = int (*)(AcnlBsMenuChestPrefixF006 *self);
+inline constexpr std::uintptr_t BsMenuChest_Calc_addr = 0x001C3F54;
+
+using BsMenuChest_SetItemAtUiIndex_t = int (*)(AcnlBsMenuChestPrefixF006 *self, unsigned int ui_index, const ItemID *item);
+inline constexpr std::uintptr_t BsMenuChest_SetItemAtUiIndex_addr = 0x001C4238;
+
+using BsMenuChest_WaitInput_t = int (*)(AcnlBsMenuChestPrefixF006 *self);
+inline constexpr std::uintptr_t BsMenuChest_WaitInput_addr = 0x001C32F4;
+
+using BsMenuChest_WaitPageOrTab_t = void (*)(AcnlBsMenuChestPrefixF006 *self);
+inline constexpr std::uintptr_t BsMenuChest_WaitPageOrTab_addr = 0x001C38A0;
+
+using BsMenuChest_WaitLeave_t = int (*)(AcnlBsMenuChestPrefixF006 *self);
+inline constexpr std::uintptr_t BsMenuChest_WaitLeave_addr = 0x001C3214;
+
+using ChangeStockItem_Ctor_t = AcnlChangeStockItemPrefixF006 * (*)(AcnlChangeStockItemPrefixF006 *self);
+inline constexpr std::uintptr_t ChangeStockItem_Ctor_addr = 0x00297BDC;
+
+using ChangeStockItem_SetupSlots_t = int (*)(AcnlChangeStockItemPrefixF006 *self, unsigned int ui_base, void *slot_binding);
+inline constexpr std::uintptr_t ChangeStockItem_SetupSlots_addr = 0x00297980;
+
+using ChangeStockItem_GetItem_t = ItemID * (*)(AcnlChangeStockItemPrefixF006 *self, unsigned int ui_index);
+inline constexpr std::uintptr_t ChangeStockItem_GetItem_addr = 0x0071A0B8;
+
+using ChangeStockItem_SetItem_t = void * (*)(AcnlChangeStockItemPrefixF006 *self, unsigned int ui_index, const ItemID *item);
+inline constexpr std::uintptr_t ChangeStockItem_SetItem_addr = 0x00297B28;
+
+using ChangeStockItem_FindEmptyUiIndex_t = int (*)(AcnlChangeStockItemPrefixF006 *self);
+inline constexpr std::uintptr_t ChangeStockItem_FindEmptyUiIndex_addr = 0x002978E8;
+
+using ChangeStockItem_RefreshItems_t = int (*)(AcnlChangeStockItemPrefixF006 *self);
+inline constexpr std::uintptr_t ChangeStockItem_RefreshItems_addr = 0x00297BA0;
+
+using ChangeListBase_HandlePageStep_t = int (*)(AcnlChangeStockItemPrefixF006 *self, unsigned int ui_index);
+inline constexpr std::uintptr_t ChangeListBase_HandlePageStep_addr = 0x00267A50;
+
+using ChangeListBase_UpdatePageCounters_t = int (*)(AcnlChangeStockItemPrefixF006 *self);
+inline constexpr std::uintptr_t ChangeListBase_UpdatePageCounters_addr = 0x00267660;
+
+using ChangeListBase_WaitInput_t = int (*)(void *self);
+inline constexpr std::uintptr_t ChangeListBase_WaitInput_addr = 0x00267878;
+
+using ChangeRentalBase_ExitUpdate_t = int (*)(void *self);
+inline constexpr std::uintptr_t ChangeRentalBase_ExitUpdate_addr = 0x002B79C4;
+
+using ItemDragWindow_SetSlotDisabled_t = int (*)(ItemDragWindow *window, int slot, int disabled);
+inline constexpr std::uintptr_t ItemDragWindow_SetSlotDisabled_addr = 0x0026F030;
+
+using ItemDragWindow_ExitUpdate_t = int (*)(ItemDragWindow *self);
+inline constexpr std::uintptr_t ItemDragWindow_ExitUpdate_addr = 0x0026EC94;
+
+using UiAnim_SetFrameToEnd_t = void (*)(UiAnim *self);
+inline constexpr std::uintptr_t UiAnim_SetFrameToEnd_addr = 0x00568928;
+
+using DragIconControl_GetSourceIndex_t = int (*)(struct AcnlDragEndpointsF008 *control);
+inline constexpr std::uintptr_t DragIconControl_GetSourceIndex_addr = 0x0071A288;
+
+using DragIconControl_GetTargetIndex_t = int (*)(struct AcnlDragEndpointsF008 *control);
+inline constexpr std::uintptr_t DragIconControl_GetTargetIndex_addr = 0x0071A23C;
+
+using Heap_AllocDefault_t = void * (*)(unsigned int size);
+inline constexpr std::uintptr_t Heap_AllocDefault_addr = 0x00139FF4;
+
+using ButtonActionControl_StateDecideAnim_t = void (*)(void *self);
+inline constexpr std::uintptr_t ButtonActionControl_StateDecideAnim_addr = 0x002F6694;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -2753,6 +2980,12 @@ inline constexpr std::uintptr_t kFgobjDrawFuncTable_addr = 0x00948F90;
 using vc_NUMBERS_t = TextInputConstraintFlags;
 inline constexpr std::uintptr_t vc_NUMBERS_addr = 0x00AD0158;
 
+using g_OpeningScreenId_t = std::uint16_t;
+inline constexpr std::uintptr_t g_OpeningScreenId_addr = 0x00948486;
+
+using g_MenuScreenIdTable_t = std::uint16_t[140];
+inline constexpr std::uintptr_t g_MenuScreenIdTable_addr = 0x009863E4;
+
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
 inline constexpr std::uintptr_t sead_SafeStringBase_char_vtable = 0x008FEC00;
@@ -2768,6 +3001,10 @@ inline constexpr std::uintptr_t script_WordPtr_vtable = 0x0090491C;
 inline constexpr std::uintptr_t BsMenuMapVillage_vtable = 0x008EBA24;
 
 inline constexpr std::uintptr_t BsMenuChat_vtable = 0x008E5120;
+
+inline constexpr std::uintptr_t BsMenuChest_vtable = 0x008E5BB0;
+
+inline constexpr std::uintptr_t ChangeStockItem_vtable = 0x008EAB34;
 
 inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
 inline constexpr std::uint32_t TabChangeState_len = 16;
@@ -2848,6 +3085,22 @@ inline constexpr std::uint32_t KeyboardInputChar_crc32 = 0xBBE700CB;
 inline constexpr std::uintptr_t KeyboardBackspace_addr = 0x005226EC;
 inline constexpr std::uint32_t KeyboardBackspace_len = 4;
 inline constexpr std::uint32_t KeyboardBackspace_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t ClosetCtor_addr = 0x001C42D4;
+inline constexpr std::uint32_t ClosetCtor_len = 4;
+inline constexpr std::uint32_t ClosetCtor_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetPocketRead_addr = 0x00723878;
+inline constexpr std::uint32_t ClosetPocketRead_len = 4;
+inline constexpr std::uint32_t ClosetPocketRead_crc32 = 0x9DBD82A1;
+
+inline constexpr std::uintptr_t ClosetWriteItem_addr = 0x001C4238;
+inline constexpr std::uint32_t ClosetWriteItem_len = 4;
+inline constexpr std::uint32_t ClosetWriteItem_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetPageStep_addr = 0x00267A54;
+inline constexpr std::uint32_t ClosetPageStep_len = 4;
+inline constexpr std::uint32_t ClosetPageStep_crc32 = 0xC31DF273;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -3340,5 +3593,93 @@ inline constexpr std::uint32_t ChatRoomFlags_crc32 = 0xC152E9FC;
 inline constexpr std::uintptr_t ChatResetButtons_addr = 0x002F6E40;
 inline constexpr std::uint32_t ChatResetButtons_len = 4;
 inline constexpr std::uint32_t ChatResetButtons_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetPageEntry_addr = 0x00267A50;
+inline constexpr std::uint32_t ClosetPageEntry_len = 4;
+inline constexpr std::uint32_t ClosetPageEntry_crc32 = 0x36B4982E;
+
+inline constexpr std::uintptr_t ClosetCall0_addr = 0x001C3BCC;
+inline constexpr std::uint32_t ClosetCall0_len = 4;
+inline constexpr std::uint32_t ClosetCall0_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t ClosetCall1_addr = 0x001C3F54;
+inline constexpr std::uint32_t ClosetCall1_len = 4;
+inline constexpr std::uint32_t ClosetCall1_crc32 = 0x2B0B52CD;
+
+inline constexpr std::uintptr_t ClosetCall2_addr = 0x001C38A0;
+inline constexpr std::uint32_t ClosetCall2_len = 4;
+inline constexpr std::uint32_t ClosetCall2_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetCall3_addr = 0x001C3214;
+inline constexpr std::uint32_t ClosetCall3_len = 4;
+inline constexpr std::uint32_t ClosetCall3_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall4_addr = 0x00297BDC;
+inline constexpr std::uint32_t ClosetCall4_len = 4;
+inline constexpr std::uint32_t ClosetCall4_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall5_addr = 0x00297980;
+inline constexpr std::uint32_t ClosetCall5_len = 4;
+inline constexpr std::uint32_t ClosetCall5_crc32 = 0x2C02FA11;
+
+inline constexpr std::uintptr_t ClosetCall6_addr = 0x00297BA0;
+inline constexpr std::uint32_t ClosetCall6_len = 4;
+inline constexpr std::uint32_t ClosetCall6_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetCall7_addr = 0x00267660;
+inline constexpr std::uint32_t ClosetCall7_len = 4;
+inline constexpr std::uint32_t ClosetCall7_crc32 = 0x2E444448;
+
+inline constexpr std::uintptr_t ClosetCall8_addr = 0x002B79C4;
+inline constexpr std::uint32_t ClosetCall8_len = 4;
+inline constexpr std::uint32_t ClosetCall8_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall9_addr = 0x0026F030;
+inline constexpr std::uint32_t ClosetCall9_len = 4;
+inline constexpr std::uint32_t ClosetCall9_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t ClosetCall10_addr = 0x0026EC94;
+inline constexpr std::uint32_t ClosetCall10_len = 4;
+inline constexpr std::uint32_t ClosetCall10_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall11_addr = 0x00568928;
+inline constexpr std::uint32_t ClosetCall11_len = 4;
+inline constexpr std::uint32_t ClosetCall11_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall12_addr = 0x0071A288;
+inline constexpr std::uint32_t ClosetCall12_len = 4;
+inline constexpr std::uint32_t ClosetCall12_crc32 = 0x12759A3C;
+
+inline constexpr std::uintptr_t ClosetCall13_addr = 0x0071A23C;
+inline constexpr std::uint32_t ClosetCall13_len = 4;
+inline constexpr std::uint32_t ClosetCall13_crc32 = 0x0EC5BE91;
+
+inline constexpr std::uintptr_t ClosetCall14_addr = 0x00139FF4;
+inline constexpr std::uint32_t ClosetCall14_len = 4;
+inline constexpr std::uint32_t ClosetCall14_crc32 = 0x922B35A7;
+
+inline constexpr std::uintptr_t ClosetCall15_addr = 0x005200B8;
+inline constexpr std::uint32_t ClosetCall15_len = 4;
+inline constexpr std::uint32_t ClosetCall15_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall16_addr = 0x00567BAC;
+inline constexpr std::uint32_t ClosetCall16_len = 4;
+inline constexpr std::uint32_t ClosetCall16_crc32 = 0x2057ECCF;
+
+inline constexpr std::uintptr_t ClosetCall17_addr = 0x002FB900;
+inline constexpr std::uint32_t ClosetCall17_len = 4;
+inline constexpr std::uint32_t ClosetCall17_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t ClosetCall18_addr = 0x00693EE8;
+inline constexpr std::uint32_t ClosetCall18_len = 4;
+inline constexpr std::uint32_t ClosetCall18_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t ClosetCall19_addr = 0x0081B41C;
+inline constexpr std::uint32_t ClosetCall19_len = 4;
+inline constexpr std::uint32_t ClosetCall19_crc32 = 0x2B0B52CD;
+
+inline constexpr std::uintptr_t ClosetCall20_addr = 0x0058C7D4;
+inline constexpr std::uint32_t ClosetCall20_len = 4;
+inline constexpr std::uint32_t ClosetCall20_crc32 = 0x4468126B;
 
 } // namespace gohan::game::generated

@@ -38,6 +38,14 @@ class LeaseMachine {
             }
         }
         if (frames_ < MinFrames) ++frames_;
+        // 手渡し: 隠したまま、開いたゲームの画面（チャットなど）へ下画面を渡す。戻す命令を出さず、以後はゲームに任せる。
+        if (handover_) {
+            handover_ = false;
+            if (stage_ == LeaseStage::Hidden && !want && !p.parked) {
+                hidden_ = requested_ = restoring_ = holding_ = false; restored_ = true;
+                Enter(LeaseStage::Shown); return LeaseCommand::None;
+            }
+        }
         // 差し込みはフィールドへ戻る切り替えを止める。欲しい間だけ立て、戻す命令の前に下ろす。
         holding_ = want && !moved;
         if (!p.parked) parked_frames_ = 0;
@@ -106,6 +114,8 @@ class LeaseMachine {
     }
     // 排出中も Step を続ける。退場と資源返却が済む前には出し直さない。
     LeaseCommand Shutdown() { stopping_ = true; return LeaseCommand::None; }
+    // 次の Step で、持ち主がいなければ Hidden のまま Shown へ移る（Restore を出さない）。一度きり。
+    void HandOver() { handover_ = true; }
     bool Drained() const { return !closing_ && stage_ == LeaseStage::Shown; }
     LeaseStage Stage() const { return stage_; }
     bool Requested() const { return requested_; }
@@ -143,6 +153,6 @@ class LeaseMachine {
     bool own_close_ = false;
     std::uint32_t room_ = 0;
     bool room_seen_ = false, closing_ = false, requested_ = false, hidden_ = false;
-    bool restoring_ = false, restored_ = true, stopping_ = false, holding_ = false;
+    bool restoring_ = false, restored_ = true, stopping_ = false, holding_ = false, handover_ = false;
 };
 } // namespace gohan::ui

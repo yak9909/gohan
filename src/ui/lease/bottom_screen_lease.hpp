@@ -15,6 +15,8 @@ class BottomScreenLease {
     bool SetCleanup(unsigned owner, Cleanup cleanup);
     void Acquire(std::uint32_t owners, bool over_chat = false);
     void Release(std::uint32_t owners);
+    // 持ち主を返し、隠した下画面を戻さずにゲームの画面へ渡す（ほかに持ち主がいなければ）。
+    void HandOver(std::uint32_t owners);
     void ResourcesReturned(std::uint32_t owners);
     LeaseCommand Step(const game::BottomScreenSnapshot &);
     void RequestStop();
@@ -34,6 +36,8 @@ namespace bottom_screen_lease {
 bool ConfigureCleanup(unsigned owner, BottomScreenLease::Cleanup);
 bool Acquire(std::uint32_t owners, bool over_chat = false);
 bool Release(std::uint32_t owners);
+// 資源の返却も含む。資源を持たない持ち主（ゲームの画面を開く物）が使う。
+bool HandOver(std::uint32_t owners);
 bool ResourcesReturned(std::uint32_t owners);
 bool Wire();
 bool Shutdown();
