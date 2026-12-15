@@ -110,7 +110,7 @@ block::Owner input_owner;
 bool touch_capture = false;
 
 void Error(const char *message) { menu::PostText(Title, message, true); }
-bool KeyboardPaused() { return list_pause || hotkey_pause || closet_session.Busy(); }
+bool KeyboardPaused() { return list_pause || hotkey_pause || closet_session.PausesKeyboard(); }
 std::uint16_t HeldButtons() { return static_cast<std::uint16_t>(ui::input::Read().buttons & HotkeyButtons); }
 void Store(const char *text) {
     std::strncpy(incoming_text, text, sizeof(incoming_text) - 1);

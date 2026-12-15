@@ -146,14 +146,20 @@ int LoadStep(Chest *self, void *allocator) {
         auto *child = static_cast<Shelf *>(CALL(Heap_AllocDefault)(sizeof(Shelf)));
         if (!child) { alloc_failed = true; close = true; return 3; }
         CALL(ChangeStockItem_Ctor)(child);
-        shelf_table.Install(reinterpret_cast<std::uintptr_t *>(child), reinterpret_cast<const std::uintptr_t *>(ChangeStockItem_vtable));
-        shelf_table.Set(ShelfSetupSlot, Addr(SetupSlots));
-        shelf_table.Set(ShelfGetSlot, Addr(GetItem));
-        shelf_table.Set(ShelfSetSlot, Addr(SetItem));
-        shelf_table.Set(ShelfEmptySlot, Addr(FindEmpty));
-        shelf_table.Activate();
+        // 前の棚の表が残っていれば手放す（その棚はもう無い）。
+        if (shelf_table.Active()) shelf_table.Forget();
+        self->cabinet = child; // 失敗してもタンスの破棄で片付く
+        if (!shelf_table.Install(reinterpret_cast<std::uintptr_t *>(child), reinterpret_cast<const std::uintptr_t *>(ChangeStockItem_vtable)) ||
+            !shelf_table.Set(ShelfSetupSlot, Addr(SetupSlots)) || !shelf_table.Set(ShelfGetSlot, Addr(GetItem)) ||
+            !shelf_table.Set(ShelfSetSlot, Addr(SetItem)) || !shelf_table.Set(ShelfEmptySlot, Addr(FindEmpty)) ||
+            !shelf_table.Activate()) {
+            // 元の表の棚は保存の収納を読み書きするので、表示させずに閉じる。
+            shelf_table.Restore();
+            alloc_failed = true; close = true;
+            CALL(Actor_RequestDestroy)(self);
+            return 3;
+        }
         child->tab_groups = const_cast<const char **>(OneTab);
-        self->cabinet = child;
         shelf = child;
     }
     const int result = CALL(BsMenuChest_LoadStep)(self, allocator);
@@ -321,6 +327,11 @@ Result Wire() {
 }
 void Shutdown() {
     // 画面が残っていれば元の表へ戻してからフックを外す（ゲームを止めた間に呼ばれる）。
+    // 元の表の棚は保存の収納を読むので、ページは収納の範囲（1 ページ目）へ戻す。
+    if (shelf) {
+        for (auto &page : shelf->page_by_tab) page = 1;
+        shelf->page_count = 1;
+    }
     shelf_table.Restore();
     chest_table.Restore();
     batch.Shutdown();

@@ -143,6 +143,9 @@ class ClosetSession {
         pending_release_ = false;
         phase_ = Phase::Off;
     }
+    // キーボードの待ちを止めるか。チャットが消えるまでは止めない: チャットは貸し出しの手順で閉じ、その手順は
+    // キーボードの待ちが動いたままで実機で確かめてある（旧版はキーボードへ取消を直に出して閉じたので、最初から止めていた）。
+    bool PausesKeyboard() const { return Busy() && phase_ != Phase::Starting && phase_ != Phase::WaitChat; }
     bool BlocksInput() const {
         return Busy() && (phase_ != Phase::Live || !n_.present() || n_.build_step() < Loaded);
     }

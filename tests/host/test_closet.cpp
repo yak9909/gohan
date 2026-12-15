@@ -109,6 +109,7 @@ int main() {
     auto out = Step(s, Hidden());
     assert(out.block == core::input_block::group::Everything); // 読み込み中は全部止める
     f.build_step = 3;
+    assert(s.PausesKeyboard());
     assert(s.Publish({0x2001, 0x2002, 0x2003}, 2) && f.items.size() == 10 && f.initial == 2);
     out = Step(s, Hidden(), ClosetSession::DPadRight, 5000);
     assert(out.block == core::input_block::group::DPad && f.shifts_after == 1);
@@ -142,8 +143,9 @@ int main() {
     // ---- 開く途中の B（一度離してから）で止め、チャットへ戻る ----
     f = Fake{};
     assert(!s.Begin(false));
+    assert(s.Busy() && !s.PausesKeyboard()); // チャットが消えるまでキーボードの待ちは止めない
     Step(s, Shown(), ClosetSession::ButtonB); // 押したまま始めた B は効かない
-    assert(s.Current() == Phase::WaitChat && !f.closing);
+    assert(s.Current() == Phase::WaitChat && !f.closing && !s.PausesKeyboard());
     Step(s, Shown());
     Step(s, Shown(), ClosetSession::ButtonB);
     assert(f.closing);
