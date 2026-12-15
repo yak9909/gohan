@@ -10,6 +10,7 @@ void BottomScreenLease::Acquire(std::uint32_t owners, bool over_chat) {
     if (over_chat) chat_ |= owners; else chat_ &= ~owners;
 }
 void BottomScreenLease::Release(std::uint32_t owners) { owners_ &= ~owners; chat_ &= ~owners; }
+void BottomScreenLease::HandOver(std::uint32_t owners) { Release(owners); machine_.HandOver(); }
 void BottomScreenLease::ResourcesReturned(std::uint32_t owners) { pending_ &= ~owners; }
 void BottomScreenLease::RequestStop() {
     stopping_ = true; owners_ = chat_ = 0; machine_.Shutdown();

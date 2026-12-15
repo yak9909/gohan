@@ -4,13 +4,14 @@
 #include "core/sync.hpp"
 namespace gohan::ui::bottom_screen_lease {
 namespace {
-struct Request { std::uint32_t owners = 0, chat = 0, returned = 0; bool stop = false; };
+// handover は手渡しの回数（増えたら一度だけ手渡す）。
+struct Request { std::uint32_t owners = 0, chat = 0, returned = 0, handover = 0; bool stop = false; };
 BottomScreenLease lease;
 Request desired;
 core::Mailbox<Request> requests;
 core::Mailbox<LeaseStatus> published;
 std::uint32_t request_generation = 0;
-std::uint32_t applied_owners = 0, applied_chat = 0;
+std::uint32_t applied_owners = 0, applied_chat = 0, applied_handover = 0;
 bool wired = false;
 core::SpinMutex request_mutex, status_mutex;
 bool Publish(const Request &next) {
@@ -25,6 +26,7 @@ void FrameStep() {
         lease.Acquire(changed & ~request.chat);
         lease.Acquire(changed & request.chat, true);
         lease.ResourcesReturned(request.returned);
+        if (request.handover != applied_handover) { lease.HandOver(0); applied_handover = request.handover; }
         if (request.stop) lease.RequestStop();
         applied_owners = request.owners; applied_chat = request.chat;
     }
@@ -58,6 +60,13 @@ bool Acquire(std::uint32_t owners, bool over_chat) {
 bool Release(std::uint32_t owners) {
     core::LockGuard lock(request_mutex);
     auto next = desired; next.owners &= ~owners; next.chat &= ~owners; return Publish(next);
+}
+bool HandOver(std::uint32_t owners) {
+    core::LockGuard lock(request_mutex);
+    if (desired.stop) return false;
+    auto next = desired;
+    next.owners &= ~owners; next.chat &= ~owners; next.returned |= owners; ++next.handover;
+    return Publish(next);
 }
 bool ResourcesReturned(std::uint32_t owners) {
     core::LockGuard lock(request_mutex);
