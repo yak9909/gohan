@@ -7,12 +7,21 @@
 namespace gohan::game::generated {
 
 struct AcnlMenuScreenNodeF006;
+struct AcnlMenuScreenListF006;
+struct AcnlIntrusiveNodeF010;
+struct AcnlUiAnimStorageF010;
+struct AcnlDragIconGroupF010;
+struct AcnlPartsDragNodeF010;
+struct AcnlDragControlPrefixF010;
 struct AcnlEncryptedValueF010;
 struct ItemID;
 struct ItemParamRecord;
 struct AcnlPlayerSave;
 struct AcnlGardenSavePrefix;
 struct AcnlItemDragIconNodeF009;
+struct AcnlItemOptionDescriptorF010;
+struct AcnlItemSelectRowF010;
+struct AcnlItemSelectSystemPrefixF010;
 struct AcnlPadReaderPrefix;
 struct AcnlPadState;
 struct AcnlPlayerInventoryFinanceF010;
@@ -23,7 +32,11 @@ struct RoomCameraPmf8;
 struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
 struct ArcResAccReader;
+struct ItemSelectNameWindow;
 struct ButtonActionControl;
+struct ItemSelectWindow;
+struct script_ChoiceStandardItem;
+struct BsMenuItem;
 struct ButtonActionNode;
 struct BsMenuMapList;
 struct BsShadowMapCommandEntry;
@@ -57,8 +70,6 @@ struct DropData;
 struct FgobjDrawFuncPmf;
 struct FgobjObject;
 struct InstSelect8;
-struct ItemSelectNameWindow;
-struct ItemSelectWindow;
 struct NwFontCmapScanPair;
 struct NwFontCmapScanPrefix;
 struct NwFontTagProcessorVtable;
@@ -110,6 +121,86 @@ struct AcnlMenuScreenNodeF006
   void *actor;
   std::uint8_t menu_id;
   std::uint8_t padding[3];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlMenuScreenListF006
+{
+  void *vptr;
+  AcnlMenuScreenNodeF006 *head;
+  AcnlMenuScreenNodeF006 *tail;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlIntrusiveNodeF010
+{
+  void **vtable;
+  struct AcnlIntrusiveNodeF010 *prev;
+  struct AcnlIntrusiveNodeF010 *next;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlUiAnimStorageF010
+{
+  std::uint8_t storage[40];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlDragIconGroupF010
+{
+  AcnlMenuScreenListF006 nodes;
+  AcnlIntrusiveNodeF010 registry;
+  void *layout;
+  void *source_pane;
+  AcnlUiAnimStorageF010 select_anim;
+  unsigned int unknown72;
+  AcnlUiAnimStorageF010 animations[6];
+  std::uint8_t flags316[4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlPartsDragNodeF010
+{
+  std::uint8_t button[224];
+  AcnlUiAnimStorageF010 drag_anim;
+  unsigned int mode;
+  std::uint8_t unknown268[24];
+  AcnlDragIconGroupF010 *group;
+  std::uint16_t unknown296;
+  std::uint16_t unknown298;
+  std::uint8_t active;
+  std::uint8_t enabled;
+  std::uint8_t pad[2];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlDragControlPrefixF010
+{
+  AcnlMenuScreenListF006 nodes;
+  std::uint8_t unknown12[168];
+  AcnlPartsDragNodeF010 *source;
+  unsigned int state_calc;
+  unsigned int state_adjust;
+  std::uint8_t unknown192[16];
+  std::uint16_t input_mode;
+  std::uint8_t source_order;
+  std::uint8_t pad211;
+  unsigned int flags;
+  int repeat_counter;
+  int repeat_threshold;
+  std::uint8_t first_repeat;
+  std::uint8_t pad225[3];
+  AcnlMenuScreenListF006 groups;
+  std::uint8_t unknown240[8];
+  std::uint8_t dragging;
+  std::uint8_t unknown249[11];
+  AcnlPartsDragNodeF010 *target;
 };
 #pragma pack(pop)
 
@@ -190,6 +281,52 @@ struct AcnlItemDragIconNodeF009
   std::uint16_t item_id;
   std::uint16_t item_flags;
   std::uint8_t unknown676[200];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlItemOptionDescriptorF010
+{
+  std::uint8_t text_kind;
+  std::uint8_t pad1[3];
+  unsigned int clear_text;
+  const char *message_archive;
+  int message_index;
+  unsigned int flags0;
+  unsigned int flags1;
+  unsigned int action_id;
+  std::uint8_t sound_kind;
+  std::uint8_t text_flags[3];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlItemSelectRowF010
+{
+  unsigned int flags0;
+  unsigned int flags1;
+  std::uint8_t word[156];
+  std::uint8_t sound_kind;
+  std::uint8_t pad[3];
+  unsigned int action_id;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlItemSelectSystemPrefixF010
+{
+  void **vtable;
+  std::uint8_t preparing;
+  std::uint8_t pad[3];
+  unsigned int count;
+  AcnlItemSelectRowF010 *rows;
+  unsigned int capacity;
+  AcnlItemSelectRowF010 name;
+  int cancel_index;
+  std::uint8_t flags196[6];
+  std::uint8_t unknown202[14];
+  std::uint8_t built;
+  std::uint8_t pad217[3];
 };
 #pragma pack(pop)
 
@@ -393,6 +530,37 @@ typedef std::uint32_t u32;
 typedef int BOOL;
 
 #pragma pack(push, 2)
+struct ItemSelectNameWindow
+{
+  void *vtbl;
+  const char *name;
+  std::uint8_t unk_8[4];
+  unsigned int calc_fn;
+  int calc_adj;
+  std::uint8_t unk_14[4];
+  std::uint8_t in_enter;
+  std::uint8_t unk_19[3];
+  void *state_table;
+  int state_count;
+  std::uint8_t arc_reader[584];
+  void *holder;
+  std::uint8_t layout[236];
+  void *holder2;
+  std::uint8_t unk_360[92];
+  void *w_itm_nm_pane;
+  std::uint8_t unk_3C0[4];
+  void *base_pane;
+  void *textbox;
+  std::uint8_t anim_in[40];
+  std::uint8_t anim_out[40];
+  std::uint8_t text[196];
+  float offset[3];
+  std::uint8_t unk_4EC;
+  std::uint8_t arc_loaded;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
 struct ButtonActionControl
 {
   void *vtbl;
@@ -404,6 +572,84 @@ struct ButtonActionControl
   std::uint8_t unk_tail[12];
 };
 #pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ItemSelectWindow
+{
+  void *vtbl;
+  std::uint8_t unk_4[8];
+  unsigned int calc_fn;
+  int calc_adj;
+  int state_frame;
+  std::uint8_t in_enter;
+  std::uint8_t unk_19[3];
+  void *state_table;
+  int state_count;
+  std::uint8_t unk_24[588];
+  std::uint8_t layout[332];
+  std::uint8_t rows[6][12];
+  std::uint8_t unk_404[4];
+  std::uint8_t anim_in[40];
+  std::uint8_t anim_out[40];
+  std::uint8_t unk_458[92];
+  void *base_pane;
+  void *unk_4B8;
+  int result_row;
+  int unk_4C0;
+  int unk_4C4;
+  int cancel_row;
+  std::uint8_t cancelled;
+  std::uint8_t unk_4CD[7];
+  float pos[3];
+  std::uint8_t unk_4E0[1];
+  std::uint8_t hand_was_shown;
+  std::uint8_t unk_4E2[1];
+  std::uint8_t restore_hand_on_close;
+  std::uint8_t unk_4E4[4];
+  ButtonActionControl choice;
+};
+#pragma pack(pop)
+
+struct script_ChoiceStandardItem
+{
+  AcnlItemSelectSystemPrefixF010 base;
+  ItemSelectWindow select_window;
+  std::uint8_t unk_rest[1468];
+};
+
+struct BsMenuItem
+{
+  void *vtbl;
+  std::uint8_t unk_4[36];
+  void *vtbl_1;
+  std::uint8_t unk_2C[120];
+  void *state_vtbl;
+  std::uint8_t unk_A8[8];
+  unsigned int state_calc_fn;
+  int state_calc_adj;
+  std::uint8_t unk_B8[20];
+  int selected_slot;
+  int drag_target_index;
+  int name_target;
+  int unk_D8;
+  int unk_DC;
+  script_ChoiceStandardItem choice_item;
+  script_ChoiceStandardItem choice_item_2;
+  ItemSelectNameWindow name_window;
+  std::uint8_t unk_1E96[6];
+  std::uint8_t hang_on_wall;
+  std::uint8_t unk_1E9D[19];
+  int hole_x;
+  int hole_z;
+  std::uint8_t unk_1EB8[8];
+  std::uint8_t item_drag_window[33520];
+  AcnlDragControlPrefixF010 drag_icon_control;
+  std::uint8_t unk_drag_icon_rest[112];
+  void *unk_A328;
+  std::uint8_t unk_A32C[8];
+  std::uint8_t unk_A334;
+  std::uint8_t unk_A335[3];
+};
 
 #pragma pack(push, 2)
 struct ButtonActionNode
@@ -970,74 +1216,6 @@ struct InstSelect8
 };
 #pragma pack(pop)
 
-#pragma pack(push, 2)
-struct ItemSelectNameWindow
-{
-  void *vtbl;
-  const char *name;
-  std::uint8_t unk_8[4];
-  unsigned int calc_fn;
-  int calc_adj;
-  std::uint8_t unk_14[4];
-  std::uint8_t in_enter;
-  std::uint8_t unk_19[3];
-  void *state_table;
-  int state_count;
-  std::uint8_t arc_reader[584];
-  void *holder;
-  std::uint8_t layout[236];
-  void *holder2;
-  std::uint8_t unk_360[92];
-  void *w_itm_nm_pane;
-  std::uint8_t unk_3C0[4];
-  void *base_pane;
-  void *textbox;
-  std::uint8_t anim_in[40];
-  std::uint8_t anim_out[40];
-  std::uint8_t text[196];
-  float offset[3];
-  std::uint8_t unk_4EC;
-  std::uint8_t arc_loaded;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-struct ItemSelectWindow
-{
-  void *vtbl;
-  std::uint8_t unk_4[8];
-  unsigned int calc_fn;
-  int calc_adj;
-  int state_frame;
-  std::uint8_t in_enter;
-  std::uint8_t unk_19[3];
-  void *state_table;
-  int state_count;
-  std::uint8_t unk_24[588];
-  std::uint8_t layout[332];
-  std::uint8_t rows[6][12];
-  std::uint8_t unk_404[4];
-  std::uint8_t anim_in[40];
-  std::uint8_t anim_out[40];
-  std::uint8_t unk_458[92];
-  void *base_pane;
-  void *unk_4B8;
-  int result_row;
-  int unk_4C0;
-  int unk_4C4;
-  int cancel_row;
-  std::uint8_t cancelled;
-  std::uint8_t unk_4CD[7];
-  float pos[3];
-  std::uint8_t unk_4E0[1];
-  std::uint8_t hand_was_shown;
-  std::uint8_t unk_4E2[1];
-  std::uint8_t restore_hand_on_close;
-  std::uint8_t unk_4E4[4];
-  ButtonActionControl choice;
-};
-#pragma pack(pop)
-
 enum MenuFlags : std::uint32_t
 {
   MenuFlags_MapEnterStarted = 0x1,
@@ -1599,7 +1777,7 @@ inline constexpr std::uintptr_t SsysMaLayoutNode_FindPicture_addr = 0x00567E44;
 using nwlyt_TexMap_UpdateGpuRegs_t = NwLytTexMap * (*)(NwLytTexMap *tex_map);
 inline constexpr std::uintptr_t nwlyt_TexMap_UpdateGpuRegs_addr = 0x004B9830;
 
-// プロトタイプ未設定
+using vc_LOADICON_t = int (*)(void *icon_grid, unsigned int slot);
 inline constexpr std::uintptr_t vc_LOADICON_addr = 0x0026DB1C;
 
 // プロトタイプ未設定
@@ -1761,7 +1939,7 @@ inline constexpr std::uintptr_t BsMenuTab_WaitChatEndUpdate_addr = 0x006D5510;
 using ChatWindow_ConsumeInputResult_t = int (*)(void *self);
 inline constexpr std::uintptr_t ChatWindow_ConsumeInputResult_addr = 0x00193764;
 
-// プロトタイプ未設定
+using BsSkb_Wait_Calc_t = int (*)(void *self);
 inline constexpr std::uintptr_t BsSkb_Wait_Calc_addr = 0x0057B778;
 
 using BsMenuTab_ConsumeCommand_t = void (*)(void *tabs);
@@ -2256,6 +2434,42 @@ inline constexpr std::uintptr_t Item_IsInParamRange_addr = 0x002FCB40;
 using Item_IsWrapped_t = BOOL (*)(const ItemID *item);
 inline constexpr std::uintptr_t Item_IsWrapped_addr = 0x00767930;
 
+using ItemMenu_Build_t = int (*)(BsMenuItem *self, unsigned int slot);
+inline constexpr std::uintptr_t ItemMenu_Build_addr = 0x0019B7B0;
+
+using ItemSelectSystem_SetOptionCount_t = int (*)(AcnlItemSelectSystemPrefixF010 *self, int count, int cancel_index);
+inline constexpr std::uintptr_t ItemSelectSystem_SetOptionCount_addr = 0x005E3D48;
+
+using ItemSelectSystem_SetOptionDescriptor_t = int (*)(AcnlItemSelectSystemPrefixF010 *self, int index, const AcnlItemOptionDescriptorF010 *descriptor);
+inline constexpr std::uintptr_t ItemSelectSystem_SetOptionDescriptor_addr = 0x005E3D1C;
+
+using ItemSelectSystem_CommitOptions_t = int (*)(AcnlItemSelectSystemPrefixF010 *self);
+inline constexpr std::uintptr_t ItemSelectSystem_CommitOptions_addr = 0x005E3D10;
+
+using ItemSelectSystem_GetSelectedRow_t = AcnlItemSelectRowF010 * (*)(AcnlItemSelectSystemPrefixF010 *self);
+inline constexpr std::uintptr_t ItemSelectSystem_GetSelectedRow_addr = 0x007592E0;
+
+using ItemSelectSystem_ClearSelection_t = int (*)(AcnlItemSelectSystemPrefixF010 *self);
+inline constexpr std::uintptr_t ItemSelectSystem_ClearSelection_addr = 0x007592D4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t ItemSelectWindow_IsIdle_addr = 0x0071C610;
+
+using BsMenuItem_SelectWindowDecide_Calc_t = unsigned int (*)(BsMenuItem *self);
+inline constexpr std::uintptr_t BsMenuItem_SelectWindowDecide_Calc_addr = 0x0019ED80;
+
+using BsMenuItem_ChangeState_t = void (*)(void *state_machine, unsigned int calc_function, int calc_adjustor);
+inline constexpr std::uintptr_t BsMenuItem_ChangeState_addr = 0x00815E8C;
+
+using BsMenuItem_WaitInput_Calc_t = int (*)(BsMenuItem *self);
+inline constexpr std::uintptr_t BsMenuItem_WaitInput_Calc_addr = 0x0019CB74;
+
+using Item_GetParamCategory_t = unsigned int (*)(const ItemID *item);
+inline constexpr std::uintptr_t Item_GetParamCategory_addr = 0x002FCB64;
+
+using Item_GetSellPrice_t = int (*)(const ItemID *item);
+inline constexpr std::uintptr_t Item_GetSellPrice_addr = 0x00305688;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -2501,6 +2715,26 @@ inline constexpr std::uint32_t HiddenIconDelete_crc32 = 0xF83B0570;
 inline constexpr std::uintptr_t CatalogScrollDrag_addr = 0x00298664;
 inline constexpr std::uint32_t CatalogScrollDrag_len = 16;
 inline constexpr std::uint32_t CatalogScrollDrag_crc32 = 0x5770D57F;
+
+inline constexpr std::uintptr_t InventoryBuild_addr = 0x0019B7B0;
+inline constexpr std::uint32_t InventoryBuild_len = 4;
+inline constexpr std::uint32_t InventoryBuild_crc32 = 0x25180375;
+
+inline constexpr std::uintptr_t InventoryRowCount_addr = 0x005E3D48;
+inline constexpr std::uint32_t InventoryRowCount_len = 4;
+inline constexpr std::uint32_t InventoryRowCount_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t InventoryRowCopy_addr = 0x005E3D1C;
+inline constexpr std::uint32_t InventoryRowCopy_len = 4;
+inline constexpr std::uint32_t InventoryRowCopy_crc32 = 0xBBE700CB;
+
+inline constexpr std::uintptr_t InventoryRowCommit_addr = 0x005E3D10;
+inline constexpr std::uint32_t InventoryRowCommit_len = 4;
+inline constexpr std::uint32_t InventoryRowCommit_crc32 = 0xAA667347;
+
+inline constexpr std::uintptr_t InventoryDecide_addr = 0x0019ED80;
+inline constexpr std::uint32_t InventoryDecide_len = 4;
+inline constexpr std::uint32_t InventoryDecide_crc32 = 0x2F862E7F;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -2909,5 +3143,45 @@ inline constexpr std::uint32_t PanelCall9_crc32 = 0x2B61A4DA;
 inline constexpr std::uintptr_t PanelCall10_addr = 0x00299F7C;
 inline constexpr std::uint32_t PanelCall10_len = 16;
 inline constexpr std::uint32_t PanelCall10_crc32 = 0xA3844A6A;
+
+inline constexpr std::uintptr_t InventoryIdle_addr = 0x0071C610;
+inline constexpr std::uint32_t InventoryIdle_len = 4;
+inline constexpr std::uint32_t InventoryIdle_crc32 = 0x0FAD3324;
+
+inline constexpr std::uintptr_t InventorySelectedRow_addr = 0x007592E0;
+inline constexpr std::uint32_t InventorySelectedRow_len = 4;
+inline constexpr std::uint32_t InventorySelectedRow_crc32 = 0x9C43E081;
+
+inline constexpr std::uintptr_t InventoryClearSelection_addr = 0x007592D4;
+inline constexpr std::uint32_t InventoryClearSelection_len = 4;
+inline constexpr std::uint32_t InventoryClearSelection_crc32 = 0x9C43E081;
+
+inline constexpr std::uintptr_t InventoryChangeState_addr = 0x00815E8C;
+inline constexpr std::uint32_t InventoryChangeState_len = 4;
+inline constexpr std::uint32_t InventoryChangeState_crc32 = 0x2B0B52CD;
+
+inline constexpr std::uintptr_t InventoryWaitInput_addr = 0x0019CB74;
+inline constexpr std::uint32_t InventoryWaitInput_len = 4;
+inline constexpr std::uint32_t InventoryWaitInput_crc32 = 0x25180375;
+
+inline constexpr std::uintptr_t InventoryCategory_addr = 0x002FCB64;
+inline constexpr std::uint32_t InventoryCategory_len = 4;
+inline constexpr std::uint32_t InventoryCategory_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t InventorySellPrice_addr = 0x00305688;
+inline constexpr std::uint32_t InventorySellPrice_len = 4;
+inline constexpr std::uint32_t InventorySellPrice_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t InventoryLoadIcon_addr = 0x0026DB1C;
+inline constexpr std::uint32_t InventoryLoadIcon_len = 4;
+inline constexpr std::uint32_t InventoryLoadIcon_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t InventoryDrop_addr = 0x0019BFB0;
+inline constexpr std::uint32_t InventoryDrop_len = 4;
+inline constexpr std::uint32_t InventoryDrop_crc32 = 0x0C5F5924;
+
+inline constexpr std::uintptr_t InventoryEat_addr = 0x0019C150;
+inline constexpr std::uint32_t InventoryEat_len = 4;
+inline constexpr std::uint32_t InventoryEat_crc32 = 0xBC997988;
 
 } // namespace gohan::game::generated

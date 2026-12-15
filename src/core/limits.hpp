@@ -6,10 +6,11 @@ namespace gohan::core::limits {
 inline constexpr std::size_t Features = 32;
 inline constexpr std::size_t FrameSteps = 32;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
-inline constexpr std::size_t RegisteredFrameSteps = 15;
-// CTRPF のフック: フレーム 1、入力 2、アイテム保護 1、名前 1、アイコンと後始末 3。
-// P4a-1 のカタログ用ドラッグ1本を加える。
-inline constexpr std::size_t GameHooks = 9;
+// P6a の持ち物の選択肢で 16 本。
+inline constexpr std::size_t RegisteredFrameSteps = 16;
+// CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、アイテム保護 1、しずえ 1、カタログのドラッグ 1、
+// 下画面 1、P6a の持ち物の選択肢 5 で 13 本。1 本の余り。
+inline constexpr std::size_t GameHooks = 14;
 // 村の物体の描画ノードのコールバック2欄。CTRPF のコードフックとは別枠。
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;

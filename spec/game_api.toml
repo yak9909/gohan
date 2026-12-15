@@ -100,6 +100,11 @@ functions = [
     # P5b 移動の写し（村の物体の資源から体を作り、自前の描画ノードで描く）。
     "ItemParam_GetRecord", "Item_GetFieldObjDef", "ItemModel_NameForType", "Field_GetCollisionClassAtCellXZ",
     "FurnitureItem_HasVariantFlags", "FurnitureItem_IsVariantClass8", "Item_IsInParamRange", "Item_IsWrapped",
+    # P6a 持ち物の選択肢（持ち物の選択窓の組み立て・決定、ベル袋とローン）。
+    "ItemMenu_Build", "ItemSelectSystem_SetOptionCount", "ItemSelectSystem_SetOptionDescriptor",
+    "ItemSelectSystem_CommitOptions", "ItemSelectSystem_GetSelectedRow", "ItemSelectSystem_ClearSelection",
+    "ItemSelectWindow_IsIdle", "BsMenuItem_SelectWindowDecide_Calc", "BsMenuItem_ChangeState",
+    "BsMenuItem_WaitInput_Calc", "Item_GetParamCategory", "Item_GetSellPrice",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -143,6 +148,7 @@ types = [
     "T022_GraphicMemoryMgrPrefix", "ScriptWordFix38", "AcnlMenuScreenNodeF006",
     "BsShadowMapCommandEntry",
     "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf", "ItemSelectWindow",
+    "BsMenuItem", "AcnlItemSelectSystemPrefixF010", "AcnlItemSelectRowF010", "AcnlItemOptionDescriptorF010",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -828,3 +834,95 @@ name = "PanelCall10"
 function = "CommonScrollBar_ApplyDragPoint"
 offset = 0
 length = 16
+
+# P6a 持ち物の選択肢: 選択窓の組み立ての入口・行の数・行の記述子・確定・決定の振り分け。
+[[hooks]]
+name = "InventoryBuild"
+function = "ItemMenu_Build"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "InventoryRowCount"
+function = "ItemSelectSystem_SetOptionCount"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "InventoryRowCopy"
+function = "ItemSelectSystem_SetOptionDescriptor"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "InventoryRowCommit"
+function = "ItemSelectSystem_CommitOptions"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "InventoryDecide"
+function = "BsMenuItem_SelectWindowDecide_Calc"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryIdle"
+function = "ItemSelectWindow_IsIdle"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventorySelectedRow"
+function = "ItemSelectSystem_GetSelectedRow"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryClearSelection"
+function = "ItemSelectSystem_ClearSelection"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryChangeState"
+function = "BsMenuItem_ChangeState"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryWaitInput"
+function = "BsMenuItem_WaitInput_Calc"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryCategory"
+function = "Item_GetParamCategory"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventorySellPrice"
+function = "Item_GetSellPrice"
+offset = 0
+length = 4
+
+[[checks]]
+name = "InventoryLoadIcon"
+function = "vc_LOADICON"
+offset = 0
+length = 4
+
+# 「じめんにおく」（置けない場所で行を飛ばす BEQ）と「たべる」（食べられない品で行を飛ばす BEQ）。
+[[checks]]
+name = "InventoryDrop"
+function = "ItemMenu_Build"
+offset = 2048
+length = 4
+
+[[checks]]
+name = "InventoryEat"
+function = "ItemMenu_Build"
+offset = 2464
+length = 4
