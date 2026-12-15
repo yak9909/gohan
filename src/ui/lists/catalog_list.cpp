@@ -41,7 +41,8 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
     touch_.Step(x, y, input_enabled && touching && wanted_ && !changed && !stopping_);
     content_.Input(touch_);
     if (panel_.Visible() && wanted_ && !changed && select_ >= 0) { content_.Select(select_); select_ = -1; }
-    if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_) {
+    // 出入りのアニメの途中は、十字も A も受けない（触れるのはゲームの側で止める）。
+    if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_ && !content_.InputLocked()) {
         const int move = repeat_.Step(dirs, now, content_.VisibleRows());
         if (move) content_.Select(std::max(0, content_.Selected()) + move);
         if (confirm_with_a_ && confirm && !confirm_) {

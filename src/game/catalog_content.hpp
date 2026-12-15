@@ -25,6 +25,8 @@ class CatalogContent final : public PanelContent {
     void SetFront(bool front) { front_ = front; }
     // A で今の行を決める（行の決定のアニメを通す）。決めた行の番号、決められなければ -1。
     int Confirm();
+    // 枠か一覧のアニメの途中と、隠している間は、行の操作（触れる・十字・A）を受けない。
+    bool InputLocked() const;
     void Select(int);
     int Selected() const;
     int VisibleRows() const;
@@ -63,6 +65,5 @@ class CatalogContent final : public PanelContent {
     int decision_ = -1;
     void *confirmed_node_ = nullptr; // A で決めた行の部品。決定のアニメの完了で二重に取らない
     void *selected_node_ = nullptr;  // 見た目を付けている選択中の行の部品
-    bool InputLocked() const;
 };
 }

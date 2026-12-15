@@ -135,9 +135,11 @@ void CatalogContent::WaitCalc(InstSelect8 *list) {
     // ゲームの待機処理は決定の後始末で、同じ行でも選択の色を外す。決定の前の行を覚えておき、処理の後に戻す。
     // A で決めた行は Confirm で通知済みなので、決定のアニメが終わった時に二重に通知しない。
     void *control = list->unk_A00;
-    const int previous = list->selected_index;
     const bool decided = CALL(ButtonActionControl_IsDecided)(control);
     const bool acquired = owner->confirmed_node_ && DecidedNodeOf(control) == owner->confirmed_node_;
+    // 決めた行はボタンの制御が持つ番号から出す（アニメの途中に選択が動いても、触れて決めた行を取る）。
+    const int value = decided ? list->scroll_bar.top_row + CALL(ButtonActionControl_GetDecidedIndex)(control) : -1;
+    if (decided && !acquired && value >= 0 && unsigned(value) < owner->rows_.size()) owner->decision_ = value;
     CALL(SelectBase_WaitCalc)(list);
     if (decided) owner->confirmed_node_ = nullptr;
     const int selected = list->selected_index;
@@ -145,9 +147,7 @@ void CatalogContent::WaitCalc(InstSelect8 *list) {
     const bool changed = owner->selected_node_ != node;
     if (changed) ClearSelectionVisual(static_cast<std::uint8_t *>(owner->selected_node_));
     owner->selected_node_ = node;
-    if (selected < 0 || unsigned(selected) >= owner->rows_.size()) return;
-    if (decided && !acquired && previous == selected) owner->decision_ = selected;
-    if (!node) return;
+    if (selected < 0 || unsigned(selected) >= owner->rows_.size() || !node) return;
     if (decided || changed) {
         // 触れて選んだ時の終端とは色が違う。ゲームの選択の移動と同じ「選んだ」の色にそろえる。
         node[NodeSelectOk] = 1;
@@ -294,6 +294,8 @@ void CatalogContent::Detach() {
 void CatalogContent::Reset() {
     Detach();
     if (list_) {
+        // 片付けの中で差し替えた関数が呼ばれても、壊した行の部品に触れないよう先に手放す。
+        selected_node_ = confirmed_node_ = nullptr;
         if (setup_) CALL(SelectBase_Finalize)(list_);
         table_.Restore();
         const auto *vt = static_cast<const std::uintptr_t *>(list_->vptr);

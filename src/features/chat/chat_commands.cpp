@@ -322,7 +322,7 @@ void Run(const Command &command) {
     case Kind::Style: Error(NotYetText); break;
     case Kind::TimeMenu:
         // チャットを閉じ（取消の結果）、閉じ終わって地図が戻ってから時刻の窓を開く。
-        game::chat::Cancel();
+        if (!game::chat::Cancel()) { Error(ScreenText); break; }
         after_close = true; wait_frames = 0;
         break;
     case Kind::Time: ChangeTime(command); break;
