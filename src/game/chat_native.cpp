@@ -35,7 +35,8 @@ TextManager *Manager() {
 
 // 元の送信の結果を出す関数。先頭の PC 相対の LDR と同じ値を r2 に入れて、先頭の次の命令へ入る。
 __attribute__((naked, noinline)) void PublishOriginal(std::uint32_t, std::int32_t) {
-    asm volatile("ldr r2, =%c0\n\t"
+    // 出力の無い asm は消されない。
+    asm("ldr r2, =%c0\n\t"
                  "ldr pc, =%c1\n\t"
                  ".ltorg"
                  :: "i"(KeyboardGuiStateBase), "i"(TextInput_PublishResult_addr + 4));
@@ -59,7 +60,8 @@ __attribute__((noinline)) int ReturnWait(void *self) {
     const bool command = client && ReadText(text, sizeof(text)) && client->is_command(text);
     if (!command) return hook.OriginalFunction<int>(self);
     // 島のチャットの数字の制限でコマンドが打てない。コマンドの間だけ外して戻す。
-    auto &flags = *reinterpret_cast<volatile std::uint32_t *>(vc_NUMBERS_addr);
+    // 書いた値は元の関数の呼び出しの前に必ずメモリへ出る（呼び出し先が読む大域）。
+    auto &flags = *reinterpret_cast<std::uint32_t *>(vc_NUMBERS_addr);
     const std::uint32_t saved = flags;
     flags = saved & ~NumberLimits;
     const int value = hook.OriginalFunction<int>(self);

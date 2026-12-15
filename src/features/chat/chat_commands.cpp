@@ -8,6 +8,7 @@
 #include "game/pocket_items.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
+#include "core/signal.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/input/buttons.hpp"
@@ -15,7 +16,6 @@
 #include "ui/native_panels.hpp"
 #include "ui/native_screen.hpp"
 #include <algorithm>
-#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -53,10 +53,11 @@ const char *const CommandInsert[] = {
     "weather clear", "weather rain", "weather cloudy", "hair", "style", "eye", "eyes"};
 static_assert(std::size(CommandRows) == std::size(CommandInsert));
 
-// 項目（メニューのフレームから）。hold の項目は有効の間 毎フレーム呼ばれるので、呼ばれなくなったら無効。
-std::atomic<int> alive{0};
-std::atomic<std::uint16_t> hotkey{0};
-std::atomic<int> view{0}; // 0 リスト、1 クローゼット
+// 項目。hold の項目は有効の間 毎フレーム（メニューのフレームの処理から）呼ばれるので、2 フレーム呼ばれなければ無効。
+core::Signal seen;
+unsigned missed = 2;
+std::uint16_t hotkey = 0; // 呼ばれるのもフックもゲームのスレッド
+core::Signal closet;      // 表示が「クローゼット」（起動時の戻しはメインのスレッドから来る）
 bool enabled = false, ready = false;
 
 // 受け取った文字（フックで受け、フレームで実行）。
@@ -114,7 +115,7 @@ bool HandleHotkey() {
         hotkey_held = false; hotkey_blocked = 0; hotkey_pause = false;
         return false;
     }
-    const auto keys = HeldButtons(), mask = hotkey.load();
+    const auto keys = HeldButtons(), mask = hotkey;
     const bool held = mask != 0 && keys == mask;
     hotkey_blocked &= keys;
     if (held && !hotkey_held && !hotkey_blocked && !list_pause) {
@@ -302,17 +303,17 @@ void StepList() {
 }
 void Run(const Command &command) {
     if (list != ListKind::None || retiring || after_close || screen.Busy() || item_waiting) { Error(BusyText); return; }
-    const bool closet = view.load() == 1;
+    const bool closet_view = closet.Get();
     switch (command.kind) {
     case Kind::List: OpenCommands(); break;
     case Kind::ItemId:
-        if (closet) { Error(ClosetNotYetText); break; }
+        if (closet_view) { Error(ClosetNotYetText); break; }
         item_id = command.item; item_wait = 0; item_waiting = true;
         game::items::SharedNames().Request();
         StepItemWait();
         break;
     case Kind::ItemName:
-        if (closet) Error(ClosetNotYetText); else OpenNames(command.query);
+        if (closet_view) Error(ClosetNotYetText); else OpenNames(command.query);
         break;
     case Kind::Weather:
         if (game::cheats::WriteWeather(command.weather) != game::Result::Ok) Error("天気の処理が競合しています。");
@@ -334,8 +335,8 @@ void Disable() {
 }
 
 void Step() {
-    const bool now = alive.load() > 0;
-    if (now) alive.fetch_sub(1);
+    missed = seen.Take() ? 0 : std::min(missed + 1, 2u);
+    const bool now = missed < 2;
     if (enabled && !now) Disable();
     if (!enabled && now) game::items::SharedNames().Request(); // 名前は先に読み始めておく
     enabled = now;
@@ -361,8 +362,8 @@ void Step() {
     Run(Parse(text));
 }
 
-void StepItem(bool, menu::u16 mask) { hotkey.store(mask); alive.store(2); }
-void ViewApplied(menu::s32 value) { view.store(value); }
+void StepItem(bool, menu::u16 mask) { hotkey = mask; seen.Set(); }
+void ViewApplied(menu::s32 value) { closet.Set(value == 1); }
 
 bool Wire() {
     if (ready) return true;
