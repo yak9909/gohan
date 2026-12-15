@@ -393,6 +393,30 @@ desc = "ゲーム全体に関するチートです。"
 control = "folder"
 
 [[item.item]]
+id = "game.keyboard"
+label = "キーボード"
+desc = "キーボードとチャットに関するチートです。"
+control = "folder"
+
+# 有効の間、普通のチャットで打った文字をコマンドとして実行する（ホットキーか送信）。押した判定はキーボードの待ちの中で行う。
+[[item.item.item]]
+id = "game.keyboard.chat_commands"
+label = "チャットコマンド"
+desc = "有効中はホットキーで入力したコマンドを実行します。list で一覧を確認できます。"
+control = "toggle"
+behavior = "hold"
+hotkey = "R+B"
+
+[[item.item.item]]
+id = "game.keyboard.search_view"
+label = "アイテム検索の表示"
+desc = "チャットのアイテム名検索をリスト／クローゼットで表示します。クローゼットのID検索は指定ID付近から前後へ閲覧できます。"
+control = "select"
+source = "setting"
+options = ["リスト", "クローゼット"]
+default = 0
+
+[[item.item]]
 id = "game.shop"
 label = "店"
 desc = "お店に関するチートです。"

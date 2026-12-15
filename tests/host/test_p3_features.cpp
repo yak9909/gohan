@@ -29,7 +29,7 @@ const HookBackend &NativeHookBackend() {
 namespace items {
 bool WirePocket() { return true; }
 void ShutdownPocket() {}
-Result AddPocket(std::uint16_t id) {
+Result AddPocket(std::uint16_t id, int *) {
     assert(std::this_thread::get_id() == gameThread);
     ++runs; lastId = id; return result;
 }

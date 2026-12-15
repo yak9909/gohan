@@ -16,6 +16,9 @@ class BottomScreenPanel {
         : content_(content), lease_(lease), owner_(owner), top_(top) {}
     // 呼び手が要求の受け渡しを同期する。Step はゲームのフレームだけ。
     void Request(bool shown) { if (!stopping_) wanted_ = shown; }
+    // 重ね方（true: 下画面を隠さずチャットの上に重ねる）。貸し出しを持っていない時だけ替えられる。
+    bool SetTop(bool top) { if (stage_ == Stage::Empty && !held_) top_ = top; return top_ == top; }
+    bool Top() const { return top_; }
     void Stop() { wanted_ = false; stopping_ = true; }
     void Step(const LeaseStatus &);
     bool Drained() const { return stage_ == Stage::Empty && !held_; }

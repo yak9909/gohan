@@ -73,5 +73,16 @@ int main() {
         HookBatch batch(backend, {&spec, 1});
         assert(batch.Wire() == Result::Unsupported);
     }
+    // Redirect は先頭が PC 相対でも入れる（照合は同じ）。
+    {
+        words[4] = 0xE59F2018u; installed.clear();
+        const HookSpec spec{{4, 4, WordCrc32(0xE59F2018u)}, 128, HookKind::Redirect};
+        HookBatch batch(backend, {&spec, 1});
+        assert(batch.Wire() == Result::Ok && installed.size() == 1);
+        batch.Shutdown();
+        const HookSpec wrong{{4, 4, WordCrc32(0xE59F2014u)}, 128, HookKind::Redirect};
+        HookBatch mismatch(backend, {&wrong, 1});
+        assert(mismatch.Wire() == Result::Unsupported);
+    }
     assert(pauses == resumes);
 }

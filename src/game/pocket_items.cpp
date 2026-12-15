@@ -9,7 +9,7 @@ int FindPocketSlot(const PocketAccess &access, generated::AcnlPlayerInventoryFin
     for (unsigned i = 0; i < 16; ++i) if (access.empty(&player.pocket[i])) return static_cast<int>(i);
     return -1;
 }
-Result AddPocket(const PocketAccess &access, std::uint16_t id, HiddenMode mode) {
+Result AddPocket(const PocketAccess &access, std::uint16_t id, HiddenMode mode, int *out) {
     if (id > 0x7FFF) return Result::Failed;
     auto *player = access.player();
     if (!player) return Result::NotReady;
@@ -20,6 +20,7 @@ Result AddPocket(const PocketAccess &access, std::uint16_t id, HiddenMode mode) 
     player->pocket[slot] = item;
     player->pocket_flags[slot] = 0;
     if (auto *grid = access.iconGrid()) access.loadIcon(grid, static_cast<unsigned>(slot));
+    if (out) *out = slot;
     return Result::Ok;
 }
 void RefreshPocket(const PocketAccess &access) {

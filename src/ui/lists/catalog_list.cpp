@@ -1,13 +1,16 @@
 #include "ui/lists/catalog_list.hpp"
 #include <algorithm>
 namespace gohan::ui::lists {
-bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bool confirm_with_a) {
+bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bool confirm_with_a, bool over_chat) {
     core::LockGuard lock(mutex_);
     if (stopping_ || rows.empty() || rows.size() > 512) return false;
+    // 重ね方は貸し出しを返してからでないと替えられない。
+    if (over_chat != panel_.Top() && !panel_.Drained()) return false;
     model_.Set(std::move(rows)); label_ = std::move(label); extras_ = extras; wanted_ = true; decision_ = -1;
-    confirm_with_a_ = confirm_with_a;
+    confirm_with_a_ = confirm_with_a; over_chat_ = over_chat;
     return true;
 }
+bool CatalogList::InUse() { core::LockGuard lock(mutex_); return wanted_ || !panel_.Drained(); }
 int CatalogList::Selected() { core::LockGuard lock(mutex_); return selected_; }
 void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; }
 void CatalogList::Close() { core::LockGuard lock(mutex_); wanted_ = false; }
@@ -19,6 +22,7 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
     if (!mutex_.TryLock()) return;
     const bool changed = generation_ != model_.Generation();
     if (changed && !panel_.Drained()) panel_.Request(false);
+    if (panel_.Drained()) panel_.SetTop(over_chat_);
     if (wanted_ && panel_.Drained()) {
         std::vector<game::CatalogRow> rows;
         for (unsigned i = 0; i < model_.Size(); ++i) {

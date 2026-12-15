@@ -12,7 +12,8 @@ void Resume(bool resume) { if (resume) Process::Play(); }
 bool Read(std::uintptr_t address, std::uint8_t &byte) { return Process::Read8(address, byte); }
 bool Install(void *owner, unsigned index, const HookSpec &spec) {
     for (auto &slot : slots) if (!slot.owner) {
-        if (spec.kind == HookKind::Mitm) slot.hook.InitializeForMitm(spec.check.address, spec.callback);
+        // Redirect も Mitm と同じ入れ方。写した先頭の命令は呼び手が使わない。
+        if (spec.kind != HookKind::Hook) slot.hook.InitializeForMitm(spec.check.address, spec.callback);
         else { slot.hook.Initialize(spec.check.address, spec.callback); slot.hook.SetFlags(spec.flags); }
         if (slot.hook.Enable() != HookResult::Success) { slot.hook.Disable(); return false; }
         slot.owner = owner; slot.index = index;

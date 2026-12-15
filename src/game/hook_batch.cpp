@@ -51,7 +51,7 @@ Result HookBatch::Wire() {
             if (!backend_.read(spec.check.address + i, byte)) return Result::Unsupported;
             first |= std::uint32_t(byte) << (8 * i);
         }
-        if (PcRelativeInstruction(first)) return Result::Unsupported;
+        if (spec.kind != HookKind::Redirect && PcRelativeInstruction(first)) return Result::Unsupported;
     }
     for (const auto &spec : specs_) {
         if (!code_ownership::Take(this, spec.check.address)) {

@@ -1,7 +1,7 @@
 build = "acnl_jpn_v15"
 output = "src/game/generated/api.hpp"
 namespace = "gohan::game::generated"
-vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage"]
+vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat"]
 functions = [
     "HeapAllocator_Ctor", "Heap_CreateNamed_0", "HeapAllocator_DestroyHeap", "G3dResHolder_Ctor", "G3dResHolder_RequestLoad", "G3dResHolder_Setup", "G3dResHolder_Dtor", "G3dResource_FindModelByName", "g3d_SkeletalModel_Ctor", "ModelInstance_Create", "ModelInstance_Destroy", "g3d_MaterialAnim_Ctor", "g3d_MaterialAnim_BuildFromRes", "g3d_MaterialAnim_ReleaseBuilt", "ModelInstance_BindAnimSlot", "ModelInstance_EvaluateAndApplyAnims", "Anim_SetRate", "Anim_SetFrame", "g3d_FuncNode_Create", "g3d_FuncNode_SetCallbacks", "SceneNodeHolder_Destroy", "TransformNodeHolder_SetMatrix3x4", "TransformNodeHolder_UpdateWorldAndSkeleton", "fgobj_Object_SetModelView", "gfx_DrawMesh", "Field_GetGroundHeightAtWorld", "FieldPosition_ToRenderSpace", "Matrix3x4_AppendRotationX16", "fgobj_DrawCallbackLayer0", "fgobj_DrawCallbackLayer1", "fgobj_DrawList", "Scene_SubmitNode",
     "SsysMaLayoutNode_FindPicture", "nwlyt_TexMap_UpdateGpuRegs", "vc_LOADICON", "Item_IsEmpty", "Inventory_FindEmptySlot", "Inventory_GetSlot", "ItemName_ResolvePhrase", "script_WordRes_Ctor",
@@ -105,6 +105,10 @@ functions = [
     "ItemSelectSystem_CommitOptions", "ItemSelectSystem_GetSelectedRow", "ItemSelectSystem_ClearSelection",
     "ItemSelectWindow_IsIdle", "BsMenuItem_SelectWindowDecide_Calc", "BsMenuItem_ChangeState",
     "BsMenuItem_WaitInput_Calc", "Item_GetParamCategory", "Item_GetSellPrice",
+    # P6b チャットコマンド（入力欄の読み書き・キーボードの待ち・日時・時刻の窓・通信の判定）。
+    "BsSkb_ReturnWait_Calc", "TextManager_SetText", "TextManager_InputChar", "TextManager_Backspace",
+    "Date_GetRaw", "Time_SetFromDate", "Time_StoreToSave", "Menu_RequestOpen", "Menu_IsIdleAndEmpty",
+    "NetGame_GetFlag132AD", "Room_HasFlags", "ButtonActionControl_ResetAllButtons",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -128,6 +132,8 @@ globals = [
     "kFieldAttrCanPlantFlowerTable", "kBuildingNameMessageIndexTable",
     # P5 マップエディター
     "kFgobjDrawFuncTable",
+    # P6b チャットコマンド（vc_CHATPOINT・g_KeyboardGuiStateBase は型が無いので番地の定数で）
+    "vc_NUMBERS",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -149,6 +155,7 @@ types = [
     "BsShadowMapCommandEntry",
     "BsMenuMapList", "ItemSelectNameWindow", "FgobjDrawFuncPmf", "ItemSelectWindow",
     "BsMenuItem", "AcnlItemSelectSystemPrefixF010", "AcnlItemSelectRowF010", "AcnlItemOptionDescriptorF010",
+    "TextManager", "GohanNativeDate",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -925,4 +932,90 @@ length = 4
 name = "InventoryEat"
 function = "ItemMenu_Build"
 offset = 2464
+length = 4
+
+# P6b チャットコマンド: 送信の結果を出す関数（先頭は PC 相対の LDR。関数の 32 B を照合し、直後の定数は導入の時に読んで確かめる）、
+# 戻りの待ち（数字の制限）、キーボードの待ち（ホットキー・重ねた一覧の間の押下を消す）、字の入力・後退。
+[[hooks]]
+name = "ChatSend"
+function = "TextInput_PublishResult"
+offset = 0
+length = 32
+
+[[hooks]]
+name = "ChatReturnWait"
+function = "BsSkb_ReturnWait_Calc"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "KeyboardWait"
+function = "BsSkb_Wait_Calc"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "KeyboardInputChar"
+function = "TextManager_InputChar"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "KeyboardBackspace"
+function = "TextManager_Backspace"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatSetText"
+function = "TextManager_SetText"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatDateRead"
+function = "Date_GetRaw"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatDateWrite"
+function = "Time_SetFromDate"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatDateStore"
+function = "Time_StoreToSave"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatMenuOpen"
+function = "Menu_RequestOpen"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatMenuIdle"
+function = "Menu_IsIdleAndEmpty"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatNetFlag"
+function = "NetGame_GetFlag132AD"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatRoomFlags"
+function = "Room_HasFlags"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatResetButtons"
+function = "ButtonActionControl_ResetAllButtons"
+offset = 0
 length = 4
