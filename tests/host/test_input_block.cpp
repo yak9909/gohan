@@ -42,6 +42,11 @@ void Basics() {
     assert(table.Read(value, generation) == MailRead::Updated);
     assert(value.block == (part::Select | part::A | part::Touch));
     assert(value.defer == (part::Start | part::B));
+    // 自分以外が止めている区分。同じ区分をほかも止めていれば残る。取得していない物を渡すと全部。
+    Mask others = 0;
+    assert(table.ReadOthers(a, others) && others == (part::Select | part::A | part::Touch));
+    assert(table.ReadOthers(b, others) && others == (part::Select | part::A));
+    assert(table.ReadOthers(invalid, others) && others == value.block);
     const auto saved = generation;
     assert(table.Set(a, {part::A, part::Start}) == Result::Unchanged);
     for (Mask bad : {part::Select, part::Touch, part::SlidePad, 1u << 31})
@@ -98,6 +103,8 @@ void Busy(bool publication) {
     } else {
         OwnerInfo listing[2];
         assert(table.List(listing, 2) == 0);
+        Mask others = part::Y;
+        assert(!table.ReadOthers(owner, others) && others == part::Y);
     }
     finish.store(true);
     writer.join();

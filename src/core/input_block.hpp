@@ -51,6 +51,8 @@ class Table {
     // 成功時だけ owner を無効にする。コピーした Owner は返却後に使わない。
     Result Release(Owner &owner);
     MailRead Read(Effective &out, std::uint32_t &generation);
+    // owner 以外が止めている区分。待たない。競合した時は false で、out は変えない。
+    bool ReadOthers(const Owner &owner, Mask &out);
     // 待たない。競合時は 0、成功時は書き込んだ数（capacity まで）。
     std::size_t List(OwnerInfo *out, std::size_t capacity);
     Activity ActivityCounts() const { return {write_busy_.load(), read_busy_.load()}; }

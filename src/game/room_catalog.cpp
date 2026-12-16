@@ -50,7 +50,7 @@ struct Top {
     bool Build() {
         const auto &file = top_file.Data();
         const auto bytes = std::uint32_t(file.size) + TopSpare;
-        if (!file || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) || !arc.Copy(file.data.get(), file.size) ||
+        if (!file || !heap::LayoutRoom() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) || !arc.Copy(file.data.get(), file.size) ||
             !layout.Build(arc, "hhd_catalog_top.bclyt", TopCommands, TopPriority) || !in.Load(arc, "hhd_catalog_top_in.bclan") ||
             !out.Load(arc, "hhd_catalog_top_out.bclan"))
             return false;
@@ -96,7 +96,7 @@ struct Decision { // 決めた品。窓の資源を返し終えてから部屋�
 // 押しているボタン。
 Hit press = Hit::None;
 unsigned press_index = 0;
-bool touch_before = false, top_touch = false;
+bool touch_before = false, top_touch = false, others = false;
 std::uint16_t keys_before = 0;
 float touch_x = 0, touch_y = 0; // 離したフレームは、最後に触れていた点を使う
 
@@ -184,6 +184,17 @@ void TouchDown() {
     sound::Play(press == Hit::Cell ? SoundCell : SoundTab);
     if (press == Hit::Cell) window->ShowName(press_index);
 }
+// 決めずに、押した見た目・吹き出し・引きかけの送りを戻す。
+void CancelPress() {
+    if (press == Hit::None) return;
+    if (press == Hit::Cell || press == Hit::Grid) window->Slider().Restore(window->Slider().Position());
+    if (press == Hit::Cell) window->HideName();
+    if (auto *button = Pressed(press, press_index)) {
+        if (press == Hit::Tab && press_index == window->TabIndex()) button->Selected(true);
+        else button->Unselect(press == Hit::Kind && int(press_index) == window->Kind(), press == Hit::Top);
+    }
+    press = Hit::None;
+}
 void TouchHeld() {
     if (press == Hit::Cell || press == Hit::Grid) {
         if (window->Slider().TouchMove(touch_x) && press == Hit::Cell) { // 引き始めた。決めない
@@ -195,10 +206,7 @@ void TouchHeld() {
     }
     unsigned index;
     if (press == Hit::None || (Test(index) == press && index == press_index)) return;
-    // 外れた。
-    if (press == Hit::Tab && press_index == window->TabIndex()) Pressed(press, press_index)->Selected(true);
-    else Pressed(press, press_index)->Unselect(press == Hit::Kind && int(press_index) == window->Kind(), press == Hit::Top);
-    press = Hit::None;
+    CancelPress(); // 外れた
 }
 void TouchUp() {
     const auto hit = press;
@@ -216,12 +224,18 @@ void TouchUp() {
 void StepInput(const Input &in) {
     const auto pressed = std::uint16_t(in.buttons & ~keys_before);
     keys_before = in.buttons;
-    if (in.menu_visible) {
+    if (in.others) {
         touch_before = in.touching;
-        press = Hit::None;
+        CancelPress();
         return;
     }
     if (state == State::Closed && (pressed & part::X)) Open(TopIndex(last_kind));
+    if (state == State::Loading && (pressed & part::B)) { // 前の家具の用意が長引くこともあるので、待つのをやめられる
+        sound::Play(SoundBack);
+        window_file.Drop();
+        state = State::Closed;
+        top->Rest();
+    }
     if (state == State::Loading || state == State::Opening) { // 出てくるまで受け付けない
         touch_before = in.touching;
         press = Hit::None;
@@ -303,7 +317,6 @@ void ReleaseAll() {
     window.reset();
     top.reset();
     window_file.Drop();
-    room_place::Forget();
     decision = {};
     for (auto &spot : spots) spot = {};
     state = State::Closed;
@@ -316,8 +329,6 @@ void StepLive(const Input &in, bool want, Output &out) {
         top->Leave();
     }
     if (!top->leaving) StepInput(in);
-    if (module::EditorNeutral()) room_place::TrackChips();
-    room_place::Step();
     StepWindow(out);
     StepDecision();
     if (state == State::Open) {
@@ -385,7 +396,8 @@ Output Step(const Input &in) {
     window_file.Poll();
     if (!window) icons.Poll(nullptr); // 索引の読み込みと、途中の作業の後始末だけ
     if (items_file.GetState() == SdFile::State::Ready) table_broken = !table.Load(items_file.Take());
-    room_place::TrackPlayer(enabled);
+    others = in.others;
+    room_place::Step();
     const bool want = enabled && ResourceState() == Resources::Ready && module::EditorOpen();
     if (stage == Stage::Retiring) {
         if (++wait_frames < RetireFrames) return out;
@@ -412,13 +424,13 @@ Output Step(const Input &in) {
     }
     StepLive(in, want, out);
     if (stage == Stage::Live) {
-        // X はゲームにも割り当てがあるので、押している間は渡さない。
-        out.block_all = state != State::Closed || (!top->leaving && !in.menu_visible && (in.buttons & part::X));
+        out.block_all = state != State::Closed;
+        out.block_x = !top->leaving;
         out.block_touch = top_touch;
     }
     return out;
 }
-bool ListOpen() { return stage == Stage::Live && state != State::Closed; }
+bool CameraFocus() { return stage == Stage::Live && state != State::Closed && !others; }
 void Shutdown() {
     enabled = false;
     // 描いている途中かもしれないので、登録だけ外して、ヒープへは返さない。

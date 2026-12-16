@@ -10,11 +10,12 @@ struct Input {
     std::uint16_t buttons = 0; // 遮断前の値。並びは core::input_block::part と同じ
     bool touching = false;
     int x = 0, y = 0;
-    bool menu_visible = false;
+    bool others = false; // メニューやデスクトップなど、ほかの画面が入力を使っている
 };
 enum class Notice { None, Tabs, File, Layout, Memory }; // タブを組めない・arc を読めない・窓を組めない・空きが足りない
 struct Output {
     bool block_all = false;   // ゲームの入力を全部止める
+    bool block_x = false;     // タブが出ている間。X は押した瞬間からこちらで使う
     bool block_touch = false; // 今の指を、離すまでゲームへ渡さない
     Notice notice = Notice::None;
 };
@@ -23,6 +24,7 @@ void RequestResources(); // タブの arc・品の並び・絵の索引・品の
 Resources ResourceState();
 void Enable(bool on);
 Output Step(const Input &); // 毎フレーム
-bool ListOpen(); // リストが開いている（開き始めから閉じ終わりまで）。ゲームの入力は止まっている
+// リストが開いていて（ゲームの入力は止まっている）、ほかの画面が入力を使っていない。室内カメラはこの間も動かす。
+bool CameraFocus();
 void Shutdown(); // ゲームを止めて呼ぶ
 } // namespace gohan::game::room_catalog

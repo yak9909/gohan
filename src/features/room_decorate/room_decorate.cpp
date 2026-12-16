@@ -19,11 +19,12 @@ namespace trash = game::room_trash;
 namespace block = core::input_block;
 constexpr const char *Title = "模様替えに家具リスト";
 core::Signal wanted;          // 項目の状態。起動時の保存の戻しはメインのスレッドから来る
-core::Signal loaded, missing; // 資源の読み込みの結果（Step が書き、Set が読む）
-core::Signal asked;           // 資源がまだ無い時に ON を頼まれた
-bool ready = false, running = false, tell = false, requested = false;
+core::Signal missing;         // 資源を読めなかった（Step が書き、Set が読む）
+core::Signal asked;           // ON を頼まれた
+bool ready = false, running = false, waiting = false;
 core::AskGate gate;
 block::Owner input_owner;
+block::Mask others = 0; // ほかの画面が止めている区分。読めなかったフレームは前の値を使う
 
 const char *Text(catalog::Notice notice) {
     switch (notice) {
@@ -35,25 +36,26 @@ const char *Text(catalog::Notice notice) {
     }
     return nullptr;
 }
-// 資源は、初めて ON を頼まれてから読む。
+// 資源は、初めて ON を頼まれてから読む。読んでいる間も ON は受け付け、届いた所から出す。読めなければ OFF に戻す。
 void StepResources() {
     using State = game::SdFile::State;
     auto &file = game::SharedTrashFile();
     if (gate.Step(asked.Take())) {
-        tell = requested = true;
+        waiting = true;
         file.Request(); // 前に失敗していても読み直す
         catalog::RequestResources();
     }
     file.Poll();
-    if (!requested) return;
+    if (!waiting) return;
     const auto lists = catalog::ResourceState();
     const bool failed = file.GetState() == State::Failed || lists == catalog::Resources::Failed;
-    loaded.Set(file.GetState() == State::Ready && lists == catalog::Resources::Ready);
+    if (!failed && (file.GetState() != State::Ready || lists != catalog::Resources::Ready)) return;
+    waiting = false;
     missing.Set(failed);
-    if (tell && (failed || loaded.Get())) {
-        tell = false;
-        if (failed) menu::PostText(Title, "SDのgohan/commonに、hhd_で始まるファイルがそろっていません。", true);
-    }
+    if (!failed) return;
+    wanted.Set(false);
+    gate.Step(true); // 固定は次のフレームからまた頼んでくるが、新しい操作とは数えない
+    menu::PostText(Title, "SDのgohan/commonに、hhd_で始まるファイルがそろっていません。", true);
 }
 void Step() {
     StepResources();
@@ -63,20 +65,21 @@ void Step() {
         running = want;
     }
     const auto pad = ui::input::Read();
-    const bool menu_visible = ui::native_panels::PanelInput().Blocked();
-    const auto out = catalog::Step({pad.buttons, pad.touching, pad.x, pad.y, menu_visible});
+    block::Global().ReadOthers(input_owner, others);
+    const bool busy = ui::native_panels::PanelInput().Blocked() || (others & block::part::Touch);
+    const auto out = catalog::Step({pad.buttons, pad.touching, pad.x, pad.y, busy});
     if (const char *text = Text(out.notice)) menu::PostText(Title, text, true);
-    block::Global().Set(input_owner, {out.block_all ? block::group::Everything : out.block_touch ? block::part::Touch : 0, 0});
+    const block::Mask some = (out.block_x ? block::part::X : 0) | (out.block_touch ? block::part::Touch : 0);
+    block::Global().Set(input_owner, {out.block_all ? block::group::Everything : some, 0});
     // リストが開いている間も、メニューと同じくゴミ箱は使わせない。
-    if (trash::Step({pad.touching, pad.x, pad.y, game::ReadInputSnapshot().touching, menu_visible || out.block_all}))
+    const bool trash_ready = game::SharedTrashFile().GetState() == game::SdFile::State::Ready;
+    if (trash_ready && trash::Step({pad.touching, pad.x, pad.y, game::ReadInputSnapshot().touching, busy || out.block_all}))
         menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
 }
 menu::Result Set(bool on) {
     if (!ready) return menu::Result::Unsupported;
-    if (on && !loaded.Get()) {
-        asked.Set();
-        return missing.Get() ? menu::Result::Failed : menu::Result::NotReady;
-    }
+    if (on) asked.Set();
+    if (on && missing.Get()) return menu::Result::Failed; // 読み直しは Step が始める
     wanted.Set(on);
     return menu::Result::Ok;
 }

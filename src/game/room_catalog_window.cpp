@@ -163,6 +163,7 @@ Fault Window::Build(const core::files::Buffer &file, const Spot &spot, unsigned 
     const auto &shape = ShapeOf(kind_);
     const auto bytes = std::uint32_t(file.size);
     if (!file) return Fault::Layout;
+    if (!heap::LayoutRoom()) return Fault::Memory;
     // 絵の枠（96 KiB）は、描画の命令のヒープに余裕があればそちらへ。無ければ読み込みのヒープへ。
     constexpr std::uint32_t Commands = FrameCommands + GridCommands + NameCommands + 0x1000, Header = 0x80 + 20;
     bool in_commands = heap::Measure(heap::Kind::Command, 0x80)
@@ -227,7 +228,7 @@ Fault Window::Build(const core::files::Buffer &file, const Spot &spot, unsigned 
         FollowPage();
     }
     // 組めても、ゲームの使う空きを食い切る窓は出さない。
-    if (!HeapLeft() || (in_commands && !heap::Measure(heap::Kind::Command, 0x80).Allows(CommandFree, CommandContiguous)))
+    if (!HeapLeft() || !heap::LayoutRoom() || (in_commands && !heap::Measure(heap::Kind::Command, 0x80).Allows(CommandFree, CommandContiguous)))
         return Fault::Memory;
     icons_.SetMemory(icon_memory_.Get());
     return Fault::None;

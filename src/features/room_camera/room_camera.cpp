@@ -22,7 +22,7 @@ void Step() {
     camera::Enable(wanted.Get());
     block::Global().Read(demand, demand_generation);
     // 家具リストはゲームの入力を全部止めるが、その間もカメラは動かせる。
-    const bool list = game::room_catalog::ListOpen();
+    const bool list = game::room_catalog::CameraFocus();
     const std::uint32_t keys = list ? game::input_filter::HeldBits(ui::input::Read().buttons & block::group::DPad) : 0;
     camera::SetGate({ui::native_panels::PanelInput().Blocked(), list, keys, !list && (demand.block & block::part::SlidePad) != 0});
 }

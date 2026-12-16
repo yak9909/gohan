@@ -115,6 +115,8 @@ bool HasSurface(bool floor) {
     return false;
 }
 
+void StepChip();
+
 #define CHECK(n) {RoomPlaceCall##n##_addr, RoomPlaceCall##n##_len, RoomPlaceCall##n##_crc32}
 const CodeCheck checks[] = {CHECK(0), CHECK(1), CHECK(2), CHECK(3), CHECK(4), CHECK(5), CHECK(6), CHECK(7), CHECK(8),
                             CHECK(9), CHECK(10), CHECK(11), CHECK(12), CHECK(13), CHECK(14), CHECK(15), CHECK(16)};
@@ -126,9 +128,10 @@ Result Wire() {
     wired = true;
     return Result::Ok;
 }
-void TrackPlayer(bool enabled) {
-    if (!enabled || Scene() != origin.scene || Room() != origin.room) origin = {Scene(), Room()};
-    if (!enabled || !wired || !origin.scene) return;
+namespace {
+void TrackPlayer() {
+    if (Scene() != origin.scene || Room() != origin.room) origin = {Scene(), Room()};
+    if (!origin.scene || !module::Base()) return; // 家の中だけ
     if (origin.valid && module::EditorOpen()) return; // 隠れた後の位置で上書きしない
     const auto actor = reinterpret_cast<std::uintptr_t>(player::LocalActor());
     if (!actor) return;
@@ -138,18 +141,15 @@ void TrackPlayer(bool enabled) {
     origin.valid = true;
 }
 void TrackChips() {
-    const auto editor = module::Editor();
+    const auto editor = module::EditorOpen() ? module::Editor() : 0; // 閉じたら、同じ番地で開き直しても数え直す
+    if (editor && editor != chip_editor && !module::EditorNeutral()) return; // ゲームがチップを作り終えてから
     if (editor == chip_editor) return;
     chip_editor = editor;
     chip_next = 0;
     if (!editor) return;
     for (unsigned i = 0; i < ChipCount; ++i) if (InUse(Chip(editor, i))) chip_next = i + 1;
 }
-void Forget() {
-    chip_editor = 0;
-    chip_next = 0;
-    waiting = {};
-}
+} // namespace
 bool HeapRoom() { return heap::Measure(heap::Kind::Resource, 0x80).Allows(HeapReserve, HeapReserve); }
 
 bool Place(std::uint16_t id, bool wall) {
@@ -174,11 +174,18 @@ bool Place(std::uint16_t id, bool wall) {
     auto *actor = static_cast<Furniture *>(CALL(BsFtrMgr_SpawnFromRecord)(&record));
     if (!actor) return false;
     waiting = {actor, editor, 0};
-    Step(); // 準備がもう済んでいれば、このフレームからチップも出す
+    StepChip(); // 準備がもう済んでいれば、このフレームからチップも出す
     return true;
 }
 bool Busy() { return waiting.actor != nullptr; }
 void Step() {
+    if (!wired) return;
+    TrackPlayer();
+    TrackChips();
+    StepChip();
+}
+namespace {
+void StepChip() {
     if (!waiting.actor) return;
     const auto code = module::Base(), furniture = module::FurnitureBase(), editor = module::Editor();
     auto *actor = waiting.actor;
@@ -221,6 +228,7 @@ void Step() {
     reinterpret_cast<void (*)(std::uintptr_t)>(code + module::editor_code::ChipRestoreRoot)(chip);
     waiting = {};
 }
+} // namespace
 
 bool SurfaceAvailable() { return wired && OwnRoomData() && (HasSurface(false) || HasSurface(true)); }
 bool SetSurface(std::uint16_t id, bool floor) {

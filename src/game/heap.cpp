@@ -26,6 +26,7 @@ Room Measure(Kind kind, int alignment) {
     room.measured = true;
     return room;
 }
+bool LayoutRoom() { return Measure(Kind::Layout).Allows(0x10000, 0x2000); }
 bool TailBlock::Allocate(Kind kind, std::uint32_t bytes, std::uint32_t alignment) {
     auto *heap = Find(kind);
     if (memory_ || !heap || !bytes || alignment < 4 || alignment > 0x10000 || (alignment & (alignment - 1))) return false;
