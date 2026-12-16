@@ -13,9 +13,9 @@ struct AcnlUiAnimStorageF010;
 struct AcnlDragIconGroupF010;
 struct AcnlPartsDragNodeF010;
 struct AcnlDragControlPrefixF010;
+struct DragIconControl;
 struct NwLytAnimTransform;
 struct UiAnim;
-struct DragIconControl;
 struct ItemDragWindow;
 struct AcnlBsMenuChestPrefixF006;
 struct AcnlButtonNodeSetupF011;
@@ -35,30 +35,16 @@ struct AcnlPadReaderPrefix;
 struct AcnlPadState;
 struct AcnlPartsDragNodeF012;
 struct AcnlPlayerInventoryFinanceF010;
-struct AcnlUiPoint2;
-struct AcnlUiPoint2I;
-struct SeadControllerBasePrefix;
 struct RoomCameraPmf8;
 struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
 struct AcnlUiMtx34F005;
+struct AcnlUiPoint2;
+struct AcnlUiPoint2I;
 struct AcnlUiPoint3F005;
 struct AcnlUiRectF005;
 struct ArcResAccReader;
 struct ItemSelectNameWindow;
-struct ButtonActionControl;
-struct ItemSelectWindow;
-struct script_ChoiceStandardItem;
-struct BsMenuItem;
-struct ButtonActionNode;
-struct BsMenuMapList;
-struct BsShadowMapCommandEntry;
-struct CameraViewPrefix;
-struct CellPhoneKeyCycle;
-struct NwLytPaneLink;
-struct NwLytAnimationLinkList;
-struct NwLytAnimationLink;
-struct NwLytDrawContext;
 struct NwLytDrawInfoVtable;
 struct NwFontCharWidths;
 struct NwFontCmap;
@@ -73,11 +59,26 @@ struct NwFontTextBatchGlyph;
 struct NwFontTextBatchPrefix;
 struct NwLytTextWork;
 struct NwLytDrawInfo;
+struct NwLytPaneLink;
+struct NwLytAnimationLinkList;
+struct NwLytAnimationLink;
+struct NwLytDrawContext;
 struct NwLytPaneVtable;
 struct NwLytPane;
 struct SsysMaLayoutNodeVtable;
 struct SsysMaLayoutNode;
+struct LetterDragItemWindow;
+struct ButtonActionControl;
+struct ItemSelectWindow;
+struct script_ChoiceStandardItem;
+struct BsMenuItem;
+struct ButtonActionNode;
+struct BsMenuMapList;
+struct BsShadowMapCommandEntry;
+struct CameraViewPrefix;
+struct CellPhoneKeyCycle;
 struct CommonScrollBar;
+struct DragIconGroupSetupParams;
 struct DropData;
 struct FgobjDrawFuncPmf;
 struct FgobjObject;
@@ -102,7 +103,10 @@ struct NwLytTexCoordGen;
 struct NwLytTexSrt;
 struct NwLytTextBox;
 struct NwLytTextBoxVtable;
+struct RoomCameraInterpolation16;
+struct RoomCameraProfile20;
 struct ScriptWordFix38;
+struct SeadControllerBasePrefix;
 struct SeadOffsetList;
 struct SeadControllerPrefix;
 struct SeadControllerMgrPrefix;
@@ -211,6 +215,15 @@ struct AcnlDragControlPrefixF010
 };
 #pragma pack(pop)
 
+#pragma pack(push, 2)
+
+struct DragIconControl
+{
+  AcnlDragControlPrefixF010 base;
+  std::uint8_t unknown_264[16];
+};
+#pragma pack(pop)
+
 struct NwLytAnimTransform;
 
 #pragma pack(push, 4)
@@ -230,15 +243,6 @@ struct UiAnim
   std::uint16_t content_count;
   void *content_work;
   std::uint8_t unk_24[4];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-
-struct DragIconControl
-{
-  AcnlDragControlPrefixF010 base;
-  std::uint8_t unknown_264[16];
 };
 #pragma pack(pop)
 
@@ -605,56 +609,6 @@ struct AcnlPlayerInventoryFinanceF010
 };
 #pragma pack(pop)
 
-#pragma pack(push, 2)
-
-struct AcnlUiPoint2
-{
-  float x;
-  float y;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-
-struct AcnlUiPoint2I
-{
-  int x;
-  int y;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-
-struct SeadControllerBasePrefix
-{
-  void *vtable;
-  unsigned int pressed;
-  unsigned int released;
-  unsigned int repeat;
-  unsigned int pointer_flags;           
-  AcnlUiPoint2I pixel_int;
-  AcnlUiPoint2 pointer_min;
-  AcnlUiPoint2 pointer_max;
-  unsigned int held_frames[32];
-  std::uint8_t repeat_delay[32];
-  std::uint8_t repeat_interval[32];
-  float axis0_press_threshold;
-  float axis1_press_threshold;
-  float axis0_release_threshold;
-  float axis1_release_threshold;
-  int button_count;
-  int axis0_bit;
-  int axis1_bit;
-  int pointer_bit;
-  unsigned int idle_frames;
-  unsigned int held;
-  AcnlUiPoint2 pixel_float;
-  AcnlUiPoint2 axis0;
-  AcnlUiPoint2 axis1;
-  float unk_12C[2];
-};
-#pragma pack(pop)
-
 enum AcnlPointerFlags : std::uint32_t
 {
   AcnlPointerFlags_Valid = 0x1,
@@ -745,6 +699,24 @@ struct AcnlUiMtx34F005
 #pragma pack(pop)
 
 #pragma pack(push, 2)
+
+struct AcnlUiPoint2
+{
+  float x;
+  float y;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct AcnlUiPoint2I
+{
+  int x;
+  int y;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
 struct AcnlUiPoint3F005
 {
   float x;
@@ -811,199 +783,6 @@ struct ItemSelectNameWindow
   std::uint8_t arc_loaded;
 };
 #pragma pack(pop)
-
-#pragma pack(push, 2)
-struct ButtonActionControl
-{
-  void *vtbl;
-  std::uint8_t unk_4[180];
-  unsigned int state_fn;
-  int state_adj;
-  std::uint8_t unk_C0[20];
-  unsigned int flags;
-  std::uint8_t unk_tail[12];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-struct ItemSelectWindow
-{
-  void *vtbl;
-  std::uint8_t unk_4[8];
-  unsigned int calc_fn;
-  int calc_adj;
-  int state_frame;
-  std::uint8_t in_enter;
-  std::uint8_t unk_19[3];
-  void *state_table;
-  int state_count;
-  std::uint8_t unk_24[588];
-  std::uint8_t layout[332];
-  std::uint8_t rows[6][12];
-  std::uint8_t unk_404[4];
-  std::uint8_t anim_in[40];
-  std::uint8_t anim_out[40];
-  std::uint8_t unk_458[92];
-  void *base_pane;
-  void *unk_4B8;
-  int result_row;
-  int unk_4C0;
-  int unk_4C4;
-  int cancel_row;
-  std::uint8_t cancelled;
-  std::uint8_t unk_4CD[7];
-  float pos[3];
-  std::uint8_t unk_4E0[1];
-  std::uint8_t hand_was_shown;
-  std::uint8_t unk_4E2[1];
-  std::uint8_t restore_hand_on_close;
-  std::uint8_t unk_4E4[4];
-  ButtonActionControl choice;
-};
-#pragma pack(pop)
-
-struct script_ChoiceStandardItem
-{
-  AcnlItemSelectSystemPrefixF010 base;
-  ItemSelectWindow select_window;
-  std::uint8_t unk_rest[1468];
-};
-
-struct BsMenuItem
-{
-  void *vtbl;
-  std::uint8_t unk_4[36];
-  void *vtbl_1;
-  std::uint8_t unk_2C[120];
-  void *state_vtbl;
-  std::uint8_t unk_A8[8];
-  unsigned int state_calc_fn;
-  int state_calc_adj;
-  std::uint8_t unk_B8[20];
-  int selected_slot;
-  int drag_target_index;
-  int name_target;
-  int unk_D8;
-  int unk_DC;
-  script_ChoiceStandardItem choice_item;
-  script_ChoiceStandardItem choice_item_2;
-  ItemSelectNameWindow name_window;
-  std::uint8_t unk_1E96[6];
-  std::uint8_t hang_on_wall;
-  std::uint8_t unk_1E9D[19];
-  int hole_x;
-  int hole_z;
-  std::uint8_t unk_1EB8[8];
-  std::uint8_t item_drag_window[33520];
-  AcnlDragControlPrefixF010 drag_icon_control;
-  std::uint8_t unk_drag_icon_rest[112];
-  void *unk_A328;
-  std::uint8_t unk_A32C[8];
-  std::uint8_t unk_A334;
-  std::uint8_t unk_A335[3];
-};
-
-#pragma pack(push, 2)
-struct ButtonActionNode
-{
-  std::uint8_t unk_0[52];
-  void *vt_node;
-  std::uint8_t unk_38[56];
-  std::uint8_t anim_a[40];
-  std::uint8_t anim_b[40];
-  std::uint8_t unk_C0[4];
-  int shortcut;
-  int index;
-  unsigned int decide_se;
-  std::uint8_t unk_D0[4];
-  std::int16_t next_se_param;
-  std::uint8_t unk_D6[1];
-  std::uint8_t selected;
-  std::uint8_t unk_D8;
-  std::uint8_t enabled;
-  std::uint8_t play_decide_se;
-  std::uint8_t unk_DB;
-  std::uint8_t unk_DC[4];
-};
-#pragma pack(pop)
-
-#pragma pack(push, 2)
-struct BsMenuMapList
-{
-  std::uint8_t unk_0[4];
-  void *layout;
-  std::uint8_t unk_8[4];
-  std::uint8_t anims[6][40];
-  std::uint8_t unk_FC[5736];
-  void *n_icon;
-  std::uint8_t row_pos[228];
-  std::uint8_t unk_184C[2516];
-  ButtonActionControl row_control;
-  ButtonActionNode node;
-  std::uint8_t unk_23E4[1364];
-  void *select_band;
-  std::uint8_t unk_tail[12];
-};
-#pragma pack(pop)
-
-struct BsShadowMapCommandEntry
-{
-  unsigned int *commands;
-  unsigned int word_count;
-};
-
-#pragma pack(push, 1)
-
-struct CameraViewPrefix
-{
-  std::uint8_t unk_0[164];
-  float view_pass1024[3][4];
-  std::uint8_t unk_D4[112];
-  float view_other_pass[3][4];
-};
-#pragma pack(pop)
-
-struct CellPhoneKeyCycle
-{
-  std::uint8_t unk_0[4];
-  std::uint16_t chars[16];
-  int char_count;
-  int position;
-};
-
-typedef std::uint8_t u8;
-
-#pragma pack(push, 1)
-
-struct NwLytPaneLink
-{
-  NwLytPaneLink *next;                  
-  NwLytPaneLink *prev;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytAnimationLinkList
-{
-  unsigned int count;
-  NwLytPaneLink sentinel;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-
-struct NwLytAnimationLink
-{
-  NwLytPaneLink link;
-  NwLytAnimTransform *transform;
-  std::uint16_t target_index;
-  std::uint8_t disabled;
-  std::uint8_t unk_F;
-};
-#pragma pack(pop)
-
-struct NwLytDrawContext;
 
 #pragma pack(push, 1)
 
@@ -1235,6 +1014,38 @@ struct NwLytDrawInfo
 
 #pragma pack(push, 1)
 
+struct NwLytPaneLink
+{
+  NwLytPaneLink *next;                  
+  NwLytPaneLink *prev;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytAnimationLinkList
+{
+  unsigned int count;
+  NwLytPaneLink sentinel;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+
+struct NwLytAnimationLink
+{
+  NwLytPaneLink link;
+  NwLytAnimTransform *transform;
+  std::uint16_t target_index;
+  std::uint8_t disabled;
+  std::uint8_t unk_F;
+};
+#pragma pack(pop)
+
+struct NwLytDrawContext;
+
+#pragma pack(push, 1)
+
 struct NwLytPaneVtable
 {
   void *unk_0;                          
@@ -1346,6 +1157,199 @@ struct SsysMaLayoutNode
 };
 #pragma pack(pop)
 
+#pragma pack(push, 2)
+
+struct LetterDragItemWindow
+{
+  void *vtbl;
+  const char *layout_name;
+  const char *attach_pane_name;
+  int unk_C;
+  std::uint8_t arc_reader[584];
+  std::uint8_t layout_head[32];
+  void *root_pane;
+  std::uint8_t layout_rest[296];
+  SsysMaLayoutNode *background_layout;
+  UiAnim unk_anim_3A8;
+  void *parent_pane;
+  std::uint8_t slots[6920];
+  AcnlDragIconGroupF010 slot_group;
+  std::uint8_t unk_201C[280];
+  std::uint8_t unk_2134[8];
+  std::uint8_t state_machine[36];
+  UiAnim in_anim;
+  UiAnim out_anim;
+  UiAnim kind_anim;
+  AcnlPartsDragNodeF012 open_button;
+  AcnlDragIconGroupF012 button_group;
+  std::uint8_t is_open;
+  std::uint8_t unk_2449[3];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ButtonActionControl
+{
+  void *vtbl;
+  std::uint8_t unk_4[180];
+  unsigned int state_fn;
+  int state_adj;
+  std::uint8_t unk_C0[20];
+  unsigned int flags;
+  std::uint8_t unk_tail[12];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ItemSelectWindow
+{
+  void *vtbl;
+  std::uint8_t unk_4[8];
+  unsigned int calc_fn;
+  int calc_adj;
+  int state_frame;
+  std::uint8_t in_enter;
+  std::uint8_t unk_19[3];
+  void *state_table;
+  int state_count;
+  std::uint8_t unk_24[588];
+  std::uint8_t layout[332];
+  std::uint8_t rows[6][12];
+  std::uint8_t unk_404[4];
+  std::uint8_t anim_in[40];
+  std::uint8_t anim_out[40];
+  std::uint8_t unk_458[92];
+  void *base_pane;
+  void *unk_4B8;
+  int result_row;
+  int unk_4C0;
+  int unk_4C4;
+  int cancel_row;
+  std::uint8_t cancelled;
+  std::uint8_t unk_4CD[7];
+  float pos[3];
+  std::uint8_t unk_4E0[1];
+  std::uint8_t hand_was_shown;
+  std::uint8_t unk_4E2[1];
+  std::uint8_t restore_hand_on_close;
+  std::uint8_t unk_4E4[4];
+  ButtonActionControl choice;
+};
+#pragma pack(pop)
+
+struct script_ChoiceStandardItem
+{
+  AcnlItemSelectSystemPrefixF010 base;
+  ItemSelectWindow select_window;
+  std::uint8_t unk_rest[1468];
+};
+
+#pragma pack(push, 2)
+struct BsMenuItem
+{
+  void *vtbl;
+  std::uint8_t unk_4[36];
+  void *vtbl_1;
+  std::uint8_t unk_2C[120];
+  void *state_vtbl;
+  std::uint8_t unk_A8[8];
+  unsigned int state_calc_fn;
+  int state_calc_adj;
+  std::uint8_t unk_B8[20];
+  int selected_slot;
+  int drag_target_index;
+  int name_target;
+  int unk_D8;
+  int unk_DC;
+  script_ChoiceStandardItem choice_item;
+  script_ChoiceStandardItem choice_item_2;
+  ItemSelectNameWindow name_window;
+  std::uint8_t unk_1E96[6];
+  std::uint8_t hang_on_wall;
+  std::uint8_t unk_1E9D[19];
+  int hole_x;
+  int hole_z;
+  std::uint8_t unk_1EB8[8];
+  std::uint8_t item_drag_window[33520];
+  AcnlDragControlPrefixF010 drag_icon_control;
+  std::uint8_t unk_drag_icon_rest[112];
+  LetterDragItemWindow *letter_window;
+  std::uint8_t unk_A32C[8];
+  std::uint8_t load_step;
+  std::uint8_t unk_A335[3];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct ButtonActionNode
+{
+  std::uint8_t unk_0[52];
+  void *vt_node;
+  std::uint8_t unk_38[56];
+  std::uint8_t anim_a[40];
+  std::uint8_t anim_b[40];
+  std::uint8_t unk_C0[4];
+  int shortcut;
+  int index;
+  unsigned int decide_se;
+  std::uint8_t unk_D0[4];
+  std::int16_t next_se_param;
+  std::uint8_t unk_D6[1];
+  std::uint8_t selected;
+  std::uint8_t unk_D8;
+  std::uint8_t enabled;
+  std::uint8_t play_decide_se;
+  std::uint8_t unk_DB;
+  std::uint8_t unk_DC[4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct BsMenuMapList
+{
+  std::uint8_t unk_0[4];
+  void *layout;
+  std::uint8_t unk_8[4];
+  std::uint8_t anims[6][40];
+  std::uint8_t unk_FC[5736];
+  void *n_icon;
+  std::uint8_t row_pos[228];
+  std::uint8_t unk_184C[2516];
+  ButtonActionControl row_control;
+  ButtonActionNode node;
+  std::uint8_t unk_23E4[1364];
+  void *select_band;
+  std::uint8_t unk_tail[12];
+};
+#pragma pack(pop)
+
+struct BsShadowMapCommandEntry
+{
+  unsigned int *commands;
+  unsigned int word_count;
+};
+
+#pragma pack(push, 1)
+
+struct CameraViewPrefix
+{
+  std::uint8_t unk_0[164];
+  float view_pass1024[3][4];
+  std::uint8_t unk_D4[112];
+  float view_other_pass[3][4];
+};
+#pragma pack(pop)
+
+struct CellPhoneKeyCycle
+{
+  std::uint8_t unk_0[4];
+  std::uint16_t chars[16];
+  int char_count;
+  int position;
+};
+
+typedef std::uint8_t u8;
+
 #pragma pack(push, 4)
 
 struct CommonScrollBar
@@ -1378,6 +1382,20 @@ struct CommonScrollBar
   std::uint8_t unk_768[32];
   NwLytPane *all_pane;                  
   std::uint8_t unk_78C[12];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct DragIconGroupSetupParams
+{
+  ArcResAccReader *select_arc;
+  SsysMaLayoutNode *layout;
+  void *pane;
+  unsigned int unk_C;
+  const char *select_anim_name;
+  ArcResAccReader *anim_arc;
+  const char *anim_names[5];
 };
 #pragma pack(pop)
 
@@ -1731,6 +1749,28 @@ struct NwLytTextBoxVtable
 };
 #pragma pack(pop)
 
+#pragma pack(push, 2)
+struct RoomCameraInterpolation16
+{
+  float parameter0;
+  float duration;
+  float parameter2;
+  float parameter3;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct RoomCameraProfile20
+{
+  float x;
+  float y;
+  float z;
+  float distance;
+  std::uint16_t polar;
+  std::uint16_t yaw;
+};
+#pragma pack(pop)
+
 #pragma pack(push, 1)
 
 struct ScriptWordFix38
@@ -1740,6 +1780,38 @@ struct ScriptWordFix38
   unsigned int capacity;
   std::uint8_t unk_C[12];
   std::uint16_t text[38];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct SeadControllerBasePrefix
+{
+  void *vtable;
+  unsigned int pressed;
+  unsigned int released;
+  unsigned int repeat;
+  unsigned int pointer_flags;           
+  AcnlUiPoint2I pixel_int;
+  AcnlUiPoint2 pointer_min;
+  AcnlUiPoint2 pointer_max;
+  unsigned int held_frames[32];
+  std::uint8_t repeat_delay[32];
+  std::uint8_t repeat_interval[32];
+  float axis0_press_threshold;
+  float axis1_press_threshold;
+  float axis0_release_threshold;
+  float axis1_release_threshold;
+  int button_count;
+  int axis0_bit;
+  int axis1_bit;
+  int pointer_bit;
+  unsigned int idle_frames;
+  unsigned int held;
+  AcnlUiPoint2 pixel_float;
+  AcnlUiPoint2 axis0;
+  AcnlUiPoint2 axis1;
+  float unk_12C[2];
 };
 #pragma pack(pop)
 
@@ -2869,13 +2941,13 @@ inline constexpr std::uintptr_t BsMenuItem_Update_addr = 0x0019FC58;
 using BsMenuItem_Dispose_t = int (*)(BsMenuItem *self);
 inline constexpr std::uintptr_t BsMenuItem_Dispose_addr = 0x0019FF4C;
 
-// プロトタイプ未設定
+using BsMenuItem_CloseUpdate_t = void (*)(BsMenuItem *self);
 inline constexpr std::uintptr_t BsMenuItem_CloseUpdate_addr = 0x0019AAC0;
 
 using DragIconGroup_Ctor_t = AcnlDragIconGroupF010 * (*)(AcnlDragIconGroupF010 *self);
 inline constexpr std::uintptr_t DragIconGroup_Ctor_addr = 0x0022CA38;
 
-// プロトタイプ未設定
+using DragIconGroup_Setup_t = void (*)(AcnlDragIconGroupF012 *group, const DragIconGroupSetupParams *params);
 inline constexpr std::uintptr_t DragIconGroup_Setup_addr = 0x0022C88C;
 
 using DragIconGroup_AddNode_t = void * (*)(AcnlDragIconGroupF012 *group, AcnlPartsDragNodeF012 *node, void *drop_hit_pane);
@@ -2904,6 +2976,30 @@ inline constexpr std::uintptr_t nwlyt_Pane_GetLocalRect_addr = 0x0073B43C;
 
 using Mtx34_TransformPoint_t = AcnlUiPoint3F005 * (*)(AcnlUiPoint3F005 *out, const AcnlUiMtx34F005 *matrix, const AcnlUiPoint3F005 *point);
 inline constexpr std::uintptr_t Mtx34_TransformPoint_addr = 0x00148CB0;
+
+using CameraGame_ControlRoomSteps_t = unsigned int (*)(AcnlRoomCameraPrefix *camera);
+inline constexpr std::uintptr_t CameraGame_ControlRoomSteps_addr = 0x001A386C;
+
+using CameraGame_ApplyTarget_t = float (*)(AcnlRoomCameraPrefix *camera);
+inline constexpr std::uintptr_t CameraGame_ApplyTarget_addr = 0x001A5124;
+
+using CameraGame_ApplyProfile_t = void (*)(AcnlRoomCameraPrefix *camera, const RoomCameraProfile20 *profile);
+inline constexpr std::uintptr_t CameraGame_ApplyProfile_addr = 0x001A3160;
+
+using CameraGame_CopyProfileWithYaw_t = void (*)(AcnlRoomCameraPrefix *camera, RoomCameraProfile20 *out, int profileId, const std::uint16_t *yawOverride);
+inline constexpr std::uintptr_t CameraGame_CopyProfileWithYaw_addr = 0x001A4DB8;
+
+using CameraInterpolation_GetRecord_t = const RoomCameraInterpolation16 * (*)(int index);
+inline constexpr std::uintptr_t CameraInterpolation_GetRecord_addr = 0x006E158C;
+
+using AngleU16_Sin_t = float (*)(unsigned int angle);
+inline constexpr std::uintptr_t AngleU16_Sin_addr = 0x0047D2C4;
+
+using AngleU16_Cos_t = float (*)(unsigned int angle);
+inline constexpr std::uintptr_t AngleU16_Cos_addr = 0x0047D28C;
+
+using applet_ErrEulaMgr_IsInputBlocked_t = bool (*)();
+inline constexpr std::uintptr_t applet_ErrEulaMgr_IsInputBlocked_addr = 0x005CDAE4;
 
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
@@ -3233,6 +3329,14 @@ inline constexpr std::uint32_t PocketTrashUpdate_crc32 = 0x393EA005;
 inline constexpr std::uintptr_t PocketTrashDispose_addr = 0x0019FF4C;
 inline constexpr std::uint32_t PocketTrashDispose_len = 4;
 inline constexpr std::uint32_t PocketTrashDispose_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomCameraApply_addr = 0x001A5124;
+inline constexpr std::uint32_t RoomCameraApply_len = 4;
+inline constexpr std::uint32_t RoomCameraApply_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t RoomCameraControl_addr = 0x001A386C;
+inline constexpr std::uint32_t RoomCameraControl_len = 4;
+inline constexpr std::uint32_t RoomCameraControl_crc32 = 0x2F862E7F;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -3857,5 +3961,29 @@ inline constexpr std::uint32_t PocketTrashCall10_crc32 = 0x6137D50B;
 inline constexpr std::uintptr_t PocketTrashCall11_addr = 0x00148CB0;
 inline constexpr std::uint32_t PocketTrashCall11_len = 4;
 inline constexpr std::uint32_t PocketTrashCall11_crc32 = 0xA7E3F07A;
+
+inline constexpr std::uintptr_t RoomCameraCall0_addr = 0x001A3160;
+inline constexpr std::uint32_t RoomCameraCall0_len = 4;
+inline constexpr std::uint32_t RoomCameraCall0_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomCameraCall1_addr = 0x001A4DB8;
+inline constexpr std::uint32_t RoomCameraCall1_len = 4;
+inline constexpr std::uint32_t RoomCameraCall1_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomCameraCall2_addr = 0x006E158C;
+inline constexpr std::uint32_t RoomCameraCall2_len = 4;
+inline constexpr std::uint32_t RoomCameraCall2_crc32 = 0x94B96B19;
+
+inline constexpr std::uintptr_t RoomCameraCall3_addr = 0x0047D2C4;
+inline constexpr std::uint32_t RoomCameraCall3_len = 4;
+inline constexpr std::uint32_t RoomCameraCall3_crc32 = 0xAD63F9C9;
+
+inline constexpr std::uintptr_t RoomCameraCall4_addr = 0x0047D28C;
+inline constexpr std::uint32_t RoomCameraCall4_len = 4;
+inline constexpr std::uint32_t RoomCameraCall4_crc32 = 0xAD63F9C9;
+
+inline constexpr std::uintptr_t RoomCameraCall5_addr = 0x005CDAE4;
+inline constexpr std::uint32_t RoomCameraCall5_len = 4;
+inline constexpr std::uint32_t RoomCameraCall5_crc32 = 0x28AD6757;
 
 } // namespace gohan::game::generated
