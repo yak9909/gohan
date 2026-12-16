@@ -72,6 +72,15 @@ void FilesTest() {
     assert(files::CommonPath(out, sizeof(out), "x") && !std::strcmp(out, "/luma/plugins/gohan/common/x"));
     assert(files::TitlePath(out, sizeof(out), 0x1234, "x") && !std::strcmp(out, "/luma/plugins/gohan/0000000000001234/x"));
     assert(!files::TitlePath(out, 8, 0x1234, "x") && !files::CommonPath(nullptr, 0, "x"));
+    // 一部ずつの読み込み: 範囲の外だけが失敗し、ほかは読める。
+    char first[3]{}, last[2]{}, over[2] = {'x', 'x'};
+    files::Part parts[] = {{0, 2, first}, {3, 2, over}, {2, 2, last}, {0, 1, nullptr}};
+    std::uint64_t size = 0;
+    files::ReadParts(path, parts, &size);
+    assert(size == 4 && parts[0].ok && !parts[1].ok && parts[2].ok && !parts[3].ok);
+    assert(!std::strcmp(first, "da") && last[0] == 't' && last[1] == 'a' && over[0] == 'x');
+    files::ReadParts("build/host/p3-missing", parts, &size);
+    assert(size == 0 && !parts[0].ok && !parts[2].ok);
     std::remove(path);
 }
 void PumpTest() {
