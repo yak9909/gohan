@@ -1,4 +1,5 @@
 #include "core/files.hpp"
+#include "core/checked_write.hpp"
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -70,6 +71,55 @@ void ReadParts(const char *path, std::span<Part> parts, std::uint64_t *size) {
 #ifdef __3DS__
     file.Close();
 #endif
+}
+namespace {
+struct DiskFiles {
+#ifdef __3DS__
+    using File = CTRPluginFramework::File;
+    bool Exists(const char *path) { return File::Exists(path) == 1; }
+    bool Rename(const char *from, const char *to) { return File::Rename(from, to) == 0; }
+    bool Remove(const char *path) { return File::Remove(path) == 0; }
+    bool Write(const char *path, std::span<const std::uint8_t> data) {
+        File file;
+        if (File::Open(file, path, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC)) return false;
+        const bool ok = file.Write(data.data(), std::uint32_t(data.size())) == 0 && file.Flush() == 0;
+        file.Close();
+        return ok;
+    }
+#else
+    bool Exists(const char *path) { return bool(std::ifstream(path, std::ios::binary)); }
+    bool Rename(const char *from, const char *to) { return std::rename(from, to) == 0; }
+    bool Remove(const char *path) { return std::remove(path) == 0; }
+    bool Write(const char *path, std::span<const std::uint8_t> data) {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        return bool(file.write(reinterpret_cast<const char *>(data.data()), std::streamsize(data.size())).flush());
+    }
+#endif
+    bool Same(const char *path, std::span<const std::uint8_t> data) {
+        const auto read = ReadAll(path, data.size());
+        return read && read.size == data.size() && std::memcmp(read.data.get(), data.data(), data.size()) == 0;
+    }
+};
+} // namespace
+bool WriteChecked(const char *path, std::span<const std::uint8_t> data) {
+    if (!path || data.empty()) return false;
+#ifdef __3DS__
+    char folder[256];
+    if (std::strlen(path) >= sizeof(folder)) return false;
+    std::strcpy(folder, path);
+    for (char *slash = std::strchr(folder + 1, '/'); slash; slash = std::strchr(slash + 1, '/')) {
+        *slash = 0;
+        CTRPluginFramework::Directory::Create(folder); // あれば失敗するだけ
+        *slash = '/';
+    }
+#endif
+    DiskFiles files;
+    return CheckedWrite(path, data, files);
+}
+Buffer ReadChecked(const char *path, std::size_t limit) {
+    DiskFiles files;
+    if (!path || !RecoverPrevious(path, files)) return {};
+    return ReadAll(path, limit);
 }
 bool CommonPath(char *out, std::size_t capacity, const char *name) {
     if (!out || !capacity || !name) return false;

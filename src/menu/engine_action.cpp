@@ -1,4 +1,5 @@
 #include "menu/engine.hpp"
+#include "core/format.hpp"
 
 // 効果・実行・画面・ホットキーの発火・毎フレームの処理・排他。
 namespace gohan::menu {
@@ -256,6 +257,17 @@ void Engine::OpenDialog(DialogKind kind, u16 item) {
     dialog_item_ = item;
     dialog_yes_ = true;
     hold_active_ = false;
+}
+bool Engine::Ask(const Question &question) {
+    if (dialog_ != DialogKind::None || ui_.kind != UiKind::None) return false;
+    ask_ = question;
+    core::TextWriter(ask_text_, sizeof(ask_text_)).Append(question.text);
+    OpenDialog(DialogKind::Ask, kNoItem);
+    dialog_yes_ = false;
+    return true;
+}
+void Engine::CancelAsk() {
+    if (dialog_ == DialogKind::Ask) dialog_ = DialogKind::None;
 }
 
 // ホットキーを押した瞬間。メニューを開いている間は呼ばれない。

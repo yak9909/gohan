@@ -28,9 +28,8 @@ constexpr unsigned PlayerPosition = 0x14, PlayerAngle = 46;
 constexpr unsigned ActorAnchor = 1352, ActorParent = 1548;
 constexpr std::uint8_t CreateDone = 2;
 constexpr unsigned RecordActor = 4;
-// 画面の本体の中: チップの並び、チップの資源、操作の途中を示す 4 つの欄（全部 0 なら何もしていない）。
+// 画面の本体の中: チップの並び、チップの資源。
 constexpr unsigned Chips = 1176, ChipBytes = 1120, ChipCount = 112, ChipRecord = 1032, ChipInUse = 1117, ChipResource = 0x4C;
-constexpr unsigned EditorPending[] = {129100, 128640, 126796, 129288};
 constexpr unsigned WaitLimit = 600; // 20 秒待っても家具の準備が済まなければ、チップを諦める
 constexpr int SurfaceWall = 3, SurfaceFloor = 4; // 品の種類
 constexpr unsigned RoomWallVariant = 32, RoomFloorVariant = 33; // 部屋の保存データの中
@@ -152,17 +151,34 @@ void TrackChips() {
 } // namespace
 bool HeapRoom() { return heap::Measure(heap::Kind::Resource, 0x80).Allows(HeapReserve, HeapReserve); }
 
-bool Place(std::uint16_t id, bool wall) {
-    const auto editor = module::Editor();
+namespace {
+// 家具の空き・チップの枠・ヒープが足りているか。
+bool CanPlace(std::uintptr_t editor) {
     if (!wired || Busy() || !editor || !module::EditorNeutral() || !HeapRoom()) return false;
     // チップの枠が無いのに出すと、下画面で掴めない家具が残る。先に確かめる。
     TrackChips();
     if (chip_next >= ChipCount || InUse(Chip(editor, chip_next))) return false;
     auto **table = CALL(FtrObjectTable_GetCurrent)();
-    if (!table || CALL(FtrObjectTable_CountFreeSlots)(table) <= 0) return false; // 家具は 1 部屋 48 個まで
-    if (!origin.valid || origin.scene != Scene() || origin.room != Room()) return false;
+    return table && CALL(FtrObjectTable_CountFreeSlots)(table) > 0; // 家具は 1 部屋 48 個まで
+}
+rules::Bounds RoomBounds() {
     rules::Bounds bounds{};
     CALL(Room_GetInteriorCellBounds)(&bounds.min_x, &bounds.min_z, &bounds.max_x, &bounds.max_z);
+    return bounds;
+}
+bool Spawn(const Record &record, std::uintptr_t editor) {
+    auto *actor = static_cast<Furniture *>(CALL(BsFtrMgr_SpawnFromRecord)(&record));
+    if (!actor) return false;
+    waiting = {actor, editor, 0};
+    StepChip(); // 準備がもう済んでいれば、このフレームからチップも出す
+    return true;
+}
+} // namespace
+bool Place(std::uint16_t id, bool wall) {
+    const auto editor = module::Editor();
+    if (!CanPlace(editor)) return false;
+    if (!origin.valid || origin.scene != Scene() || origin.room != Room()) return false;
+    const auto bounds = RoomBounds();
     const bool player_present = player::LocalActor() != nullptr;
     const ItemID item{id, 0};
     Record record{};
@@ -170,13 +186,23 @@ bool Place(std::uint16_t id, bool wall) {
         ? rules::SearchWall(origin.x, origin.z, bounds, VisibleWalls(),
                             [&](int x, int z, unsigned rotation) { return Try(record, item, x, z, rotation, player_present); })
         : rules::SearchFloor(origin.x, origin.z, bounds, 2, [&](int x, int z) { return Try(record, item, x, z, 0, player_present); });
-    if (!spot.found) return false;
-    auto *actor = static_cast<Furniture *>(CALL(BsFtrMgr_SpawnFromRecord)(&record));
-    if (!actor) return false;
-    waiting = {actor, editor, 0};
-    StepChip(); // 準備がもう済んでいれば、このフレームからチップも出す
-    return true;
+    return spot.found && Spawn(record, editor);
 }
+bool PlaceCopy(std::uint16_t id, std::uint16_t flags, unsigned rotation, int x, int z) {
+    const auto editor = module::Editor();
+    if (rotation > 3 || !CanPlace(editor)) return false;
+    const ItemID item{id, std::uint16_t(flags & 0x3FFF)};
+    const auto *param = CALL(ItemParam_GetRecord)(&item);
+    if (!param) return false;
+    const auto bounds = RoomBounds();
+    Record record{};
+    const auto spot = CALL(ItemParam_IsWallMountedFurniture)(param)
+        ? rules::SearchWall(x, z, bounds, 1u << rotation,
+                            [&](int cx, int cz, unsigned wall) { return wall == rotation && Try(record, item, cx, cz, wall, false); })
+        : rules::SearchFloor(x, z, bounds, 2, [&](int cx, int cz) { return Try(record, item, cx, cz, rotation, false); });
+    return spot.found && Spawn(record, editor);
+}
+void RecountChips() { chip_editor = 0; }
 bool Busy() { return waiting.actor != nullptr; }
 void Step() {
     if (!wired) return;
@@ -196,8 +222,7 @@ void StepChip() {
         waiting = {};
         return;
     }
-    if (!module::EditorNeutral()) return;
-    for (const auto offset : EditorPending) if (At<const std::uint32_t>(editor, offset)) return;
+    if (!module::EditorIdle()) return;
     if (!(actor->createFlags & CreateDone)) return;
     // 家具の記録のうち、この家具を指す物。
     std::int16_t record = -1;
@@ -230,6 +255,8 @@ void StepChip() {
 }
 } // namespace
 
+std::uintptr_t OfflineRoomData() { return wired && Offline() ? OwnRoomData() : 0; }
+bool HasBothSurfaces() { return HasSurface(false) && HasSurface(true); }
 bool SurfaceAvailable() { return wired && OwnRoomData() && (HasSurface(false) || HasSurface(true)); }
 bool SetSurface(std::uint16_t id, bool floor) {
     const ItemID item{id, 0};

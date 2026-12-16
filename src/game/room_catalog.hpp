@@ -23,8 +23,10 @@ Result Wire(); // 起動時（ゲームを止めた間）。背景を薄くす�
 void RequestResources(); // タブの arc・品の並び・絵の索引・品の名前。失敗した後に呼ぶと読み直す
 Resources ResourceState();
 void Enable(bool on);
+bool Enabled(); // 項目が ON。長押しの複製（room_copy）もこの間だけ効く
 Output Step(const Input &); // 毎フレーム
 // リストが開いていて（ゲームの入力は止まっている）、ほかの画面が入力を使っていない。室内カメラはこの間も動かす。
 bool CameraFocus();
+bool Busy(); // リストが開いている（出入りも含む）か、決めた品を出すのを待っている
 void Shutdown(); // ゲームを止めて呼ぶ
 } // namespace gohan::game::room_catalog

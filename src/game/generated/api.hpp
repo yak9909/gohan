@@ -23,6 +23,7 @@ struct AcnlChangeStockItemPrefixF006;
 struct AcnlDragEndpointsF008;
 struct AcnlDragIconGroupF012;
 struct AcnlEncryptedValueF010;
+struct AcnlFurnitureFootprint_F016;
 struct ItemID;
 struct ItemParamRecord;
 struct AcnlFurnitureLifecyclePrefix_F016;
@@ -433,6 +434,14 @@ struct AcnlEncryptedValueF010
   std::uint16_t salt;                
   std::uint8_t rotation;             
   std::uint8_t checksum;             
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlFurnitureFootprint_F016
+{
+  std::uint8_t kind;
+  std::uint8_t rotation;
 };
 #pragma pack(pop)
 
@@ -3166,6 +3175,39 @@ inline constexpr std::uintptr_t ResModel_FindMaterialByName_addr = 0x004A90FC;
 using nwlyt_DrawPaneTreeToCurrentList_t = unsigned int * (*)(NwLytDrawContext *draw_context, void *layout, NwLytDrawInfo *draw_info);
 inline constexpr std::uintptr_t nwlyt_DrawPaneTreeToCurrentList_addr = 0x004D7174;
 
+using FurnitureFootprint_Init_t = AcnlFurnitureFootprint_F016 * (*)(AcnlFurnitureFootprint_F016 *footprint, const ItemID *item, unsigned int rotation);
+inline constexpr std::uintptr_t FurnitureFootprint_Init_addr = 0x004E8880;
+
+using FurnitureFootprint_GetCellCount_t = unsigned int (*)(const AcnlFurnitureFootprint_F016 *footprint);
+inline constexpr std::uintptr_t FurnitureFootprint_GetCellCount_addr = 0x00744BDC;
+
+using FurnitureFootprint_GetCellOffset_t = const int * (*)(const AcnlFurnitureFootprint_F016 *footprint, unsigned int index);
+inline constexpr std::uintptr_t FurnitureFootprint_GetCellOffset_addr = 0x00744BFC;
+
+using ItemParam_HasFurnitureActorFamily_t = int (*)(const ItemParamRecord *itemParam);
+inline constexpr std::uintptr_t ItemParam_HasFurnitureActorFamily_addr = 0x00747B34;
+
+using ItemParam_IsWallMountedFurniture_t = int (*)(const ItemParamRecord *itemParam);
+inline constexpr std::uintptr_t ItemParam_IsWallMountedFurniture_addr = 0x0074798C;
+
+using FurnitureItem_CanSupportFurniture_t = int (*)(const ItemID *item);
+inline constexpr std::uintptr_t FurnitureItem_CanSupportFurniture_addr = 0x00768448;
+
+using Item_IsCustomDesign_t = int (*)(const ItemID *item);
+inline constexpr std::uintptr_t Item_IsCustomDesign_addr = 0x0076A390;
+
+using Field_GetWallPlacementSideAtCell_t = unsigned int (*)(int x, int z, int layer);
+inline constexpr std::uintptr_t Field_GetWallPlacementSideAtCell_addr = 0x005CD50C;
+
+using Room_GetFurnitureActorCapacity_t = unsigned int (*)(unsigned int room_id);
+inline constexpr std::uintptr_t Room_GetFurnitureActorCapacity_addr = 0x005B371C;
+
+using Field_GetMapManager_t = int (*)();
+inline constexpr std::uintptr_t Field_GetMapManager_addr = 0x006A53DC;
+
+using AcFtr_FindCurrentAnchor_t = int (*)(const AcnlFurnitureLifecyclePrefix_F016 *actor, int *x, int *z, const float *positionOverride, const std::uint16_t *rotation);
+inline constexpr std::uintptr_t AcFtr_FindCurrentAnchor_addr = 0x00750A38;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -4243,5 +4285,57 @@ inline constexpr std::uint32_t RoomPlaceCall15_crc32 = 0xC31DF273;
 inline constexpr std::uintptr_t RoomPlaceCall16_addr = 0x004A90FC;
 inline constexpr std::uint32_t RoomPlaceCall16_len = 4;
 inline constexpr std::uint32_t RoomPlaceCall16_crc32 = 0xEBF06CA7;
+
+inline constexpr std::uintptr_t RoomInteriorCall0_addr = 0x004E8880;
+inline constexpr std::uint32_t RoomInteriorCall0_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall0_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomInteriorCall1_addr = 0x00744BDC;
+inline constexpr std::uint32_t RoomInteriorCall1_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall1_crc32 = 0x701C0CF4;
+
+inline constexpr std::uintptr_t RoomInteriorCall2_addr = 0x00744BFC;
+inline constexpr std::uint32_t RoomInteriorCall2_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall2_crc32 = 0x5CDFD558;
+
+inline constexpr std::uintptr_t RoomInteriorCall3_addr = 0x00747B34;
+inline constexpr std::uint32_t RoomInteriorCall3_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall3_crc32 = 0x98B93C0E;
+
+inline constexpr std::uintptr_t RoomInteriorCall4_addr = 0x0074798C;
+inline constexpr std::uint32_t RoomInteriorCall4_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall4_crc32 = 0x849F9F7E;
+
+inline constexpr std::uintptr_t RoomInteriorCall5_addr = 0x00768448;
+inline constexpr std::uint32_t RoomInteriorCall5_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall5_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t RoomInteriorCall6_addr = 0x0076A390;
+inline constexpr std::uint32_t RoomInteriorCall6_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall6_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t RoomInteriorCall7_addr = 0x005CD50C;
+inline constexpr std::uint32_t RoomInteriorCall7_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall7_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t RoomInteriorCall8_addr = 0x005B371C;
+inline constexpr std::uint32_t RoomInteriorCall8_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall8_crc32 = 0xD849D8BD;
+
+inline constexpr std::uintptr_t RoomInteriorCall9_addr = 0x006A53DC;
+inline constexpr std::uint32_t RoomInteriorCall9_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall9_crc32 = 0x889FC869;
+
+inline constexpr std::uintptr_t RoomInteriorCall10_addr = 0x0056FD10;
+inline constexpr std::uint32_t RoomInteriorCall10_len = 4;
+inline constexpr std::uint32_t RoomInteriorCall10_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomCopyCall0_addr = 0x00750A38;
+inline constexpr std::uint32_t RoomCopyCall0_len = 4;
+inline constexpr std::uint32_t RoomCopyCall0_crc32 = 0x25180375;
+
+inline constexpr std::uintptr_t RoomCopyCall1_addr = 0x004E8650;
+inline constexpr std::uint32_t RoomCopyCall1_len = 4;
+inline constexpr std::uint32_t RoomCopyCall1_crc32 = 0xC31DF273;
 
 } // namespace gohan::game::generated

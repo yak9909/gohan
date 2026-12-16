@@ -8,7 +8,7 @@ Result Wire();
 // 以下はゲームのスレッドから。OFF にすると、次のカメラの更新でゲームの段の値へ戻す。
 void Enable(bool on);
 struct Gate {
-    bool menu_visible = false; // gohan のメニューが出ている。カメラを止める
+    bool menu_visible = false; // gohan のメニューが出ている・内装を替えている。カメラを止める
     bool list_open = false;    // 家具リストが開いている。ゲームの入力は止まるが、カメラは動かす
     std::uint32_t list_held = 0; // その間に押している十字キー（並びはゲームの入力と同じ）
     bool pad_blocked = false;  // スライドパッドをゲームへ渡していない（デスクトップのカーソルなどが使っている）

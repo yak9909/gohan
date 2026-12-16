@@ -70,6 +70,7 @@ void InputDialog::Begin(const Engine &engine) {
             yes_ = "実行";
             break;
         case DialogKind::Erase: std::snprintf(message_, sizeof(message_), "%s", "保存を全て消しますか？"); yes_ = "消す"; break;
+        case DialogKind::Ask: std::snprintf(message_, sizeof(message_), "%s", engine.AskText()); yes_ = engine.AskYes(); break;
         case DialogKind::None: break;
         }
     } else {
