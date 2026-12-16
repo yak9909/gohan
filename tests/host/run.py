@@ -136,6 +136,8 @@ def main() -> int:
     run(['tests/host/test_closet.cpp'], 'test_closet')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')
+    run(['tests/host/test_room_catalog.cpp', 'src/game/page_slider.cpp', 'src/game/room_items.cpp'], 'test_room_catalog',
+        ('src', 'build/gen'))
     run(['tests/host/test_map_editor_touch.cpp', 'src/features/map_editor/touch.cpp', 'src/features/map_editor/rules.cpp'],
         'test_map_editor_touch')
     run(['tests/host/test_building_shapes.cpp', 'src/game/building_shapes_rules.cpp', 'src/game/town_buildings_rules.cpp'],
