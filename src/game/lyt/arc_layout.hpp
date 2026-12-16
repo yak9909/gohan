@@ -2,6 +2,7 @@
 // ゲームの Arc/Layout。自前描画の Scene とは別の所有単位。
 // 全操作はゲームの毎フレーム処理で行う。描画登録を止めた後の待ちは Panel の責任。
 #include "game/generated/api.hpp"
+#include "game/heap.hpp"
 #include "game/write_log.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +15,8 @@ class Arc {
     Arc &operator=(const Arc &) = delete;
     ~Arc() { Reset(); }
     bool LoadStep(const char *path);
-    bool Copy(const void *data, std::size_t bytes);
+    // tail: すぐ返す大きな物なので、ヒープの末尾の側に置く。
+    bool Copy(const void *data, std::size_t bytes, bool tail = false);
     bool Reset(); // Layout が残っている間は返さない。
     bool Ready() const { return ready_; }
     generated::ArcResAccReader *Reader() { return &reader_; }
@@ -24,6 +26,7 @@ class Arc {
     generated::ArcResAccReader reader_{};
     generated::SsysMaAllocator *owner_ = nullptr;
     void *copy_ = nullptr;
+    heap::TailBlock tail_;
     unsigned users_ = 0;
     bool made_ = false, ready_ = false;
 };
@@ -76,4 +79,8 @@ bool Reparent(generated::NwLytPane *, generated::NwLytPane *parent, PaneLog *bor
 bool MirrorPane(const generated::NwLytPane *src, generated::NwLytPane *dst, PaneLog *borrowed = nullptr);
 bool MirrorPane(const generated::NwLytTextBox *src, generated::NwLytTextBox *dst, PaneLog *borrowed = nullptr);
 bool SetTexture(generated::NwLytPicture *, Arc &, const char *name);
+// ゲームの線形ヒープにある正方形の絵（ETC1A4、size 画素角）を貼る。
+bool SetTexture(generated::NwLytPicture *, const void *pixels, unsigned size);
+// 文字箱の書体で測った文字列の幅（折り返し無し）。
+float TextWidth(const generated::NwLytTextBox *, const std::uint16_t *text, unsigned length);
 } // namespace gohan::game::lyt

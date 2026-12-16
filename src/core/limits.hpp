@@ -10,8 +10,8 @@ inline constexpr std::size_t FrameSteps = 32;
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。
 inline constexpr std::size_t RegisteredFrameSteps = 20;
 // CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、アイテム保護 1、しずえ 1、カタログのドラッグ 1、
-// 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 5、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2 で 27 本。1 本の余り。
-inline constexpr std::size_t GameHooks = 28;
+// 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 5、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1 で 28 本。4 本の余り。
+inline constexpr std::size_t GameHooks = 32;
 // 村の物体の描画ノードのコールバック2欄。CTRPF のコードフックとは別枠。
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;

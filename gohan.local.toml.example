@@ -15,5 +15,5 @@ symbols = "D:/symbol-inputs/symbols"
 # png_directory = "D:/game-inputs/hidden-icons"
 
 [hhd]
-# 任意。ハッピーホームデザイナーの部品を組み直した arc（hhd_decorate.arc）を置いたフォルダ。収録しません。
+# 任意。ハッピーホームデザイナーの部品を組み直した資源（hhd_ で始まる 7 つ。docs/development.md）を置いたフォルダ。収録しません。
 # resource_directory = "D:/game-inputs/hhd-resources"

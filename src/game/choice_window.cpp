@@ -1,5 +1,6 @@
 #include "game/choice_window.hpp"
 #include "game/heap.hpp"
+#include "game/lyt/arc_layout.hpp"
 #include "game/write_log.hpp"
 #include <array>
 #include <cstring>
@@ -17,21 +18,6 @@ constexpr std::uint32_t MenuRepeatMask = 0x77F00u, MenuRepeatDelay = 20, MenuRep
 std::uint32_t MenuKeys(const ChoiceWindow::Keys &k) {
     return (k.a ? MenuKeyA : 0) | (k.b ? MenuKeyB : 0) | (k.up ? MenuKeyUp : 0) | (k.down ? MenuKeyDown : 0) |
            (k.left ? MenuKeyLeft : 0) | (k.right ? MenuKeyRight : 0);
-}
-// 文字箱の書体で文字列の幅を測る（折り返し無し。ゲームの選択肢が行の幅を決める時と同じ）。
-float MeasureText(NwLytTextBox *box, const std::uint16_t *text, unsigned length) {
-    alignas(8) std::uint8_t bytes[0x74]{};
-    auto *writer = reinterpret_cast<NwFontTextWriter *>(bytes);
-    CALL(nwfont_TextWriter_Ctor)(writer);
-    writer->font = box->font;
-    CALL(nwfont_CharWriter_RecomputeScale)(writer, box->font_width, box->font_height);
-    writer->line_spacing = box->line_space;
-    writer->char_spacing = box->char_space;
-    std::uint32_t no_limit = 0x7F7FFFFFu; // 折り返しの幅 = float の最大
-    std::memcpy(&writer->width_limit, &no_limit, 4);
-    const float w = CALL(nwfont_TextWriter_CalcStringWidth)(writer, text, int(length));
-    CALL(nwfont_TextWriter_Dtor)(writer);
-    return w;
 }
 } // namespace
 
@@ -89,7 +75,7 @@ bool ChoiceWindow::Open(std::span<const Row> rows, int cancel_row, float x, floa
         unsigned n = 0;
         while (text[n]) ++n;
         CALL(nwlyt_TextBox_SetString)(box, text, 0, n);
-        const float width = MeasureText(box, text, n);
+        const float width = lyt::TextWidth(box, text, n);
         box->pane.width = width;
         if (line) line->width = width;
         std::memcpy(row + 8, &rows[i].sound, 4);

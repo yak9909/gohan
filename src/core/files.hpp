@@ -2,6 +2,7 @@
 #include "core/jobs.hpp"
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace gohan::core::files {
 struct Buffer {
@@ -11,6 +12,13 @@ struct Buffer {
 };
 // 成功時は size の直後に 1 B のゼロを付ける。空ファイル・上限超過・読み取り失敗は空を返す。
 Buffer ReadAll(const char *path, std::size_t limit);
+// 大きなファイルの一部ずつを読む。結果は部分ごとの ok。size にはファイルの大きさを返す（開けなければ 0）。
+struct Part {
+    std::uint32_t offset = 0, bytes = 0;
+    void *target = nullptr;
+    bool ok = false;
+};
+void ReadParts(const char *path, std::span<Part> parts, std::uint64_t *size = nullptr);
 bool CommonPath(char *out, std::size_t capacity, const char *name);
 bool TitlePath(char *out, std::size_t capacity, std::uint64_t title, const char *name);
 bool TitlePath(char *out, std::size_t capacity, const char *name);

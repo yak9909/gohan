@@ -373,9 +373,21 @@ python -m gohan_tools build-sd
 ROM やローカル設定は不要です。`spec/hidden_items.tsv` を検査し、
 `out/sdmc/luma/plugins/gohan/0004000000086200/hidden_items.tsv` と `out/manifest.json` を作ります。
 入力の行を変更せずにコピーし、入出力の SHA-256 を残します。make からは自動実行しません。
-`gohan.local.toml` の `[hhd] resource_directory` を指すと、その中の `hhd_decorate.arc`（ゴミ箱の部品。
-最大 64 KiB）を検査して `out/sdmc/luma/plugins/gohan/common/` へ写します。未指定なら写さず、前の出力は消します。
-arc はゲームの素材を含むので収録しません。無い時は「手紙アイコン->ゴミ箱」を ON にできません。
+`gohan.local.toml` の `[hhd] resource_directory` を指すと、その中の次の 7 つを検査して
+`out/sdmc/luma/plugins/gohan/common/` へ写します。1 つでも欠けるか壊れていれば止まります。未指定なら写さず、前の出力は消します。
+
+| ファイル | 中身 | 使う項目 |
+| --- | --- | --- |
+| `hhd_decorate.arc` | ゴミ箱の部品 | 手紙アイコン->ゴミ箱、模様替えに家具リスト |
+| `hhd_catalog_top.arc` | 模様替えの上段のタブ | 模様替えに家具リスト |
+| `hhd_catalog.arc`・`hhd_catalog_hang.arc`・`hhd_catalog_wall.arc` | 家具・壁掛け・壁と床の窓 | 同じ |
+| `hhd_icons.bin` | 品の絵（64x64、約 18 MB） | 同じ |
+| `hhd_items.bin` | 品の並び | 同じ |
+
+ゲームの素材を含むので収録しません。そろっていない時は、使う項目を ON にできません。
+品の並びは、見出し 24 B（`GOHITEM` と 0、続けて 版・タブの数・小分類の数・品の数・1 ページの数・0 の u16、全体の大きさの u32）、
+タブ 8 B（窓・番号の u8、初めの小分類・小分類の数・0 の u16）、小分類 36 B（初めの品・品の数の u16、絵の名前 32 B）、
+品 4 B（絵の番号・品の番号の u16）を続けた物です。
 
 | 登録 | P3a 後の数 | 内訳 |
 | --- | ---: | --- |

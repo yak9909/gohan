@@ -12,10 +12,16 @@ std::uintptr_t FurnitureBase();
 std::uintptr_t Editor();
 // 模様替えの画面が出ている（入場・操作中・共通ボタンの出入り。退場の途中は含まない）。
 bool EditorOpen();
+// そのうち、操作を受け付けている間だけ。
+bool EditorNeutral();
+// 範囲選択が控えている指の始点と今の点を消す。自前のボタンを押した指で、範囲が決まらないようにする。
+void CancelRangeTouch();
 
 // 以下はモジュールの先頭からの関数の位置。Base・FurnitureBase が 0 でない間だけ使える。
 namespace editor_code {
 inline constexpr std::uint32_t ChipDrag = 0x422C4, ChipDrop = 0x42450, ChipOut = 0x4304C; // チップの状態の毎フレームの関数
+inline constexpr std::uint32_t ChipSetup = 0x43160;       // (チップ, チップの資源, 家具の記録) 使い始める
+inline constexpr std::uint32_t ChipRestoreRoot = 0x2F77C; // (チップ) 自分の根へ付け直す
 inline constexpr std::uint32_t ChangeState = 0x2ED80; // (物, 状態の関数, 0) 状態を替える
 inline constexpr std::uint32_t FurnitureManagerLiteral = 0x42440; // 家具の管理役のポインタの番地が入っている語
 } // namespace editor_code

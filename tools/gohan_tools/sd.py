@@ -66,6 +66,6 @@ def build(root: Path, output: Path | None = None) -> Path:
             manifest['files'].append(row)
     else:
         hhd_resources.remove(common)
-        print('HHD の資源のフォルダが未指定のため、hhd_decorate.arc は写しません。')
+        print('HHD の資源のフォルダが未指定のため、hhd_ で始まる資源は写しません。')
     (output / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return destination

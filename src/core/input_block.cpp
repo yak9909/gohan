@@ -81,6 +81,16 @@ MailRead Table::Read(Effective &out, std::uint32_t &generation) {
     return result;
 }
 
+bool Table::ReadOthers(const Owner &owner, Mask &out) {
+    if (!mutex_.TryLock()) { ++read_busy_; return false; }
+    Mask block = 0;
+    for (std::size_t i = 0; i < owners_.size(); ++i)
+        if (i != owner.slot) block |= owners_[i].claim.block;
+    mutex_.Unlock();
+    out = block;
+    return true;
+}
+
 std::size_t Table::List(OwnerInfo *out, std::size_t capacity) {
     if (!out || !capacity || !mutex_.TryLock()) return 0;
     std::size_t count = 0;

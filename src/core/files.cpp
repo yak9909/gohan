@@ -42,6 +42,35 @@ Buffer ReadAll(const char *path, std::size_t limit) {
 #endif
     return result;
 }
+void ReadParts(const char *path, std::span<Part> parts, std::uint64_t *size) {
+    if (size) *size = 0;
+    for (auto &part : parts) part.ok = false;
+    if (!path) return;
+#ifdef __3DS__
+    using CTRPluginFramework::File;
+    File file;
+    if (File::Open(file, path, File::READ)) return;
+    const std::uint64_t total = file.GetSize();
+#else
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) return;
+    const auto total = static_cast<std::uint64_t>(file.tellg());
+#endif
+    if (size) *size = total;
+    for (auto &part : parts) {
+        if (!part.target || std::uint64_t(part.offset) + part.bytes > total) continue;
+#ifdef __3DS__
+        part.ok = file.Seek(part.offset, File::SET) == 0 && file.Read(part.target, part.bytes) == 0;
+#else
+        file.clear();
+        file.seekg(part.offset);
+        part.ok = bool(file.read(static_cast<char *>(part.target), part.bytes));
+#endif
+    }
+#ifdef __3DS__
+    file.Close();
+#endif
+}
 bool CommonPath(char *out, std::size_t capacity, const char *name) {
     if (!out || !capacity || !name) return false;
     const auto n = std::snprintf(out, capacity, "/luma/plugins/gohan/common/%s", name);
