@@ -118,6 +118,9 @@ functions = [
     "ItemDragWindow_SetSlotDisabled", "ItemDragWindow_ExitUpdate", "UiAnim_SetFrameToEnd",
     "DragIconControl_GetSourceIndex", "DragIconControl_GetTargetIndex", "Heap_AllocDefault",
     "ButtonActionControl_StateDecideAnim",
+    # P7a 持ち物のゴミ箱（掴んで落とす部品と、手紙のボタンの位置）。
+    "BsMenuItem_Update", "BsMenuItem_Dispose", "BsMenuItem_CloseUpdate", "DragIconGroup_Ctor", "DragIconGroup_Setup", "DragIconGroup_AddNode",
+    "PartsDragIconNode_Ctor", "ButtonActionNode_SetPanes", "DragIconControl_AppendIconGroup", "DragIconControl_FinishDrag", "SeadList_Remove", "SeadList_PushBack", "nwlyt_Pane_GetLocalRect", "Mtx34_TransformPoint",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -169,6 +172,8 @@ types = [
     "TextManager", "GohanNativeDate",
     "AcnlBsMenuChestPrefixF006", "AcnlChangeStockItemPrefixF006", "ItemDragWindow", "DragIconControl",
     "AcnlDragControlPrefixF010", "ButtonActionNode",
+    "AcnlDragIconGroupF012", "AcnlPartsDragNodeF012", "AcnlButtonNodeSetupF011",
+    "AcnlUiRectF005", "AcnlUiPoint3F005", "AcnlUiMtx34F005", "AcnlDragEndpointsF008",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -1200,5 +1205,90 @@ length = 4
 [[checks]]
 name = "ClosetCall20"
 function = "Game_PlaySound"
+offset = 0
+length = 4
+
+# P7a 持ち物のゴミ箱: 入力待ち・更新・破棄と、掴んで落とす部品の関数。
+[[hooks]]
+name = "PocketTrashWait"
+function = "BsMenuItem_WaitInput_Calc"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "PocketTrashUpdate"
+function = "BsMenuItem_Update"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "PocketTrashDispose"
+function = "BsMenuItem_Dispose"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall1"
+function = "DragIconGroup_Ctor"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall2"
+function = "DragIconGroup_Setup"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall3"
+function = "DragIconGroup_AddNode"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall4"
+function = "PartsDragIconNode_Ctor"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall5"
+function = "ButtonActionNode_SetPanes"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall6"
+function = "DragIconControl_AppendIconGroup"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall7"
+function = "DragIconControl_FinishDrag"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall8"
+function = "SeadList_Remove"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall9"
+function = "SeadList_PushBack"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall10"
+function = "nwlyt_Pane_GetLocalRect"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PocketTrashCall11"
+function = "Mtx34_TransformPoint"
 offset = 0
 length = 4

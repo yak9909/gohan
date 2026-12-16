@@ -18,8 +18,10 @@ struct UiAnim;
 struct DragIconControl;
 struct ItemDragWindow;
 struct AcnlBsMenuChestPrefixF006;
+struct AcnlButtonNodeSetupF011;
 struct AcnlChangeStockItemPrefixF006;
 struct AcnlDragEndpointsF008;
+struct AcnlDragIconGroupF012;
 struct AcnlEncryptedValueF010;
 struct ItemID;
 struct ItemParamRecord;
@@ -31,6 +33,7 @@ struct AcnlItemSelectRowF010;
 struct AcnlItemSelectSystemPrefixF010;
 struct AcnlPadReaderPrefix;
 struct AcnlPadState;
+struct AcnlPartsDragNodeF012;
 struct AcnlPlayerInventoryFinanceF010;
 struct AcnlUiPoint2;
 struct AcnlUiPoint2I;
@@ -38,6 +41,9 @@ struct SeadControllerBasePrefix;
 struct RoomCameraPmf8;
 struct AcnlRoomCameraPrefix;
 struct AcnlTouchState;
+struct AcnlUiMtx34F005;
+struct AcnlUiPoint3F005;
+struct AcnlUiRectF005;
 struct ArcResAccReader;
 struct ItemSelectNameWindow;
 struct ButtonActionControl;
@@ -299,6 +305,19 @@ struct AcnlBsMenuChestPrefixF006
 };
 #pragma pack(pop)
 
+#pragma pack(push, 2)
+struct AcnlButtonNodeSetupF011
+{
+  void *hit_pane;
+  void *animation_group;
+  unsigned int unknown8;
+  unsigned int unknown12;
+  unsigned int shortcut;
+  unsigned int index;
+  unsigned int flags;
+};
+#pragma pack(pop)
+
 enum AcnlCatalogSoundId_F015 : std::uint32_t
 {
   ACNL_SE_SYS_BOOK_ICON_SELECTED_F015 = 0x1000413,
@@ -375,6 +394,23 @@ struct AcnlDragEndpointsF008
   void *source_node;
   std::uint8_t unknown_184[76];
   void *target_node;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlDragIconGroupF012
+{
+  AcnlMenuScreenListF006 nodes;
+  unsigned int registry[3];
+  void *layout;
+  void *pane;
+  AcnlUiAnimStorageF010 select_anim;
+  unsigned int unknown72;
+  AcnlUiAnimStorageF010 animations[6];
+  std::uint8_t active;
+  std::uint8_t can_start_drag;
+  std::uint8_t can_click;
+  std::uint8_t can_receive_drop;
 };
 #pragma pack(pop)
 
@@ -537,6 +573,22 @@ struct AcnlPadState
 #pragma pack(pop)
 
 #pragma pack(push, 2)
+struct AcnlPartsDragNodeF012
+{
+  std::uint8_t button[224];
+  AcnlUiAnimStorageF010 drag_anim;
+  void *drop_hit_pane;
+  std::uint8_t unknown268[24];
+  AcnlDragIconGroupF012 *group;
+  std::uint16_t touch_x;
+  std::uint16_t touch_y;
+  std::uint8_t active;
+  std::uint8_t enabled;
+  std::uint8_t pad[2];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
 struct AcnlPlayerInventoryFinanceF010
 {
   std::uint8_t unknown0[27532];
@@ -682,6 +734,32 @@ struct AcnlTouchState
   std::uint8_t unk_1E[2];
   float layout_x;
   float layout_y;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlUiMtx34F005
+{
+  float m[3][4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlUiPoint3F005
+{
+  float x;
+  float y;
+  float z;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlUiRectF005
+{
+  float left;
+  float top;
+  float right;
+  float bottom;
 };
 #pragma pack(pop)
 
@@ -2785,6 +2863,48 @@ inline constexpr std::uintptr_t Heap_AllocDefault_addr = 0x00139FF4;
 using ButtonActionControl_StateDecideAnim_t = void (*)(void *self);
 inline constexpr std::uintptr_t ButtonActionControl_StateDecideAnim_addr = 0x002F6694;
 
+using BsMenuItem_Update_t = int (*)(BsMenuItem *self);
+inline constexpr std::uintptr_t BsMenuItem_Update_addr = 0x0019FC58;
+
+using BsMenuItem_Dispose_t = int (*)(BsMenuItem *self);
+inline constexpr std::uintptr_t BsMenuItem_Dispose_addr = 0x0019FF4C;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t BsMenuItem_CloseUpdate_addr = 0x0019AAC0;
+
+using DragIconGroup_Ctor_t = AcnlDragIconGroupF010 * (*)(AcnlDragIconGroupF010 *self);
+inline constexpr std::uintptr_t DragIconGroup_Ctor_addr = 0x0022CA38;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t DragIconGroup_Setup_addr = 0x0022C88C;
+
+using DragIconGroup_AddNode_t = void * (*)(AcnlDragIconGroupF012 *group, AcnlPartsDragNodeF012 *node, void *drop_hit_pane);
+inline constexpr std::uintptr_t DragIconGroup_AddNode_addr = 0x0022C988;
+
+using PartsDragIconNode_Ctor_t = AcnlPartsDragNodeF010 * (*)(AcnlPartsDragNodeF010 *self);
+inline constexpr std::uintptr_t PartsDragIconNode_Ctor_addr = 0x002D0660;
+
+using ButtonActionNode_SetPanes_t = void * (*)(void *self, const AcnlButtonNodeSetupF011 *setup);
+inline constexpr std::uintptr_t ButtonActionNode_SetPanes_addr = 0x002B6EC0;
+
+using DragIconControl_AppendIconGroup_t = void * (*)(AcnlDragControlPrefixF010 *control, AcnlDragIconGroupF010 *group);
+inline constexpr std::uintptr_t DragIconControl_AppendIconGroup_addr = 0x0029BC24;
+
+using DragIconControl_FinishDrag_t = void (*)(AcnlDragControlPrefixF010 *self, int target_is_not_ground, AcnlCatalogSoundId_F015 sound);
+inline constexpr std::uintptr_t DragIconControl_FinishDrag_addr = 0x0029B364;
+
+using SeadList_Remove_t = void * (*)(AcnlMenuScreenListF006 *list, AcnlMenuScreenNodeF006 *node);
+inline constexpr std::uintptr_t SeadList_Remove_addr = 0x0013F718;
+
+using SeadList_PushBack_t = void * (*)(AcnlMenuScreenListF006 *list, AcnlMenuScreenNodeF006 *node);
+inline constexpr std::uintptr_t SeadList_PushBack_addr = 0x0013F84C;
+
+using nwlyt_Pane_GetLocalRect_t = AcnlUiRectF005 * (*)(AcnlUiRectF005 *rect, const void *pane);
+inline constexpr std::uintptr_t nwlyt_Pane_GetLocalRect_addr = 0x0073B43C;
+
+using Mtx34_TransformPoint_t = AcnlUiPoint3F005 * (*)(AcnlUiPoint3F005 *out, const AcnlUiMtx34F005 *matrix, const AcnlUiPoint3F005 *point);
+inline constexpr std::uintptr_t Mtx34_TransformPoint_addr = 0x00148CB0;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -3101,6 +3221,18 @@ inline constexpr std::uint32_t ClosetWriteItem_crc32 = 0xC31DF273;
 inline constexpr std::uintptr_t ClosetPageStep_addr = 0x00267A54;
 inline constexpr std::uint32_t ClosetPageStep_len = 4;
 inline constexpr std::uint32_t ClosetPageStep_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t PocketTrashWait_addr = 0x0019CB74;
+inline constexpr std::uint32_t PocketTrashWait_len = 4;
+inline constexpr std::uint32_t PocketTrashWait_crc32 = 0x25180375;
+
+inline constexpr std::uintptr_t PocketTrashUpdate_addr = 0x0019FC58;
+inline constexpr std::uint32_t PocketTrashUpdate_len = 4;
+inline constexpr std::uint32_t PocketTrashUpdate_crc32 = 0x393EA005;
+
+inline constexpr std::uintptr_t PocketTrashDispose_addr = 0x0019FF4C;
+inline constexpr std::uint32_t PocketTrashDispose_len = 4;
+inline constexpr std::uint32_t PocketTrashDispose_crc32 = 0xC31DF273;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -3681,5 +3813,49 @@ inline constexpr std::uint32_t ClosetCall19_crc32 = 0x2B0B52CD;
 inline constexpr std::uintptr_t ClosetCall20_addr = 0x0058C7D4;
 inline constexpr std::uint32_t ClosetCall20_len = 4;
 inline constexpr std::uint32_t ClosetCall20_crc32 = 0x4468126B;
+
+inline constexpr std::uintptr_t PocketTrashCall1_addr = 0x0022CA38;
+inline constexpr std::uint32_t PocketTrashCall1_len = 4;
+inline constexpr std::uint32_t PocketTrashCall1_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t PocketTrashCall2_addr = 0x0022C88C;
+inline constexpr std::uint32_t PocketTrashCall2_len = 4;
+inline constexpr std::uint32_t PocketTrashCall2_crc32 = 0x5809AA4E;
+
+inline constexpr std::uintptr_t PocketTrashCall3_addr = 0x0022C988;
+inline constexpr std::uint32_t PocketTrashCall3_len = 4;
+inline constexpr std::uint32_t PocketTrashCall3_crc32 = 0x2B0B52CD;
+
+inline constexpr std::uintptr_t PocketTrashCall4_addr = 0x002D0660;
+inline constexpr std::uint32_t PocketTrashCall4_len = 4;
+inline constexpr std::uint32_t PocketTrashCall4_crc32 = 0xF83B0570;
+
+inline constexpr std::uintptr_t PocketTrashCall5_addr = 0x002B6EC0;
+inline constexpr std::uint32_t PocketTrashCall5_len = 4;
+inline constexpr std::uint32_t PocketTrashCall5_crc32 = 0xA1333450;
+
+inline constexpr std::uintptr_t PocketTrashCall6_addr = 0x0029BC24;
+inline constexpr std::uint32_t PocketTrashCall6_len = 4;
+inline constexpr std::uint32_t PocketTrashCall6_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t PocketTrashCall7_addr = 0x0029B364;
+inline constexpr std::uint32_t PocketTrashCall7_len = 4;
+inline constexpr std::uint32_t PocketTrashCall7_crc32 = 0x2F862E7F;
+
+inline constexpr std::uintptr_t PocketTrashCall8_addr = 0x0013F718;
+inline constexpr std::uint32_t PocketTrashCall8_len = 4;
+inline constexpr std::uint32_t PocketTrashCall8_crc32 = 0x2EF68993;
+
+inline constexpr std::uintptr_t PocketTrashCall9_addr = 0x0013F84C;
+inline constexpr std::uint32_t PocketTrashCall9_len = 4;
+inline constexpr std::uint32_t PocketTrashCall9_crc32 = 0x64871CBF;
+
+inline constexpr std::uintptr_t PocketTrashCall10_addr = 0x0073B43C;
+inline constexpr std::uint32_t PocketTrashCall10_len = 4;
+inline constexpr std::uint32_t PocketTrashCall10_crc32 = 0x6137D50B;
+
+inline constexpr std::uintptr_t PocketTrashCall11_addr = 0x00148CB0;
+inline constexpr std::uint32_t PocketTrashCall11_len = 4;
+inline constexpr std::uint32_t PocketTrashCall11_crc32 = 0xA7E3F07A;
 
 } // namespace gohan::game::generated

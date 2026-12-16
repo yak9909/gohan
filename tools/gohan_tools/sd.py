@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import tomllib
-from . import hidden_icons
+from . import hhd_resources, hidden_icons
 
 
 def validate(data: bytes) -> None:
@@ -58,5 +58,14 @@ def build(root: Path, output: Path | None = None) -> Path:
     else:
         arc.unlink(missing_ok=True)
         print('PNG フォルダが未指定のため、アイコンの arc は作りません。')
+    common = output / 'sdmc/luma/plugins/gohan/common'
+    folder = config.get('hhd', {}).get('resource_directory')
+    if folder:
+        for row in hhd_resources.build(root / folder, common):
+            row['output'] = (common / row['output']).relative_to(output).as_posix()
+            manifest['files'].append(row)
+    else:
+        hhd_resources.remove(common)
+        print('HHD の資源のフォルダが未指定のため、hhd_decorate.arc は写しません。')
     (output / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return destination
