@@ -227,13 +227,13 @@ def main() -> int:
          'build/host/gen-sample/menu_table.cpp'], 'test_p3_features', ('src', 'build/host/gen-sample'))
 
     run(['tests/host/test_native_panels.cpp', 'src/ui/bottom_screen_panel.cpp',
-         'src/ui/lists/catalog_list.cpp', 'src/ui/game_label.cpp', 'src/game/lyt/arc_layout.cpp',
+         'src/ui/lists/catalog_list.cpp', 'src/ui/game_label.cpp', 'src/game/lyt/arc_layout.cpp', 'src/game/heap.cpp',
          'src/game/catalog_layout.cpp', 'src/game/lyt/bclyt_edit.cpp',
          'src/game/native_input_core.cpp', 'src/game/native_input.cpp'],
         'test_native_panels', ('src',))
     # P4a-1: 下画面の土台の純粋な部分（書き戻し・仮想表・bclyt 編集・Lease の段・入力注入・一覧）。
     run(['tests/host/test_p4a1.cpp', 'src/game/lyt/bclyt_edit.cpp',
-         'src/game/native_input_core.cpp', 'src/game/native_input.cpp', 'src/game/lyt/arc_layout.cpp',
+         'src/game/native_input_core.cpp', 'src/game/native_input.cpp', 'src/game/lyt/arc_layout.cpp', 'src/game/heap.cpp',
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/game/bottom_screen_state.cpp'], 'test_p4a1', ('src',), ('-DGOHAN_DEV=1',))
     run(['tests/host/test_p4a2.cpp', 'src/world/scene_resources.cpp',
          'src/game/material_tint.cpp', 'src/game/memory.cpp', 'src/world/fgobj_draw_hook.cpp',
