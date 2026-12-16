@@ -16,29 +16,38 @@ namespace block = core::input_block;
 namespace button = ui::input::button;
 constexpr const char *Title = "手紙アイコン->ゴミ箱";
 core::Signal wanted; // 項目の状態。起動時の保存の戻しはメインのスレッドから来る
+core::Signal loaded, missing; // arc の読み込みの結果（Step が書き、Set が読む）
+core::Signal asked;           // arc がまだ無い時に ON を頼まれた
 bool ready = false, running = false;
-bool asked = false; // ON にした時に読み込みを頼んだ（前に失敗していても読み直す）
+// 固定・戻しは毎フレーム ON を頼む。間が空いた頼みだけを新しい操作とみなし、読み直しと通知は 1 回にする。
+constexpr unsigned AskGap = 30;
+unsigned quiet = AskGap;
+bool tell = false;
 block::Owner input_owner;
 bool touch_capture = false, was_choosing = false;
 
 void Step() {
+    using State = game::TrashFile::State;
     auto &file = game::SharedTrashFile();
-    const bool want = wanted.Get();
-    if (want && !running) {
-        if (!asked) { file.Request(); asked = true; }
-        if (file.GetState() == game::TrashFile::State::Ready) {
-            trash::Enable(true);
-            running = true;
-        } else if (file.GetState() == game::TrashFile::State::Failed) {
-            wanted.Set(false);
-            menu::PostText(Title, "common/hhd_decorate.arcを読み込めません。", true);
+    if (file.GetState() == State::Idle) file.Request();
+    if (asked.Take()) {
+        if (quiet >= AskGap) {
+            tell = true;
+            file.Request(); // 前に失敗していても読み直す
         }
-    } else if (!want && running) {
-        trash::Enable(false);
-        running = false;
-    }
-    if (!want) asked = false;
+        quiet = 0;
+    } else if (quiet < AskGap) ++quiet;
     file.Poll();
+    loaded.Set(file.GetState() == State::Ready);
+    missing.Set(file.GetState() == State::Failed);
+    if (tell && file.GetState() != State::Loading) {
+        tell = false;
+        if (missing.Get()) menu::PostText(Title, "common/hhd_decorate.arcを読み込めません。", true);
+    }
+    if (const bool want = wanted.Get(); want != running) {
+        trash::Enable(want);
+        running = want;
+    }
     const bool menu_visible = ui::native_panels::PanelInput().Blocked();
     const auto pad = ui::input::Read();
     const auto down = [&pad](std::uint16_t bit) { return (pad.buttons & bit) != 0; };
@@ -56,6 +65,10 @@ void Step() {
 }
 menu::Result Set(bool on) {
     if (!ready) return menu::Result::Unsupported;
+    if (on && !loaded.Get()) {
+        asked.Set();
+        return missing.Get() ? menu::Result::Failed : menu::Result::NotReady;
+    }
     wanted.Set(on);
     return menu::Result::Ok;
 }

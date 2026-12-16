@@ -62,6 +62,8 @@ class ConfirmChoice {
     // action は 8 字まで。前の物が片付いていなければ false。
     bool Open(float x, float y, const char16_t *action, std::uint32_t sound);
     bool Busy() const { return wanted_ || window_.Loading() || window_.Built() || retiring_; }
+    // 窓が出る前に取消になり、読み込みの終わりだけを待っている。
+    bool Discarding() const { return !wanted_ && window_.Loading(); }
     // 毎フレーム。valid が偽になったら取消にして閉じる。touching・tx・ty は下画面の画素。
     void Step(bool valid, const ChoiceWindow::Keys &keys, bool touching, int tx, int ty);
     Result TakeResult() { const auto r = result_; result_ = Result::None; return r; }

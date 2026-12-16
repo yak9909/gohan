@@ -206,7 +206,7 @@ void ConfirmChoice::Step(bool valid, const ChoiceWindow::Keys &keys, bool touchi
     if (wanted_ && !shown_ && ++wait_ <= ConfirmWait) return; // 開き始めるのを待つ
     // 取消・窓の外のタッチは行を渡さずに閉じ終わる。
     if (wanted_) { result_ = Result::No; wanted_ = false; }
-    if (window_.Loading()) { window_.LoadStep(); return; } // 読み込み係が書く先を残す
+    if (window_.Loading() && !window_.LoadStep()) return; // 読み込み係が書く先を残す。読み終えたら壊す
     retiring_ = true;
     if (++wait_ < ConfirmRetire) return; // 描くのをやめてから数フレーム後に壊す
     UnlinkLayout(window_.Layout());

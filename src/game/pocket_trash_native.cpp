@@ -1,5 +1,6 @@
 #include "game/pocket_trash.hpp"
 #include "game/game_sound.hpp"
+#include "game/heap.hpp"
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
@@ -28,8 +29,8 @@ static_assert(offsetof(ButtonActionNode, enabled) == 217 && offsetof(SsysMaLayou
 // 持ち物の画面の中: 背景の Layout、手紙の部品、組み立ての段。
 constexpr unsigned BackgroundLayout = 7872 + 36, LetterPart = 41768, BuildStage = 41780;
 constexpr std::uint8_t BuiltStage = 5;
-// 手紙の部品の中: Layout、隠すペイン、手紙のボタン（+12 が当たりのペイン）、閉じている旗。
-constexpr unsigned LetterLayout = 600, LetterRoot = 632, LetterButton = 8664, LetterHidden = 9288;
+// 手紙の部品の中: Layout、隠すペイン、手紙のボタン（+12 が当たりのペイン）、手紙の一覧を開いている旗。
+constexpr unsigned LetterLayout = 600, LetterRoot = 632, LetterButton = 8664, LetterOpen = 9288;
 constexpr unsigned ButtonHitPane = 12;
 constexpr unsigned NodeFlag221 = 221;        // ボタンの部品の 1 B（ゴミ箱では 0 にする）
 constexpr std::uint8_t ForceMatrix = 4;      // 描画の情報の旗: 見えないペインの子の行列も計算する
@@ -38,6 +39,8 @@ constexpr unsigned ShortcutNone = 19;
 constexpr std::uint32_t MenuInTransition = 0x20;
 constexpr std::uint16_t EmptyItem = 0x7FFE;
 constexpr unsigned RetryFrames = 30, RetireFrames = 3;
+constexpr std::uint32_t LayoutFree = 0x10000, LayoutContiguous = 0x2000; // Layout を組む前に要る空き
+constexpr std::uint32_t ResourceSpare = 0x1000;                          // arc の写しのほかに残す空き
 constexpr std::uint32_t SoundOver = 0x0100080B, SoundThrow = 0x01000962, SoundDeleteAll = 0x01000393;
 
 bool wired = false, enabled = false;
@@ -83,10 +86,11 @@ void Remove(void *list, void *entry) {
     CALL(SeadList_Remove)(static_cast<AcnlMenuScreenListF006 *>(list), static_cast<AcnlMenuScreenNodeF006 *>(entry));
 }
 
-// 手紙のボタンを元へ戻し、自分の部品を持ち物の画面から外す。画面がもう無ければ控えだけ捨てる。
-void Unlink(Screen *alive) {
-    if (linked && alive == linked) {
-        auto *control = &alive->drag_icon_control;
+// 手紙のボタンを元へ戻し、自分の部品を持ち物の画面から外す。
+// 足した画面は、ゲームの「今の画面」から外れた後も、破棄のフックが控えを消すまで生きている。
+void Unlink() {
+    if (linked) {
+        auto *control = &linked->drag_icon_control;
         if (IsOwn(control->source) || IsOwn(control->target)) {
             const auto *vt = static_cast<const std::uintptr_t *>(control->nodes.vptr);
             reinterpret_cast<void (*)(Control *)>(vt[3])(control); // 掴みをやめる
@@ -94,7 +98,7 @@ void Unlink(Screen *alive) {
         Remove(&control->nodes, OwnNode());
         Remove(&control->groups, &OwnGroup()->registry);
         if (hidden_pane) lyt::SetVisible(hidden_pane, hidden_was_visible);
-        if (void *letter = Letter(alive)) At<std::uint8_t>(letter, LetterButton + 217) = letter_was_enabled;
+        if (void *letter = Letter(linked)) At<std::uint8_t>(letter, LetterButton + 217) = letter_was_enabled;
     }
     linked = nullptr;
     hidden_pane = nullptr;
@@ -111,7 +115,12 @@ void Free() {
 }
 bool BuildParts() {
     if (trash.Ready() && node_made && group_made) return true;
-    if (!trash.Build(SharedTrashFile().Data(), Priority)) return false;
+    const auto &file = SharedTrashFile().Data();
+    const auto bytes = std::uint32_t(file.size) + ResourceSpare;
+    if (!heap::Measure(heap::Kind::Layout).Allows(LayoutFree, LayoutContiguous) ||
+        !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes))
+        return false;
+    if (!trash.Build(file, Priority)) return false;
     CALL(DragIconGroup_Ctor)(reinterpret_cast<AcnlDragIconGroupF010 *>(group_storage));
     group_made = true;
     CALL(PartsDragIconNode_Ctor)(reinterpret_cast<AcnlPartsDragNodeF010 *>(node_storage));
@@ -212,7 +221,7 @@ __attribute__((noinline)) int Update(Screen *screen) {
 __attribute__((noinline)) int Dispose(Screen *screen) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     // 手紙の部品とドラッグの制御が破棄される前に外す。画面は一覧から外れていても、まだ生きている。
-    if (linked && screen == linked) Unlink(screen);
+    if (linked && screen == linked) Unlink();
     return hook.OriginalFunction<int>(screen);
 }
 const HookSpec hooks[] = {
@@ -236,10 +245,10 @@ const CodeCheck checks[] = {
 HookBatch batch(NativeHookBackend(), hooks);
 
 void StepChoice(const Input &in, Screen *screen, bool context) {
-    if (!choosing) return;
-    const bool valid = context && screen == linked && choice_player && CurrentPlayer() == choice_player;
-    confirm.Step(valid, in.keys, in.touching, in.x, in.y);
-    if (confirm.Busy()) return;
+    const bool valid = choosing && context && screen == linked && choice_player && CurrentPlayer() == choice_player;
+    confirm.Step(valid, in.keys, in.touching, in.x, in.y); // 取消の後の片付けもここで進む
+    // 窓が出ないまま取消になったら、読み終わりを待たずに入力を返す。
+    if (!choosing || (confirm.Busy() && !confirm.Discarding())) return;
     choosing = false;
     if (confirm.TakeResult() != ConfirmChoice::Result::Yes || !valid) return;
     for (unsigned i = 0; i < 16; ++i) EmptyPocket(screen, *choice_player, i);
@@ -269,10 +278,10 @@ Output Step(const Input &in) {
     void *letter = screen ? Letter(screen) : nullptr;
     auto *letter_hit = letter ? At<NwLytPane *>(letter, LetterButton + ButtonHitPane) : nullptr;
     const bool valid = enabled && letter && letter_hit && At<std::uint8_t>(screen, BuildStage) >= BuiltStage &&
-                       screen->state_calc_fn != BsMenuItem_CloseUpdate_addr && !At<std::uint8_t>(letter, LetterHidden);
+                       screen->state_calc_fn != BsMenuItem_CloseUpdate_addr && !At<std::uint8_t>(letter, LetterOpen);
     out.choosing = choosing;
     if (!valid || (linked && screen != linked)) {
-        Unlink(screen && screen == linked ? screen : nullptr);
+        Unlink();
         retry_frames = 0;
         if (++idle_frames >= RetireFrames && trash.Touched()) Free(); // 描くのをやめて数フレーム後に返す
         return out;
@@ -306,7 +315,7 @@ void Shutdown() {
     enabled = false;
     choosing = false;
     confirm.Shutdown();
-    Unlink(linked && linked == ActivePocketScreen() ? linked : nullptr);
+    Unlink();
     trash.Detach();
     batch.Shutdown();
     wired = false;
