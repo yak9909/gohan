@@ -80,12 +80,12 @@ bool InputAllowed(const Camera *camera) {
     const auto *record = CALL(CameraInterpolation_GetRecord)(camera->interpolationId);
     return record->duration * 0.5f <= camera->transitionFrame;
 }
-const unsigned int *HeldKeys() {
+const std::uint32_t *HeldKeys() {
     const auto *manager = *reinterpret_cast<const g_SeadControllerMgr_t *>(g_SeadControllerMgr_addr);
     if (!memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(manager)) || !manager->controller_count || !manager->controllers ||
         !manager->controllers[0])
         return nullptr;
-    return &manager->controllers[0]->base.held;
+    return reinterpret_cast<const std::uint32_t *>(&manager->controllers[0]->base.held);
 }
 void EnsureContext(const Camera *camera) {
     if (SameContext(camera) && seen_revision == revision) return;
@@ -122,8 +122,8 @@ __attribute__((noinline)) unsigned ControlSteps(Camera *camera) {
         return 0;
     }
     EnsureContext(camera);
-    const auto *held = HeldKeys();
-    const bool blocked = GameInputBlocked();
+    const auto *held = gate.list_open ? &gate.list_held : HeldKeys();
+    const bool blocked = !gate.list_open && GameInputBlocked();
     rules::Step(control, held && !blocked ? *held : 0);
     // 模様替えの間はプレイヤーが動かないので、スライドパッドを注視点の移動に使う。
     // 読むのは遮断の前の生の値なので、ほかの画面がスライドパッドを使っている間は自分で除く。

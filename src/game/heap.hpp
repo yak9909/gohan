@@ -10,4 +10,19 @@ struct Room {
     }
 };
 Room Measure(Kind kind, int alignment = 4);
+
+// ヒープの末尾の側から借りた塊。すぐ返す大きな物を、ゲームが頭の側から取る小さな物と混ぜないため。
+class TailBlock {
+  public:
+    TailBlock() = default;
+    TailBlock(const TailBlock &) = delete;
+    TailBlock &operator=(const TailBlock &) = delete;
+    ~TailBlock() { Reset(); }
+    // 知らない種類のヒープや、空きが足りない時は false。
+    bool Allocate(Kind kind, std::uint32_t bytes, std::uint32_t alignment);
+    void Reset(); // 借りたヒープへ返す
+    void *Get() const { return memory_; }
+  private:
+    void *owner_ = nullptr, *memory_ = nullptr;
+};
 } // namespace gohan::game::heap

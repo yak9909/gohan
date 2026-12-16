@@ -26,7 +26,7 @@ block::Owner input_owner;
 bool touch_capture = false, was_choosing = false;
 
 void Step() {
-    using State = game::TrashFile::State;
+    using State = game::SdFile::State;
     auto &file = game::SharedTrashFile();
     if (file.GetState() == State::Idle) file.Request();
     if (gate.Step(asked.Take())) {

@@ -13,24 +13,8 @@ const char *const Motions[] = {"hhd_trash_in.bclan", "hhd_trash_out.bclan", "hhd
                                "hhd_trash_ok.bclan"};
 } // namespace
 
-void TrashFile::Request() {
-    if (state_ != State::Ready) state_ = State::Loading;
-}
-void TrashFile::Poll() {
-    if (state_ != State::Loading) return;
-    if (!started_) {
-        char path[96];
-        if (!core::files::CommonPath(path, sizeof(path), "hhd_decorate.arc")) { state_ = State::Failed; return; }
-        started_ = load_.Start(path, FileLimit); // 作業の列が満杯なら次のフレームでやり直す
-        return;
-    }
-    if (load_.GetState() != core::files::AsyncLoad::State::Ready) return;
-    load_.Take(data_);
-    started_ = false;
-    state_ = data_ ? State::Ready : State::Failed;
-}
-TrashFile &SharedTrashFile() {
-    static TrashFile file;
+SdFile &SharedTrashFile() {
+    static SdFile file("hhd_decorate.arc", FileLimit);
     return file;
 }
 

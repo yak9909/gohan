@@ -1,7 +1,7 @@
 build = "acnl_jpn_v15"
 output = "src/game/generated/api.hpp"
 namespace = "gohan::game::generated"
-vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat", "BsMenuChest", "ChangeStockItem", "BsMenuRoomLightSwitch"]
+vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat", "BsMenuChest", "ChangeStockItem", "BsMenuRoomLightSwitch", "BsCharRoomViewMgr"]
 functions = [
     "HeapAllocator_Ctor", "Heap_CreateNamed_0", "HeapAllocator_DestroyHeap", "G3dResHolder_Ctor", "G3dResHolder_RequestLoad", "G3dResHolder_Setup", "G3dResHolder_Dtor", "G3dResource_FindModelByName", "g3d_SkeletalModel_Ctor", "ModelInstance_Create", "ModelInstance_Destroy", "g3d_MaterialAnim_Ctor", "g3d_MaterialAnim_BuildFromRes", "g3d_MaterialAnim_ReleaseBuilt", "ModelInstance_BindAnimSlot", "ModelInstance_EvaluateAndApplyAnims", "Anim_SetRate", "Anim_SetFrame", "g3d_FuncNode_Create", "g3d_FuncNode_SetCallbacks", "SceneNodeHolder_Destroy", "TransformNodeHolder_SetMatrix3x4", "TransformNodeHolder_UpdateWorldAndSkeleton", "fgobj_Object_SetModelView", "gfx_DrawMesh", "Field_GetGroundHeightAtWorld", "FieldPosition_ToRenderSpace", "Matrix3x4_AppendRotationX16", "fgobj_DrawCallbackLayer0", "fgobj_DrawCallbackLayer1", "fgobj_DrawList", "Scene_SubmitNode",
     "SsysMaLayoutNode_FindPicture", "nwlyt_TexMap_UpdateGpuRegs", "vc_LOADICON", "Item_IsEmpty", "Inventory_FindEmptySlot", "Inventory_GetSlot", "ItemName_ResolvePhrase", "script_WordRes_Ctor",
@@ -126,6 +126,12 @@ functions = [
     "CameraInterpolation_GetRecord", "AngleU16_Sin", "AngleU16_Cos", "applet_ErrEulaMgr_IsInputBlocked",
     # P7c 模様替えのゴミ箱（家具の番号から実体を引く・家具の状態を替える）。
     "FtrActorRef_GetOrInvalidate", "AcFtr_ChangeState",
+    # P7c 家具リスト（置けるかの判定・生成・チップの位置、壁と床の貼り替え、描画の薄め）。
+    "Room_TryPutFurnitureAt", "BsFtrMgr_SpawnFromRecord", "Field_WorldToCellXZ", "Room_GetInteriorCellBounds",
+    "FtrObjectTable_GetCurrent", "FtrObjectTable_CountFreeSlots", "AcFtr_BuildAnchorWorldMatrix",
+    "HouseRoom_SetWallpaper", "HouseRoom_SetFlooring", "RoomData_SetWallpaper", "RoomData_SetFlooring",
+    "Room_GetHouseOwnerPlayerIndex", "Room_GetSaveRoomData", "Room_IsCurrentPlayerOwnerOfRoom2000", "vc_PLAYER_2_PPOFFSET",
+    "ModelInstance_GetModelNode", "ResModel_FindMaterialByName", "nwlyt_DrawPaneTreeToCurrentList",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -154,7 +160,7 @@ globals = [
     # P6c クローゼット（作っている画面の登録 ID と、メニューの番号から登録 ID を引く表）
     "g_OpeningScreenId", "g_MenuScreenIdTable",
     # P7c 模様替え（音の管理役と、左下の十字キーの案内の持ち主）
-    "g_SoundMgr", "g_BsMenuRoomLightSwitch",
+    "g_SoundMgr", "g_BsMenuRoomLightSwitch", "g_BsCharRoomViewMgr",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -181,7 +187,7 @@ types = [
     "AcnlDragControlPrefixF010", "ButtonActionNode",
     "AcnlDragIconGroupF012", "AcnlPartsDragNodeF012", "AcnlButtonNodeSetupF011",
     "AcnlUiRectF005", "AcnlUiPoint3F005", "AcnlUiMtx34F005", "AcnlDragEndpointsF008",
-    "AcnlFurnitureLifecyclePrefix_F016", "BsMenuRoomLightSwitch_T022", "SoundMgr",
+    "AcnlFurnitureLifecyclePrefix_F016", "BsMenuRoomLightSwitch_T022", "SoundMgr", "AcnlFurniturePlacementRecord_F016", "T022_RoomViewSurfacePrefix",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -1360,5 +1366,114 @@ length = 4
 [[checks]]
 name = "RoomTrashCall1"
 function = "AcFtr_ChangeState"
+offset = 0
+length = 4
+
+# P7c 家具リスト: 下画面の部品の木を描く所（背景を薄める）と、使う関数の照合。
+[[hooks]]
+name = "EditorFadeDraw"
+function = "nwlyt_DrawPaneTreeToCurrentList"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall0"
+function = "Room_TryPutFurnitureAt"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall1"
+function = "BsFtrMgr_SpawnFromRecord"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall2"
+function = "Field_WorldToCellXZ"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall3"
+function = "Room_GetInteriorCellBounds"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall4"
+function = "FtrObjectTable_GetCurrent"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall5"
+function = "FtrObjectTable_CountFreeSlots"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall6"
+function = "AcFtr_BuildAnchorWorldMatrix"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall7"
+function = "HouseRoom_SetWallpaper"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall8"
+function = "HouseRoom_SetFlooring"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall9"
+function = "RoomData_SetWallpaper"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall10"
+function = "RoomData_SetFlooring"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall11"
+function = "Room_GetHouseOwnerPlayerIndex"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall12"
+function = "Room_GetSaveRoomData"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall13"
+function = "Room_IsCurrentPlayerOwnerOfRoom2000"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall14"
+function = "vc_PLAYER_2_PPOFFSET"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall15"
+function = "ModelInstance_GetModelNode"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomPlaceCall16"
+function = "ResModel_FindMaterialByName"
 offset = 0
 length = 4

@@ -3,7 +3,9 @@
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
 #include "game/hook_batch.hpp"
+#include "game/input_filter.hpp"
 #include "game/room_camera.hpp"
+#include "game/room_catalog.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panel_input.hpp"
 
@@ -19,7 +21,10 @@ std::uint32_t demand_generation = 0;
 void Step() {
     camera::Enable(wanted.Get());
     block::Global().Read(demand, demand_generation);
-    camera::SetGate({ui::native_panels::PanelInput().Blocked(), (demand.block & block::part::SlidePad) != 0});
+    // 家具リストはゲームの入力を全部止めるが、その間もカメラは動かせる。
+    const bool list = game::room_catalog::ListOpen();
+    const std::uint32_t keys = list ? game::input_filter::HeldBits(ui::input::Read().buttons & block::group::DPad) : 0;
+    camera::SetGate({ui::native_panels::PanelInput().Blocked(), list, keys, !list && (demand.block & block::part::SlidePad) != 0});
 }
 menu::Result Set(bool on) {
     if (!ready) return menu::Result::Unsupported;

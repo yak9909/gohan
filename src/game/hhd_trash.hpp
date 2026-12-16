@@ -1,25 +1,12 @@
 #pragma once
-#include "core/files.hpp"
 #include "game/lyt/group_anim.hpp"
+#include "game/sd_file.hpp"
 
 // ハッピーホームデザイナーのゴミ箱の部品（SD の common/hhd_decorate.arc）。
 // 組み立て・アニメ・置き場所だけを持つ。何を捨てるか・いつ出すかは使う側が決める。ゲームのスレッドで触る。
 namespace gohan::game {
 // arc のファイル。持ち物と模様替えのゴミ箱が同じ物を使う。
-class TrashFile {
-  public:
-    enum class State { Idle, Loading, Ready, Failed };
-    void Request(); // 読んでいなければ読み始める（失敗した後に呼ぶと読み直す）
-    void Poll();    // 毎フレーム
-    State GetState() const { return state_; }
-    const core::files::Buffer &Data() const { return data_; }
-  private:
-    core::files::AsyncLoad load_;
-    core::files::Buffer data_;
-    State state_ = State::Idle;
-    bool started_ = false;
-};
-TrashFile &SharedTrashFile();
+SdFile &SharedTrashFile();
 
 class HhdTrash {
   public:

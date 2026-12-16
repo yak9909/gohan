@@ -39,12 +39,13 @@ bool Arc::LoadStep(const char *path) {
     ready_ = Register();
     return ready_;
 }
-bool Arc::Copy(const void *data, std::size_t bytes) {
+bool Arc::Copy(const void *data, std::size_t bytes, bool tail) {
     if (!data || !bytes || bytes > 0xFFFFFFFFu || made_) return false;
     owner_ = Global<g_UiResourceAllocator_t>(g_UiResourceAllocator_addr);
     const int alignment = Global<g_UiResourceLoadAlignment_t>(g_UiResourceLoadAlignment_addr);
     if (!owner_ || alignment <= 0 || (alignment & (alignment - 1))) return false;
-    copy_ = CALL(ssys_ma_Allocator_Alloc)(owner_, unsigned(bytes), alignment);
+    if (tail) copy_ = tail_.Allocate(heap::Kind::Resource, std::uint32_t(bytes), std::uint32_t(alignment)) ? tail_.Get() : nullptr;
+    else copy_ = CALL(ssys_ma_Allocator_Alloc)(owner_, unsigned(bytes), alignment);
     if (!copy_) { owner_ = nullptr; return false; }
     std::memcpy(copy_, data, bytes);
     CALL(GpuCache_QueueFlushRange)(copy_, unsigned(bytes));
@@ -58,7 +59,8 @@ bool Arc::Copy(const void *data, std::size_t bytes) {
 bool Arc::Reset() {
     if (users_) return false;
     if (made_) CALL(ArcResAccReader_Dtor)(&reader_);
-    if (copy_ && owner_) CALL(ssys_ma_Allocator_Free)(owner_, copy_);
+    if (tail_.Get()) tail_.Reset();
+    else if (copy_ && owner_) CALL(ssys_ma_Allocator_Free)(owner_, copy_);
     reader_ = {}; owner_ = nullptr; copy_ = nullptr; made_ = ready_ = false;
     return true;
 }
@@ -237,6 +239,37 @@ bool SetTexture(NwLytPicture *picture, Arc &arc, const char *name) {
     CALL(nwlyt_TexMap_UpdateGpuRegs)(mat->variable_data);
     mat->flags &= ~4u;
     return true;
+}
+bool SetTexture(NwLytPicture *picture, const void *pixels, unsigned size) {
+    constexpr std::uintptr_t LinearHeap = 0x30000000, LinearEnd = 0x40000000, ToPhysical = 0x10000000;
+    constexpr unsigned Etc1A4 = 11;
+    const auto address = reinterpret_cast<std::uintptr_t>(pixels);
+    if (!picture || !picture->material || address < LinearHeap || address >= LinearEnd) return false;
+    auto *mat = picture->material;
+    if (!mat->variable_data || !(mat->count_bits & NwLytMaterialCountMask_TexMaps)) return false;
+    auto *texture = mat->variable_data;
+    std::memset(texture->unk_0, 0, sizeof(texture->unk_0));
+    texture->texture_address = unsigned(address - ToPhysical);
+    texture->image_width = texture->image_height = texture->texture_width = texture->texture_height = std::uint16_t(size);
+    texture->sampler_bits = (texture->sampler_bits & ~0xF00u) | Etc1A4 << 8;
+    CALL(nwlyt_TexMap_UpdateGpuRegs)(texture);
+    mat->flags &= ~4u;
+    return true;
+}
+float TextWidth(const NwLytTextBox *box, const std::uint16_t *text, unsigned length) {
+    if (!box || !text || !length) return 0;
+    alignas(8) std::uint8_t bytes[0x74]{};
+    auto *writer = reinterpret_cast<NwFontTextWriter *>(bytes);
+    CALL(nwfont_TextWriter_Ctor)(writer);
+    writer->font = box->font;
+    CALL(nwfont_CharWriter_RecomputeScale)(writer, box->font_width, box->font_height);
+    writer->line_spacing = box->line_space;
+    writer->char_spacing = box->char_space;
+    const std::uint32_t no_limit = 0x7F7FFFFFu; // 折り返しの幅 = float の最大
+    std::memcpy(&writer->width_limit, &no_limit, 4);
+    const float w = CALL(nwfont_TextWriter_CalcStringWidth)(writer, text, int(length));
+    CALL(nwfont_TextWriter_Dtor)(writer);
+    return w;
 }
 #undef CALL
 } // namespace gohan::game::lyt
