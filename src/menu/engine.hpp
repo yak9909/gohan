@@ -30,7 +30,7 @@ struct ItemState {
     bool feedback = false; // 「実行した」表示の間
 };
 
-enum class DialogKind : u8 { None, Close, ApplyAll, RevertAll, Action, Erase };
+enum class DialogKind : u8 { None, Close, ApplyAll, RevertAll, Action, Erase, Ask };
 // 画面側が用意する入力の要求。結果は SubmitUi / CancelUi で返す。
 enum class UiKind : u8 { None, Number, Slider, List, CheckList, Key, TriggerInput, Actions, Reorder, Settings };
 struct UiRequest {
@@ -46,6 +46,13 @@ struct RowView {
     bool pending = false; // 適用待ち（黄色）
     bool disabled = false; // 灰色。カーソルは置ける
     bool locked = false;  // 値の固定中（値欄を水色）
+};
+
+// 機能からの質問（DialogKind::Ask）。初めは「キャンセル」を選んでおく。
+struct Question {
+    const char *text = "";
+    const char *yes = ""; // 承諾のボタンの字。終わるまで残る物を渡す
+    void (*answer)(bool yes) = nullptr;
 };
 
 struct NoticeSink {
@@ -91,6 +98,12 @@ class Engine {
     bool DialogYes() const { return dialog_yes_; }
     u16 DialogItem() const { return dialog_item_; } // Action の確認の対象（無ければ kNoItem）
     void Confirm(bool yes, u32 now);
+    // 機能からの質問を出す。ほかの確認か入力の枠が出ていれば false。
+    bool Ask(const Question &question);
+    // 出ている質問を、答えを返さずに閉じる（聞く理由が無くなった時）。
+    void CancelAsk();
+    const char *AskText() const { return ask_text_; }
+    const char *AskYes() const { return ask_.yes; }
 
     // ---- 入力 UI ----
     UiRequest Ui() const { return ui_; }
@@ -282,6 +295,8 @@ class Engine {
     DialogKind dialog_ = DialogKind::None;
     bool dialog_yes_ = true;
     u16 dialog_item_ = kNoItem;
+    Question ask_{};
+    char ask_text_[core::limits::MenuText]{};
     UiRequest ui_{};
     u16 prev_held_ = 0;
     u32 repeat_at_[4]{};
@@ -297,4 +312,6 @@ namespace gohan::menu {
 void SetSettingsEngine(Engine *engine);
 bool ReadSetting(u16 item, s32 &value);
 bool WriteSetting(u16 item, s32 value);
+bool Ask(const Question &question);
+void CancelAsk();
 } // namespace gohan::menu

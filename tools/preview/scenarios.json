@@ -3114,6 +3114,15 @@
       ]
     },
     {
+      "name": "settings-ask",
+      "label": "確認の窓 / 機能からの質問（2 行）",
+      "contains": [
+        "部屋のサイズ",
+        "配置",
+        "キャンセル"
+      ]
+    },
+    {
       "name": "settings-defer",
       "label": "設定画面 / 押し切るボタン（A と START の印）",
       "contains": [

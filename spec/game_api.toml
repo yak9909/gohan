@@ -132,6 +132,11 @@ functions = [
     "HouseRoom_SetWallpaper", "HouseRoom_SetFlooring", "RoomData_SetWallpaper", "RoomData_SetFlooring",
     "Room_GetHouseOwnerPlayerIndex", "Room_GetSaveRoomData", "Room_IsCurrentPlayerOwnerOfRoom2000", "vc_PLAYER_2_PPOFFSET",
     "ModelInstance_GetModelNode", "ResModel_FindMaterialByName", "nwlyt_DrawPaneTreeToCurrentList",
+    # P7d 内装の保存と複製（家具の大きさと置ける所の種類、マップの品、家具の数、基準のマス）。
+    "FurnitureFootprint_Init", "FurnitureFootprint_GetCellCount", "FurnitureFootprint_GetCellOffset",
+    "ItemParam_HasFurnitureActorFamily", "ItemParam_IsWallMountedFurniture", "FurnitureItem_CanSupportFurniture",
+    "Item_IsCustomDesign", "Field_GetWallPlacementSideAtCell", "Room_GetFurnitureActorCapacity", "Field_GetMapManager",
+    "AcFtr_FindCurrentAnchor",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -1475,5 +1480,84 @@ length = 4
 [[checks]]
 name = "RoomPlaceCall16"
 function = "ResModel_FindMaterialByName"
+offset = 0
+length = 4
+
+# P7d 内装の保存と複製で使う関数の照合。
+[[checks]]
+name = "RoomInteriorCall0"
+function = "FurnitureFootprint_Init"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall1"
+function = "FurnitureFootprint_GetCellCount"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall2"
+function = "FurnitureFootprint_GetCellOffset"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall3"
+function = "ItemParam_HasFurnitureActorFamily"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall4"
+function = "ItemParam_IsWallMountedFurniture"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall5"
+function = "FurnitureItem_CanSupportFurniture"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall6"
+function = "Item_IsCustomDesign"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall7"
+function = "Field_GetWallPlacementSideAtCell"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall8"
+function = "Room_GetFurnitureActorCapacity"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall9"
+function = "Field_GetMapManager"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomInteriorCall10"
+function = "AcFtr_ChangeState"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCopyCall0"
+function = "AcFtr_FindCurrentAnchor"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCopyCall1"
+function = "FtrActorRef_GetOrInvalidate"
 offset = 0
 length = 4

@@ -840,6 +840,37 @@ void TestCloseDialog() {
     assert(!e.Visible() && e.Applied(num) == 55 && g.num_calls == 1);
 }
 
+// ---- 機能からの質問 ----
+int ask_calls = 0;
+bool ask_reply = false;
+void AskReply(bool yes) { ++ask_calls; ask_reply = yes; }
+void TestAsk() {
+    auto h = Make();
+    Engine &e = h->engine;
+    char text[] = "並べますか？";
+    const Question question{text, "並べる", AskReply};
+    assert(e.Ask(question)); // 一覧が閉じていても出せる
+    text[0] = 0;             // 質問の字は写してある
+    assert(e.Dialog() == DialogKind::Ask && !e.DialogYes() && e.AskText()[0] && !e.Ask(question));
+    e.Press(key::A, h->now); // 初めはキャンセルを選んでいる
+    assert(e.Dialog() == DialogKind::None && ask_calls == 1 && !ask_reply);
+    e.Open(h->now);
+    assert(e.Ask(question));
+    e.Press(key::Left, h->now);
+    e.Press(key::A, h->now);
+    assert(ask_calls == 2 && ask_reply && e.Visible());
+    assert(e.Ask(question));
+    e.Press(key::B, h->now);
+    assert(ask_calls == 3 && !ask_reply);
+    assert(e.Ask(question));
+    e.CancelAsk(); // 答えは返さない
+    assert(e.Dialog() == DialogKind::None && ask_calls == 3);
+    assert(e.SetValue(Idx(MenuId::Num), 55) && !e.RequestClose(h->now));
+    assert(!e.Ask(question)); // ほかの確認が出ている間は出さず、閉じもしない
+    e.CancelAsk();
+    assert(e.Dialog() == DialogKind::Close);
+}
+
 // ---- X／L の長押し ----
 void TestLongPress() {
     auto h = Make();
@@ -1560,6 +1591,7 @@ int main() {
     TestGameValueUnreadable();
     TestFixed();
     TestCloseDialog();
+    TestAsk();
     TestLongPress();
     TestNavigation();
     TestReopenPosition();

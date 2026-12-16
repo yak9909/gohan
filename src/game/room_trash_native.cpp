@@ -82,7 +82,7 @@ struct Place { // 1 フレームの間だけ使う、モジュールと画面の
 };
 Place Find() {
     Place place{module::Base(), module::FurnitureBase(), module::Editor()};
-    if (!place.code || !place.furniture || !module::EditorOpen()) return {};
+    if (!place.code || !place.furniture || !module::EditorOpen() || module::Frozen()) return {}; // 止めた画面では、退場して待つ
     return place;
 }
 std::uintptr_t Record(const Place &place, std::int16_t index) {

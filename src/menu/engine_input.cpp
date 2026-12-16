@@ -75,6 +75,7 @@ void Engine::Confirm(bool yes, u32 now) {
     const u16 item = dialog_item_;
     dialog_ = DialogKind::None;
     dialog_item_ = kNoItem;
+    if (kind == DialogKind::Ask && ask_.answer) ask_.answer(yes);
     if (!yes || kind == DialogKind::None) return;
     switch (kind) {
     case DialogKind::Close:
@@ -87,6 +88,7 @@ void Engine::Confirm(bool yes, u32 now) {
         if (item != kNoItem) RunTrigger(item, 0, now);
         break;
     case DialogKind::Erase: EraseAll(now); break;
+    case DialogKind::Ask:
     case DialogKind::None: break;
     }
     Poll();

@@ -55,7 +55,7 @@ class InputDialog {
     u16 item_ = kNoItem;
     const ItemDef *def_ = nullptr;
     char title_[96]{};
-    char message_[96]{};
+    char message_[core::limits::MenuText]{};
     const char *yes_ = "OK";
     Rect rect_{};
     Rect field_{};

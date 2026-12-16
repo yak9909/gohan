@@ -431,6 +431,7 @@ Output Step(const Input &in) {
     return out;
 }
 bool CameraFocus() { return stage == Stage::Live && state != State::Closed && !others; }
+bool Busy() { return decision.active || (stage == Stage::Live && state != State::Closed); }
 void Shutdown() {
     enabled = false;
     // 描いている途中かもしれないので、登録だけ外して、ヒープへは返さない。

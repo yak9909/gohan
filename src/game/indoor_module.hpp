@@ -14,6 +14,13 @@ std::uintptr_t Editor();
 bool EditorOpen();
 // そのうち、操作を受け付けている間だけ。
 bool EditorNeutral();
+// さらに、選んだ物・まとめた物・ボタンの処理も残っていない。
+bool EditorIdle();
+// 画面の毎フレームの処理を、何もしない関数に替えて止める（絵は出たまま）。操作を受け付けている間だけ始められる。
+// 止めている間も EditorOpen は true、EditorNeutral は false。画面が無くなったら、止めていない扱いになる。
+bool Freeze();
+bool Frozen();
+void Unfreeze();
 // 範囲選択が控えている指の始点と今の点を消す。自前のボタンを押した指で、範囲が決まらないようにする。
 void CancelRangeTouch();
 
@@ -23,6 +30,13 @@ inline constexpr std::uint32_t ChipDrag = 0x422C4, ChipDrop = 0x42450, ChipOut =
 inline constexpr std::uint32_t ChipSetup = 0x43160;       // (チップ, チップの資源, 家具の記録) 使い始める
 inline constexpr std::uint32_t ChipRestoreRoot = 0x2F77C; // (チップ) 自分の根へ付け直す
 inline constexpr std::uint32_t ChangeState = 0x2ED80; // (物, 状態の関数, 0) 状態を替える
+inline constexpr std::uint32_t ChipSelect = 0x429BC;    // 触れて選んだチップの、状態の毎フレームの関数
+inline constexpr std::uint32_t ChipCancelSelect = 0x432DC; // (チップ) 選んだのを取り消す
+inline constexpr std::uint32_t EndSelect = 0x3CEA8;     // (画面) 選んだチップを手放す
+// チップを全部作り直す手順: 使用中の物を親から外し、片付け、枠を初めの状態へ戻し、家具の記録から作る。
+inline constexpr std::uint32_t ChipUnlink = 0x2FC50, ChipRelease = 0x43294; // (チップ)
+inline constexpr std::uint32_t ChipConstruct = 0x4355C, ChipInit = 0x433E4; // (チップ)
+inline constexpr std::uint32_t CreateChips = 0x3CC08;                       // (画面)
 inline constexpr std::uint32_t FurnitureManagerLiteral = 0x42440; // 家具の管理役のポインタの番地が入っている語
 } // namespace editor_code
 namespace furniture_code {

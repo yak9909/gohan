@@ -18,6 +18,8 @@ struct Part {
     void *target = nullptr;
     bool ok = false;
 };
+// 前の中身を失わない書き方（checked_write.hpp）。フォルダが無ければ 1 段だけ作る。
+bool WriteChecked(const char *path, std::span<const std::uint8_t> data);
 void ReadParts(const char *path, std::span<Part> parts, std::uint64_t *size = nullptr);
 bool CommonPath(char *out, std::size_t capacity, const char *name);
 bool TitlePath(char *out, std::size_t capacity, std::uint64_t title, const char *name);

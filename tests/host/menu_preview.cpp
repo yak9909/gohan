@@ -596,7 +596,7 @@ bool SettingsScene(const std::filesystem::path &directory, int index, const std:
             Enter(engine, kFavList);
             target = name == "settings-favorites-inside" ? kMoney : kWeather;
         }
-    } else if (name == "settings-retain" || name == "settings-erase" || name == "settings-erase-confirm" || name == "dialog-notice") {
+    } else if (name == "settings-retain" || name == "settings-erase" || name == "settings-erase-confirm" || name == "settings-ask" || name == "dialog-notice") {
         Enter(engine, kRetain);
         target = name == "settings-retain" ? kKeepToggles : kKeepErase;
     } else if (name == "settings-defer" || entry) {
@@ -612,6 +612,8 @@ bool SettingsScene(const std::filesystem::path &directory, int index, const std:
     if (name == "settings-favorites-reorder" && !engine.RunAction(kWeather, menu::ActionKind::Reorder, 0)) return false;
     if (name == "settings-fixed-reorder" && !engine.RunAction(kMoney, menu::ActionKind::Reorder, 0)) return false;
     if (entry || name == "settings-erase-confirm" || name == "dialog-notice") engine.Press(key::A, 0); // 押し切るボタンの枠・消す確認
+    // 機能からの質問（一番長い物）。
+    if (name == "settings-ask" && !engine.Ask({"部屋のサイズが違います。範囲外の家具48個を削って配置しますか？", "配置", nullptr})) return false;
     Shell shell(engine, {});
     // 通知の重なり（確認の窓・入力の枠の下に通知が来る場面）。5 件を 40 ms ずつ入れ、下から積んで窓の所まで重ねる。
     if (name == "dialog-notice" || name == "entry-notice") {

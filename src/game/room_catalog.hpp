@@ -26,5 +26,6 @@ void Enable(bool on);
 Output Step(const Input &); // 毎フレーム
 // リストが開いていて（ゲームの入力は止まっている）、ほかの画面が入力を使っていない。室内カメラはこの間も動かす。
 bool CameraFocus();
+bool Busy(); // リストが開いている（出入りも含む）か、決めた品を出すのを待っている
 void Shutdown(); // ゲームを止めて呼ぶ
 } // namespace gohan::game::room_catalog

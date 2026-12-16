@@ -6,6 +6,8 @@ namespace { Engine *settings_engine = nullptr; }
 void SetSettingsEngine(Engine *engine) { settings_engine = engine; }
 bool ReadSetting(u16 item, s32 &value) { return settings_engine && settings_engine->ReadSetting(item, value); }
 bool WriteSetting(u16 item, s32 value) { return settings_engine && settings_engine->WriteSetting(item, value); }
+bool Ask(const Question &question) { return settings_engine && settings_engine->Ask(question); }
+void CancelAsk() { if (settings_engine) settings_engine->CancelAsk(); }
 bool Engine::ReadSetting(u16 item, s32 &value) const {
     if (!Has(item) || defs_[item].behavior != Behavior::Value || defs_[item].source != Source::Setting) return false;
     value = state_[item].applied;
