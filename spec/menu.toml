@@ -457,6 +457,15 @@ desc = "家の中で十字キーを押し続けると、左右でカメラを回
 control = "toggle"
 behavior = "state"
 
+# 家具リストが入るまでは開発版だけに出す。
+[[item.item.item]]
+id = "game.indoor.catalog"
+label = "模様替えに家具リスト"
+desc = "模様替えの左下に、家具を消せるゴミ箱を出します。SDのgohanフォルダのリソース（hhd_decorate.arc）が必要です。"
+control = "toggle"
+behavior = "state"
+dev = true
+
 [[item.item]]
 id = "game.text"
 label = "メッセージ即表示"

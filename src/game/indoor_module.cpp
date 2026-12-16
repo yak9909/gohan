@@ -1,49 +1,68 @@
 #include "game/indoor_module.hpp"
 #include "game/memory.hpp"
+#include <span>
 
 namespace gohan::game::indoor_module {
 namespace {
-// 本体からこのモジュールへの取り込み口。読み込まれると、モジュールの中の決まった関数の番地が入る。
-constexpr std::uintptr_t ImportSlot = 0x001504C8;
 constexpr std::uint32_t UnloadedWord = 0x007B1428; // 読み込まれていない間の値（何もしない関数）
-constexpr std::uint32_t ImportTarget = 0x052A4;    // 以下はモジュールの先頭からの位置
 constexpr std::uint32_t EditorIn = 0x3D678, EditorNeutral = 0x3D1E4, EditorOut = 0x3D708;
 constexpr std::uint32_t ButtonsIn = 0x3DC48, ButtonsOut = 0x3DCA0;
 constexpr std::uint32_t EditorPointerLiteral = 0x2F384; // 画面のポインタの番地が入っている語
 constexpr std::uint32_t EditorCalc = 52;                // 画面の中: 今の状態の毎フレームの関数
-// 版の照合に使う、関数の先頭の語。
-constexpr struct { std::uint32_t offset, word; } Words[] = {
-    {EditorIn, 0xE92D4010}, {EditorNeutral, 0xE92D4FF1}, {EditorOut, 0xE92D4070},
-    {ImportTarget, 0xE2801A01}, {ButtonsIn, 0xE92D4070}, {ButtonsOut, 0xE92D4070},
-};
-std::uint32_t seen = UnloadedWord;
-std::uintptr_t base = 0;
 
 std::uint32_t Word(std::uintptr_t address) { return *reinterpret_cast<const std::uint32_t *>(address); }
-bool Known(std::uintptr_t at) {
-    for (const auto &entry : Words)
-        if (!memory::Readable(at + entry.offset, 4) || Word(at + entry.offset) != entry.word) return false;
-    return true;
-}
+
+struct Check { std::uint32_t offset, word; }; // 版の照合に使う、関数の先頭の語
+// 本体からモジュールへの取り込み口。読み込まれると、モジュールの中の決まった関数の番地が入る。
+struct Module {
+    std::uintptr_t slot;
+    std::uint32_t target; // 取り込み口が指す関数の、モジュールの先頭からの位置
+    std::span<const Check> checks;
+    std::uint32_t seen = UnloadedWord;
+    std::uintptr_t base = 0;
+
+    bool Known(std::uintptr_t at) const {
+        for (const auto &entry : checks)
+            if (!memory::Readable(at + entry.offset, 4) || Word(at + entry.offset) != entry.word) return false;
+        return true;
+    }
+    std::uintptr_t Resolve() {
+        const auto word = Word(slot);
+        if (word != seen) { // 読み込み直された時だけ照合する
+            seen = word;
+            base = word != UnloadedWord && word > target && Known(word - target) ? word - target : 0;
+        }
+        return base;
+    }
+};
+constexpr std::uint32_t IndoorTarget = 0x052A4, FurnitureTarget = 0x1CF44;
+constexpr Check IndoorChecks[] = {
+    {EditorIn, 0xE92D4010}, {EditorNeutral, 0xE92D4FF1}, {EditorOut, 0xE92D4070},
+    {IndoorTarget, 0xE2801A01}, {ButtonsIn, 0xE92D4070}, {ButtonsOut, 0xE92D4070},
+    {editor_code::ChipDrag, 0xE92D41F0}, {editor_code::ChipDrop, 0xE92D40F0},
+    {editor_code::ChipOut, 0xE92D4038}, {editor_code::ChangeState, 0xE92D47F0},
+};
+constexpr Check FurnitureChecks[] = {
+    {furniture_code::RecordGet, 0xE1D000F0}, {furniture_code::RecordIsAlive, 0xE92D4010}, {FurnitureTarget, 0xE92D41F0},
+};
+Module indoor{0x001504C8, IndoorTarget, IndoorChecks};
+Module furniture{0x001501B8, FurnitureTarget, FurnitureChecks};
 } // namespace
 
-std::uintptr_t Base() {
-    const auto word = Word(ImportSlot);
-    if (word != seen) { // 読み込み直された時だけ照合する
-        seen = word;
-        base = word != UnloadedWord && word > ImportTarget && Known(word - ImportTarget) ? word - ImportTarget : 0;
-    }
-    return base;
+std::uintptr_t Base() { return indoor.Resolve(); }
+std::uintptr_t FurnitureBase() { return furniture.Resolve(); }
+std::uintptr_t Editor() {
+    const auto module = Base();
+    if (!module) return 0;
+    const std::uintptr_t slot = Word(module + EditorPointerLiteral);
+    if (!memory::Readable(slot, 4)) return 0;
+    const std::uintptr_t editor = Word(slot);
+    return memory::IsHeapPointer(editor) && memory::Readable(editor + EditorCalc, 4) ? editor : 0;
 }
 bool EditorOpen() {
-    const auto module = Base();
-    if (!module) return false;
-    const std::uintptr_t slot = Word(module + EditorPointerLiteral);
-    if (!memory::Readable(slot, 4)) return false;
-    const std::uintptr_t editor = Word(slot);
-    if (!memory::IsHeapPointer(editor) || !memory::Readable(editor + EditorCalc, 4)) return false;
-    const std::uintptr_t calc = Word(editor + EditorCalc);
-    return calc == module + EditorIn || calc == module + ButtonsIn || calc == module + EditorNeutral ||
-           calc == module + ButtonsOut;
+    const auto editor = Editor();
+    if (!editor) return false;
+    const auto calc = Word(editor + EditorCalc) - Base();
+    return calc == EditorIn || calc == ButtonsIn || calc == EditorNeutral || calc == ButtonsOut;
 }
 } // namespace gohan::game::indoor_module

@@ -25,6 +25,8 @@ class HhdTrash {
   public:
     // 出る・退く・上に来た・外れた・捨てた。
     enum class Motion { In, Out, On, Off, Ok };
+    // 組むのに要る空きがあるか。
+    static bool HasRoom(const core::files::Buffer &file);
     // 組んで出るアニメを結ぶ。失敗したら Reset すること。
     bool Build(const core::files::Buffer &file, std::uint8_t priority);
     bool Ready() const { return ready_; }

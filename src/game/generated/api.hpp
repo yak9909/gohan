@@ -25,6 +25,7 @@ struct AcnlDragIconGroupF012;
 struct AcnlEncryptedValueF010;
 struct ItemID;
 struct ItemParamRecord;
+struct AcnlFurnitureLifecyclePrefix_F016;
 struct AcnlPlayerSave;
 struct AcnlGardenSavePrefix;
 struct AcnlItemDragIconNodeF009;
@@ -74,6 +75,7 @@ struct script_ChoiceStandardItem;
 struct BsMenuItem;
 struct ButtonActionNode;
 struct BsMenuMapList;
+struct BsMenuRoomLightSwitch_T022;
 struct BsShadowMapCommandEntry;
 struct CameraViewPrefix;
 struct CellPhoneKeyCycle;
@@ -116,6 +118,7 @@ struct SeadExpHeapBlock;
 struct SeadExpHeapList;
 struct SeadExpHeapVtable;
 struct SeadExpHeapPrefix;
+struct SoundMgr;
 struct SsysMaAllocatorVtable;
 struct SsysMaAllocator;
 struct SsysMaLayoutList;
@@ -449,6 +452,39 @@ struct ItemParamRecord
   std::uint8_t unknown_1A[4];
 };
 #pragma pack(pop)
+
+#pragma pack(push, 2)
+struct AcnlFurnitureLifecyclePrefix_F016
+{
+  void *vtable;
+  std::uint8_t unknown04[11];
+  std::uint8_t destroyRequested;
+  std::uint8_t unknown10[86];
+  std::uint8_t createFlags;
+  std::uint8_t unknown67[1405];
+  ItemID item;
+  std::uint8_t spawnX;
+  std::uint8_t spawnZ;
+  std::uint8_t spawnRotation;
+  std::uint8_t spawnLayer;
+  std::uint8_t requestKind;
+  std::uint8_t gap5ED[3];
+  const ItemParamRecord *itemParam;
+  void *furnitureInfo;
+  std::uint8_t state;
+  std::uint8_t gap5F9[363];
+  std::uint16_t behavior_flags;
+  std::uint8_t gap766[78];
+  std::uint8_t currentLayer;
+};
+#pragma pack(pop)
+
+enum AcnlFurnitureState_F016 : std::uint32_t
+{
+  FtrStateReady_F016 = 0x2,
+  FtrStateDestroyImmediately_F016 = 0x7,
+};
+static_assert(sizeof(AcnlFurnitureState_F016) == 4);
 
 #pragma pack(push, 4)
 
@@ -1323,6 +1359,15 @@ struct BsMenuMapList
 };
 #pragma pack(pop)
 
+struct BsMenuRoomLightSwitch_T022
+{
+  void *vtable;
+  std::uint8_t unknown_004[52];
+  std::uint8_t roomLightLayout[332]; 
+  std::uint8_t unknown_184[752];
+  void *angleGuidePane;                 
+};
+
 struct BsShadowMapCommandEntry
 {
   unsigned int *commands;
@@ -1941,6 +1986,21 @@ struct SeadExpHeapPrefix
   std::uint8_t unk_4[116];
   SeadExpHeapList free_blocks;
   SeadExpHeapList used_blocks;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+
+struct SoundMgr
+{
+  std::uint8_t unk_0[3092];
+  void *sound_handles[18];
+  std::uint8_t ready;
+  std::uint8_t suspended;
+  std::uint8_t unk_C5E[2];
+  unsigned int mute_flags;
+  unsigned int player_mute_flags[18];
+  std::uint8_t unk_CAC[312];
 };
 #pragma pack(pop)
 
@@ -3001,6 +3061,12 @@ inline constexpr std::uintptr_t AngleU16_Cos_addr = 0x0047D28C;
 using applet_ErrEulaMgr_IsInputBlocked_t = bool (*)();
 inline constexpr std::uintptr_t applet_ErrEulaMgr_IsInputBlocked_addr = 0x005CDAE4;
 
+using FtrActorRef_GetOrInvalidate_t = AcnlFurnitureLifecyclePrefix_F016 * (*)(int *index);
+inline constexpr std::uintptr_t FtrActorRef_GetOrInvalidate_addr = 0x004E8650;
+
+using AcFtr_ChangeState_t = int (*)(AcnlFurnitureLifecyclePrefix_F016 *actor, AcnlFurnitureState_F016 state);
+inline constexpr std::uintptr_t AcFtr_ChangeState_addr = 0x0056FD10;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 
@@ -3202,6 +3268,12 @@ inline constexpr std::uintptr_t g_OpeningScreenId_addr = 0x00948486;
 using g_MenuScreenIdTable_t = std::uint16_t[140];
 inline constexpr std::uintptr_t g_MenuScreenIdTable_addr = 0x009863E4;
 
+using g_SoundMgr_t = SoundMgr *;
+inline constexpr std::uintptr_t g_SoundMgr_addr = 0x00947080;
+
+using g_BsMenuRoomLightSwitch_t = BsMenuRoomLightSwitch_T022 *;
+inline constexpr std::uintptr_t g_BsMenuRoomLightSwitch_addr = 0x0094A02C;
+
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
 inline constexpr std::uintptr_t sead_SafeStringBase_char_vtable = 0x008FEC00;
@@ -3221,6 +3293,8 @@ inline constexpr std::uintptr_t BsMenuChat_vtable = 0x008E5120;
 inline constexpr std::uintptr_t BsMenuChest_vtable = 0x008E5BB0;
 
 inline constexpr std::uintptr_t ChangeStockItem_vtable = 0x008EAB34;
+
+inline constexpr std::uintptr_t BsMenuRoomLightSwitch_vtable = 0x008EF3A8;
 
 inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
 inline constexpr std::uint32_t TabChangeState_len = 16;
@@ -3985,5 +4059,13 @@ inline constexpr std::uint32_t RoomCameraCall4_crc32 = 0xAD63F9C9;
 inline constexpr std::uintptr_t RoomCameraCall5_addr = 0x005CDAE4;
 inline constexpr std::uint32_t RoomCameraCall5_len = 4;
 inline constexpr std::uint32_t RoomCameraCall5_crc32 = 0x28AD6757;
+
+inline constexpr std::uintptr_t RoomTrashCall0_addr = 0x004E8650;
+inline constexpr std::uint32_t RoomTrashCall0_len = 4;
+inline constexpr std::uint32_t RoomTrashCall0_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t RoomTrashCall1_addr = 0x0056FD10;
+inline constexpr std::uint32_t RoomTrashCall1_len = 4;
+inline constexpr std::uint32_t RoomTrashCall1_crc32 = 0xC31DF273;
 
 } // namespace gohan::game::generated

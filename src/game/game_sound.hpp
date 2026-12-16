@@ -13,6 +13,8 @@ inline constexpr std::uint32_t Put = 0x01000402;        // 置いた（持ち物
 inline constexpr std::uint32_t Invalid = 0x0100039A;    // 置けない（押せないボタンの音）
 inline constexpr std::uint32_t CarryStep = 0x01000405;  // 行き先が変わった（持ち物の枠を移る音、音程つき）
 void Play(std::uint32_t id);
+// 新しく鳴らす効果音を止める（鳴っている音は続く）。false で止める前の状態へ戻す。
+void Suspend(bool on);
 // 位置で音程・定位が変わる鳴らし方（引く・動かす音）。鳴らせる状態でなければ普通に鳴らす。world_x は村の世界の x。
 void PlayPitched(std::uint32_t id, float world_x);
 } // namespace gohan::game::sound
