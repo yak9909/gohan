@@ -2,6 +2,7 @@
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
 #include "game/pocket_trash.hpp"
+#include "core/ask_gate.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
@@ -19,9 +20,7 @@ core::Signal wanted; // 項目の状態。起動時の保存の戻しはメイ�
 core::Signal loaded, missing; // arc の読み込みの結果（Step が書き、Set が読む）
 core::Signal asked;           // arc がまだ無い時に ON を頼まれた
 bool ready = false, running = false;
-// 固定・戻しは毎フレーム ON を頼む。間が空いた頼みだけを新しい操作とみなし、読み直しと通知は 1 回にする。
-constexpr unsigned AskGap = 30;
-unsigned quiet = AskGap;
+core::AskGate gate;
 bool tell = false;
 block::Owner input_owner;
 bool touch_capture = false, was_choosing = false;
@@ -30,13 +29,10 @@ void Step() {
     using State = game::TrashFile::State;
     auto &file = game::SharedTrashFile();
     if (file.GetState() == State::Idle) file.Request();
-    if (asked.Take()) {
-        if (quiet >= AskGap) {
-            tell = true;
-            file.Request(); // 前に失敗していても読み直す
-        }
-        quiet = 0;
-    } else if (quiet < AskGap) ++quiet;
+    if (gate.Step(asked.Take())) {
+        tell = true;
+        file.Request(); // 前に失敗していても読み直す
+    }
     file.Poll();
     loaded.Set(file.GetState() == State::Ready);
     missing.Set(file.GetState() == State::Failed);

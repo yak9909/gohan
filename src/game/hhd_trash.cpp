@@ -1,4 +1,5 @@
 #include "game/hhd_trash.hpp"
+#include "game/heap.hpp"
 
 namespace gohan::game {
 using namespace generated;
@@ -6,6 +7,8 @@ using namespace generated;
 namespace {
 constexpr std::size_t FileLimit = 0x10000;
 constexpr unsigned CommandBytes = 0x2000;
+constexpr std::uint32_t LayoutFree = 0x10000, LayoutContiguous = 0x2000; // Layout を組む前に要る空き
+constexpr std::uint32_t ResourceSpare = 0x1000;                          // arc の写しのほかに残す空き
 const char *const Motions[] = {"hhd_trash_in.bclan", "hhd_trash_out.bclan", "hhd_trash_on.bclan", "hhd_trash_off.bclan",
                                "hhd_trash_ok.bclan"};
 } // namespace
@@ -31,6 +34,11 @@ TrashFile &SharedTrashFile() {
     return file;
 }
 
+bool HhdTrash::HasRoom(const core::files::Buffer &file) {
+    const auto bytes = std::uint32_t(file.size) + ResourceSpare;
+    return heap::Measure(heap::Kind::Layout).Allows(LayoutFree, LayoutContiguous) &&
+           heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes);
+}
 bool HhdTrash::Build(const core::files::Buffer &file, std::uint8_t priority) {
     if (ready_) return true;
     if (!file || !arc_.Copy(file.data.get(), file.size) || !layout_.Build(arc_, "hhd_trash.bclyt", CommandBytes, priority))

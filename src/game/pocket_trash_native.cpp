@@ -1,6 +1,5 @@
 #include "game/pocket_trash.hpp"
 #include "game/game_sound.hpp"
-#include "game/heap.hpp"
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
@@ -39,8 +38,6 @@ constexpr unsigned ShortcutNone = 19;
 constexpr std::uint32_t MenuInTransition = 0x20;
 constexpr std::uint16_t EmptyItem = 0x7FFE;
 constexpr unsigned RetryFrames = 30, RetireFrames = 3;
-constexpr std::uint32_t LayoutFree = 0x10000, LayoutContiguous = 0x2000; // Layout を組む前に要る空き
-constexpr std::uint32_t ResourceSpare = 0x1000;                          // arc の写しのほかに残す空き
 constexpr std::uint32_t SoundOver = 0x0100080B, SoundThrow = 0x01000962, SoundDeleteAll = 0x01000393;
 
 bool wired = false, enabled = false;
@@ -116,11 +113,7 @@ void Free() {
 bool BuildParts() {
     if (trash.Ready() && node_made && group_made) return true;
     const auto &file = SharedTrashFile().Data();
-    const auto bytes = std::uint32_t(file.size) + ResourceSpare;
-    if (!heap::Measure(heap::Kind::Layout).Allows(LayoutFree, LayoutContiguous) ||
-        !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes))
-        return false;
-    if (!trash.Build(file, Priority)) return false;
+    if (!HhdTrash::HasRoom(file) || !trash.Build(file, Priority)) return false;
     CALL(DragIconGroup_Ctor)(reinterpret_cast<AcnlDragIconGroupF010 *>(group_storage));
     group_made = true;
     CALL(PartsDragIconNode_Ctor)(reinterpret_cast<AcnlPartsDragNodeF010 *>(node_storage));

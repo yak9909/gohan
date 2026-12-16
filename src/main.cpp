@@ -17,6 +17,7 @@
 #include "features/gameplay/gameplay.hpp"
 #include "features/resources/resources.hpp"
 #include "features/room_camera/room_camera.hpp"
+#include "features/room_decorate/room_decorate.hpp"
 #include "game/frame_hook.hpp"
 #include "game/memory.hpp"
 #include "features/movement/movement.hpp"
@@ -107,6 +108,7 @@ int main() {
     features.Add(gohan::features::inventory_options::Feature());
     features.Add(gohan::features::pocket_trash::Feature());
     features.Add(gohan::features::room_camera::Feature());
+    features.Add(gohan::features::room_decorate::Feature());
     features.Add(gohan::features::chat::Feature());
     features.Add(gohan::features::drop_item::Feature());
     features.Add(gohan::features::player::Feature());
@@ -128,7 +130,8 @@ int main() {
                           gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
                           gohan::features::public_works::Bindings(), gohan::features::map_editor::Bindings(),
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),
-                          gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings()}) {
+                          gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
+                          gohan::features::room_decorate::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
     features.Add(gohan::features::menu_screen::Feature());
