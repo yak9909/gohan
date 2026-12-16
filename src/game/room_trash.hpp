@@ -5,7 +5,9 @@
 namespace gohan::game::room_trash {
 struct Input {
     bool touching = false;
-    int x = 0, y = 0; // 下画面の画素
+    int x = 0, y = 0;         // 下画面の画素
+    bool finger_down = false; // ゲームへ渡す前の入力で、指が触れている
+    bool menu_visible = false;
 };
 Result Wire(); // 使う関数の照合だけ。フックは無い
 void Enable(bool on);

@@ -126,33 +126,42 @@ void Capture(const Place &place) {
         for (unsigned i = 0; i < count && i < unsigned(rules::RecordCount); ++i)
             held.Add(rules::RecordIndex(table, At<const std::uint32_t>(manager, ManagerGroup + ManagerGroupStride * i)));
     }
-    for (int i = 0; i < rules::RecordCount; ++i) {
-        const auto chip = ChipAt(place.editor, i);
-        if (!InUse(chip)) continue;
-        auto *entry = held.Find(At<const std::int16_t>(chip, ChipRecord));
-        if (!entry || entry->chip) continue;
-        entry->chip = chip;
-        AddChip(chip);
+    // チップを結ぶ。載っている物が途中で増えると、通り過ぎたチップの物かもしれないので、結ぶ物が無くなるまで見直す。
+    for (bool linked = true; linked;) {
+        linked = false;
+        for (int i = 0; i < rules::RecordCount; ++i) {
+            const auto chip = ChipAt(place.editor, i);
+            if (!InUse(chip)) continue;
+            auto *entry = held.Find(At<const std::int16_t>(chip, ChipRecord));
+            if (!entry || entry->chip) continue;
+            entry->chip = chip;
+            AddChip(chip);
+            linked = true;
+        }
     }
     held.Filter([&](rules::Held &entry) {
         entry.actor = reinterpret_cast<std::uintptr_t>(Actor(place, entry.record));
         return entry.actor != 0;
     });
 }
-void RemoveHeld(const Place &place) {
+// 1 つでも消したら true。
+bool RemoveHeld(const Place &place) {
+    bool removed = false;
     for (const auto &entry : held.Items()) {
         auto *actor = Actor(place, entry.record);
         if (!actor || reinterpret_cast<std::uintptr_t>(actor) != entry.actor) continue; // 控えた後に別の家具へ替わった
         const auto *vt = static_cast<const std::uintptr_t *>(actor->vtable);
-        if (reinterpret_cast<int (*)(Furniture *)>(vt[ReadySlot])(actor))
-            CALL(AcFtr_ChangeState)(actor, static_cast<AcnlFurnitureState_F016>(StateRemove));
-        else
+        if (!reinterpret_cast<int (*)(Furniture *)>(vt[ReadySlot])(actor))
             actor->behavior_flags |= RemoveLater;
+        else if (!CALL(AcFtr_ChangeState)(actor, static_cast<AcnlFurnitureState_F016>(StateRemove)))
+            continue; // 断られた。家具が残るのでチップも残す
+        removed = true;
         if (entry.chip && InUse(entry.chip))
             reinterpret_cast<void (*)(std::uintptr_t, std::uintptr_t, int)>(place.code + module::editor_code::ChangeState)(
                 entry.chip, place.code + module::editor_code::ChipOut, 0);
     }
     held.Clear();
+    return removed;
 }
 void LetGo() { // ゴミ箱を使わずに終わる
     sound::Suspend(false);
@@ -161,26 +170,29 @@ void LetGo() { // ゴミ箱を使わずに終わる
 }
 
 void StepState(const Place &place, const Input &in) {
-    const bool over = in.touching && rules::Over(in.x, in.y);
+    const bool over = !in.menu_visible && in.touching && rules::Over(in.x, in.y);
     if (state == State::Over) {
         const auto calc = At<const std::uint32_t>(target_chip, ChipCalc);
-        if (calc == place.code + module::editor_code::ChipDrag && (!in.touching || over)) {
-            if (in.touching) Capture(place);
+        if (calc == place.code + module::editor_code::ChipDrag && (!in.touching || over || in.menu_visible)) {
             // 触れている間はゲームが毎フレーム今の点を書くので、離したフレームだけこれが使われる。
             At<std::uint32_t>(target_chip, ChipNow) = At<const std::uint32_t>(target_chip, ChipStart);
             At<std::uint32_t>(target_chip, ChipNow + 4) = At<const std::uint32_t>(target_chip, ChipStart + 4);
-            return;
+            if (!in.menu_visible) { // メニューが開いた時は、点だけ戻して放す
+                if (in.touching) Capture(place);
+                return;
+            }
         }
-        if (calc == place.code + module::editor_code::ChipDrop) { // 元の位置へ戻し終えた。戻す音は鳴らさない
+        // 元の位置へ戻し終えた。戻す音は鳴らさない。メニューが開いてタッチを止めた時もゲームは離したと見なすが、
+        // 指がまだ触れていれば捨てる操作ではない。
+        if (calc == place.code + module::editor_code::ChipDrop && !in.menu_visible && !in.finger_down && RemoveHeld(place)) {
             sound::Suspend(false);
-            RemoveHeld(place);
             target_chip = 0;
             trash.Play(HhdTrash::Motion::Ok);
             sound::Play(SoundThrow);
             state = State::Thrown;
             return;
         }
-        // 外れた。または、離す以外で掴みが終わった。
+        // 外れた。離す以外で掴みが終わった。または、消せる物が無かった。
         LetGo();
         trash.Play(HhdTrash::Motion::Off);
         state = State::Off;

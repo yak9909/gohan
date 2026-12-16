@@ -4,10 +4,11 @@
 #include "core/signal.hpp"
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
+#include "game/input_hook.hpp"
 #include "game/room_trash.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
-#include "ui/input/buttons.hpp"
+#include "ui/native_panel_input.hpp"
 
 namespace gohan::features::room_decorate {
 namespace {
@@ -39,9 +40,11 @@ void Step() {
         running = want;
     }
     const auto pad = ui::input::Read();
-    if (trash::Step({pad.touching, pad.x, pad.y})) menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
+    if (trash::Step({pad.touching, pad.x, pad.y, game::ReadInputSnapshot().touching,
+                     ui::native_panels::PanelInput().Blocked()}))
+        menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
 }
-menu::Result Set(bool on) {
+[[maybe_unused]] menu::Result Set(bool on) {
     if (!ready) return menu::Result::Unsupported;
     if (on && !loaded.Get()) {
         asked.Set();
@@ -50,7 +53,7 @@ menu::Result Set(bool on) {
     wanted.Set(on);
     return menu::Result::Ok;
 }
-bool Active() { return wanted.Get(); }
+[[maybe_unused]] bool Active() { return wanted.Get(); }
 void Stop() {
     game::PausedGame pause;
     trash::Shutdown();
