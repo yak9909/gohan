@@ -231,11 +231,22 @@ void TestWrite() {
             disk.fail = 0;
             assert(CheckedWrite("a", before, disk) && disk.files["a"] == before);
         }
+    { // 名前を替える途中で止まった物は、読む前に戻る。
+        using gohan::core::files::RecoverPrevious;
+        FakeDisk disk;
+        disk.files["a.old"] = before;
+        disk.files["a.tmp"] = after;
+        assert(RecoverPrevious("a", disk) && disk.files["a"] == before && !disk.Exists("a.old"));
+        disk.files["a.old"] = after; // 両方あれば今の物を使う
+        assert(RecoverPrevious("a", disk) && disk.files["a"] == before && RecoverPrevious("b", disk));
+    }
     // 本物のファイルでも。
     const std::string path = "build/host/checked_write.bin";
     std::remove(path.c_str());
     assert(gohan::core::files::WriteChecked(path.c_str(), before) && gohan::core::files::WriteChecked(path.c_str(), after));
-    const auto read = gohan::core::files::ReadAll(path.c_str(), 16);
+    std::remove((path + ".old").c_str());
+    assert(std::rename(path.c_str(), (path + ".old").c_str()) == 0);
+    const auto read = gohan::core::files::ReadChecked(path.c_str(), 16);
     assert(read.size == 4 && read.data[3] == 7);
 }
 } // namespace

@@ -30,7 +30,9 @@ int slot = 1; // 始めた時の保存枠。途中でメニューの値を変え
 
 // SD の読み書き。裏の作業が終わるまで次を始めないので、控えは 1 つで足りる。
 struct Transfer {
-    bool running = false, ok = false, read = false;
+    enum class State { Idle, Queued, Running } state = State::Idle; // Queued = 受け付けられるまで毎フレーム頼む
+    bool ok = false, read = false;
+    bool Busy() const { return state != State::Idle; }
     interior::Kind kind = interior::Kind::Load; // 読み終えたら始める操作
     char path[128]{};
     interior::Snapshot data{};
@@ -44,7 +46,7 @@ void Work(void *) {
         t.ok = core::files::WriteChecked(t.path, {bytes, sizeof(t.data)});
         return;
     }
-    const auto file = core::files::ReadAll(t.path, sizeof(t.data));
+    const auto file = core::files::ReadChecked(t.path, sizeof(t.data));
     t.ok = file && file.size == sizeof(t.data);
     if (!t.ok) return;
     std::memcpy(bytes, file.data.get(), sizeof(t.data));
@@ -52,28 +54,34 @@ void Work(void *) {
 }
 void Done(void *) {
     auto &t = transfer;
-    t.running = false;
+    t.state = Transfer::State::Idle;
     if (!t.read) return interior::Answer(t.ok); // 部屋が変わって終わっていれば捨てられる
     if (!ready) return;
     if (!t.ok) return Tell("保存した内装を読めませんでした。", true);
     if (!interior::Start(t.kind, &t.data)) Tell("今は使えません。", true);
 }
-void Discard(void *) { transfer.running = false; }
-// number 0 は、変える前の内装の退避。
-bool Submit(int number, bool read) {
+void Discard(void *) { transfer.state = Transfer::State::Idle; }
+void StepTransfer() {
     auto &t = transfer;
-    if (t.running) return false;
+    if (t.state != Transfer::State::Queued) return;
+    if (!t.read && !interior::Busy()) t.state = Transfer::State::Idle; // 待っている間に部屋が変わって終わった
+    else if (core::jobs::Submit({nullptr, Work, Done, Discard})) t.state = Transfer::State::Running;
+}
+// number 0 は、変える前の内装の退避。
+bool Prepare(int number, bool read) {
+    auto &t = transfer;
+    if (t.Busy()) return false;
     char name[32];
     if (number) std::snprintf(name, sizeof(name), "interior_%d.bin", number);
     else std::snprintf(name, sizeof(name), "interior_rollback.bin");
     if (!core::files::TitlePath(t.path, sizeof(t.path), name)) return false;
     t.read = read;
-    t.running = core::jobs::Submit({nullptr, Work, Done, Discard});
-    return t.running;
+    t.state = Transfer::State::Queued;
+    return true;
 }
 void Write(int number) {
-    if (!transfer.running) transfer.data = interior::Before();
-    if (!Submit(number, false)) interior::Answer(false);
+    if (!transfer.Busy()) transfer.data = interior::Before();
+    if (!Prepare(number, false)) interior::Answer(false);
 }
 
 void Handle(interior::Ask ask) {
@@ -116,16 +124,17 @@ void Step() {
     const auto pad = ui::input::Read();
     const auto down = [&pad](std::uint16_t bit) { return (pad.buttons & bit) != 0; };
     block::Global().ReadOthers(input_owner, others);
-    if (interior::Busy() || transfer.running) {
+    if (interior::Busy() || transfer.Busy()) {
         copy::Cancel();
         const auto end = interior::Step();
         Handle(interior::TakeAsk());
         Report(end);
+        StepTransfer();
     } else if (!copy::Step({ui::native_panels::PanelInput().Blocked() || (others & block::part::Touch) != 0,
                             {down(button::A), down(button::B), down(button::Up), down(button::Down), down(button::Left), down(button::Right)},
                             pad.touching, pad.x, pad.y}))
         Tell("複製を置ける場所や空きがありません。", true);
-    const bool choosing = copy::Choosing(), busy = interior::Busy() || transfer.running;
+    const bool choosing = copy::Choosing(), busy = interior::Busy() || transfer.Busy();
     // 窓を開いた時の指は、離すまでゲームへ渡さない。
     if (choosing && !was_choosing) touch_capture = true;
     was_choosing = choosing;
@@ -135,13 +144,13 @@ void Step() {
 
 menu::Result Run(interior::Kind kind) {
     if (!ready) return menu::Result::Unsupported;
-    if (interior::Busy() || transfer.running || copy::Choosing()) return menu::Result::Busy;
+    if (interior::Busy() || transfer.Busy() || copy::Choosing()) return menu::Result::Busy;
     menu::s32 value = 1;
     if (!menu::ReadSetting(static_cast<menu::u16>(menu::MenuId::GameIndoorInteriorSlot), value)) return menu::Result::Failed;
     slot = int(value);
     if (kind == interior::Kind::Save) return interior::Start(kind, nullptr) ? menu::Result::Ok : menu::Result::Failed;
     transfer.kind = kind;
-    return Submit(slot, true) ? menu::Result::Ok : menu::Result::Failed;
+    return Prepare(slot, true) ? menu::Result::Ok : menu::Result::Failed;
 }
 menu::Result Save() { return Run(interior::Kind::Save); }
 menu::Result Load() { return Run(interior::Kind::Load); }

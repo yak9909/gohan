@@ -105,14 +105,21 @@ bool WriteChecked(const char *path, std::span<const std::uint8_t> data) {
     if (!path || data.empty()) return false;
 #ifdef __3DS__
     char folder[256];
-    const char *slash = std::strrchr(path, '/');
-    if (!slash || std::size_t(slash - path) >= sizeof(folder)) return false;
-    std::memcpy(folder, path, std::size_t(slash - path));
-    folder[slash - path] = 0;
-    CTRPluginFramework::Directory::Create(folder); // あれば失敗するだけ
+    if (std::strlen(path) >= sizeof(folder)) return false;
+    std::strcpy(folder, path);
+    for (char *slash = std::strchr(folder + 1, '/'); slash; slash = std::strchr(slash + 1, '/')) {
+        *slash = 0;
+        CTRPluginFramework::Directory::Create(folder); // あれば失敗するだけ
+        *slash = '/';
+    }
 #endif
     DiskFiles files;
     return CheckedWrite(path, data, files);
+}
+Buffer ReadChecked(const char *path, std::size_t limit) {
+    DiskFiles files;
+    if (!path || !RecoverPrevious(path, files)) return {};
+    return ReadAll(path, limit);
 }
 bool CommonPath(char *out, std::size_t capacity, const char *name) {
     if (!out || !capacity || !name) return false;
