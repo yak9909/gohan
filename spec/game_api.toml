@@ -121,6 +121,9 @@ functions = [
     # P7a 持ち物のゴミ箱（掴んで落とす部品と、手紙のボタンの位置）。
     "BsMenuItem_Update", "BsMenuItem_Dispose", "BsMenuItem_CloseUpdate", "DragIconGroup_Ctor", "DragIconGroup_Setup", "DragIconGroup_AddNode",
     "PartsDragIconNode_Ctor", "ButtonActionNode_SetPanes", "DragIconControl_AppendIconGroup", "DragIconControl_FinishDrag", "SeadList_Remove", "SeadList_PushBack", "nwlyt_Pane_GetLocalRect", "Mtx34_TransformPoint",
+    # P7b 室内カメラ（段の操作・目標の値・寄せの長さ・角の正弦と余弦・ゲームの入力の止め）。
+    "CameraGame_ControlRoomSteps", "CameraGame_ApplyTarget", "CameraGame_ApplyProfile", "CameraGame_CopyProfileWithYaw",
+    "CameraInterpolation_GetRecord", "AngleU16_Sin", "AngleU16_Cos", "applet_ErrEulaMgr_IsInputBlocked",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -1290,5 +1293,54 @@ length = 4
 [[checks]]
 name = "PocketTrashCall11"
 function = "Mtx34_TransformPoint"
+offset = 0
+length = 4
+
+# P7b 室内カメラ: 目標の値を写す所（2 語目は屋外のカメラが使うので 1 語だけ）と、十字キーで段を変える所。
+[[hooks]]
+name = "RoomCameraApply"
+function = "CameraGame_ApplyTarget"
+offset = 0
+length = 4
+
+[[hooks]]
+name = "RoomCameraControl"
+function = "CameraGame_ControlRoomSteps"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall0"
+function = "CameraGame_ApplyProfile"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall1"
+function = "CameraGame_CopyProfileWithYaw"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall2"
+function = "CameraInterpolation_GetRecord"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall3"
+function = "AngleU16_Sin"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall4"
+function = "AngleU16_Cos"
+offset = 0
+length = 4
+
+[[checks]]
+name = "RoomCameraCall5"
+function = "applet_ErrEulaMgr_IsInputBlocked"
 offset = 0
 length = 4

@@ -445,6 +445,19 @@ source = "game"
 range = [0, 99999]
 
 [[item.item]]
+id = "game.indoor"
+label = "室内"
+desc = "模様替えと室内カメラに関するチートです。"
+control = "folder"
+
+[[item.item.item]]
+id = "game.indoor.camera"
+label = "HHD式室内カメラ操作"
+desc = "家の中で十字キーを押し続けると、左右でカメラを回し、上下で奥行きを変えます。模様替え中はスライドパッドで向きに合わせてカメラを動かせます。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "game.text"
 label = "メッセージ即表示"
 desc = "メッセージの字送りを即時に完了させます。しずえやかっぺいの面倒な話を聞く必要はもうありません。"
