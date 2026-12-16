@@ -36,7 +36,7 @@ struct Source {
 template <class T> T &At(std::uintptr_t base, unsigned offset) { return *reinterpret_cast<T *>(base + offset); }
 // 触れたまま動かしていないチップ。無ければ 0。
 std::uintptr_t HeldChip(const Input &in) {
-    if (!in.touching || in.others || !module::EditorOpen() || module::Frozen() || room_place::Busy() || room_catalog::Busy()) return 0;
+    if (!room_catalog::Enabled() || !in.touching || in.others || !module::EditorOpen() || module::Frozen() || room_place::Busy() || room_catalog::Busy()) return 0;
     const auto base = module::Editor(), first = base + Chips;
     const std::uintptr_t chip = At<const std::uint32_t>(base, EditorSelected);
     if (chip < first || chip >= first + ChipBytes * ChipCount || (chip - first) % ChipBytes || !At<const std::uint8_t>(chip, ChipInUse) ||
@@ -101,7 +101,7 @@ bool Step(const Input &in) {
     if (!wired) return true;
     if (choosing) {
         const bool here = module::Frozen() && module::Editor() == editor;
-        choice.Step(here && !in.others, in.keys, in.touching, in.x, in.y);
+        choice.Step(here && !in.others && room_catalog::Enabled(), in.keys, in.touching, in.x, in.y);
         if (choice.Busy() && !choice.Discarding()) return true;
         waiting = choice.TakeResult() == ConfirmChoice::Result::Yes && here;
         module::Unfreeze();

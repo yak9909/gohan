@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
-// 内装の保存・読み込み・交換（メニューの項目）と、模様替えの画面での長押しの複製（項目は無く、いつも使える）。
+// 内装の保存・読み込み・交換（メニューの項目）と、模様替えの画面での長押しの複製（家具リストの項目が ON の間だけ）。
 namespace gohan::features::room_interior {
 namespace {
 namespace interior = game::room_interior;

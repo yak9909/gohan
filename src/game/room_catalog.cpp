@@ -387,6 +387,7 @@ void Enable(bool on) {
     enabled = on && wired;
     build_failed = false;
 }
+bool Enabled() { return enabled; }
 Output Step(const Input &in) {
     Output out;
     if (!wired) return out;

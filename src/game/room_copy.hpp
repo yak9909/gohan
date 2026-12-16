@@ -3,7 +3,7 @@
 #include "game/patch_set.hpp"
 
 // 模様替えの画面で、家具の絵を動かさずに長押しすると「複製／やめる」を出し、同じ家具を近くの空きへ出す。
-// Wire・Shutdown 以外はゲームのスレッドから。
+// 家具リストの項目が ON の間だけ効く。Wire・Shutdown 以外はゲームのスレッドから。
 namespace gohan::game::room_copy {
 struct Input {
     bool others = false; // メニューなど、ほかの画面が入力を使っている
