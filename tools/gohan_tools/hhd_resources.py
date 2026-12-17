@@ -51,6 +51,7 @@ FILES = {
     'hhd_catalog_wall.arc': (0x100000, check_arc),
     'hhd_items.bin': (0x10000, check_items),
     'hhd_icons.bin': (0x4000000, check_icons),
+    'hhd_charcreate.arc': (0x80000, check_arc),
 }
 
 
