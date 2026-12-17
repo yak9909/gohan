@@ -78,6 +78,7 @@ void Screen::Open() {
     file_.Request();
 }
 PanelBuild Screen::Build() {
+    if (file_.GetState() == SdFile::State::Idle) file_.Request(); // 下画面を取られて、組み直す時
     file_.Poll();
     if (file_.GetState() == SdFile::State::Loading) return PanelBuild::Pending;
     if (file_.GetState() != SdFile::State::Ready) {
@@ -164,7 +165,7 @@ void Screen::Show(bool shown) {
             parts_[layer].out.Bind(parts_[layer].layout, Specs[layer].group);
         }
         phase_ = Phase::Leaving;
-    }
+    } else if (!shown && phase_ == Phase::None) phase_ = Phase::Gone; // 出る前に閉じた
 }
 void Screen::Update() {
     bool moving = false;
