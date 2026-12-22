@@ -35,7 +35,7 @@ std::uint32_t Relative(std::uintptr_t at) { // 自分の位置からの差で書
 }
 std::uint32_t NodeOf(const void *holder) {
     const auto address = reinterpret_cast<std::uintptr_t>(holder);
-    if (!Heap(std::uint32_t(address))) return 0;
+    if (!address || (address & 3u)) return 0; // 体の入れ物はプラグインの中にあるので、ヒープの範囲では調べない
     const auto node = Word(address + 4);
     return Heap(node) ? node : 0;
 }
