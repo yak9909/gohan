@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import os
@@ -47,6 +48,39 @@ def validate_settings(settings: dict) -> None:
         raise ValueError('raster の較正値が不正です')
 
 
+def render_scenario(scenario: dict, inputs: str, directory: Path, executable: Path, env: dict, settings: dict,
+                    backgrounds: dict) -> list[dict]:
+    """台本 1 本を動かし、描いて確かめる。出力先は台本ごとに分かれているので、同時に呼んでよい。"""
+    frames = []
+    target = output_directory(directory / scenario['name'])
+    (target / 'inputs.txt').write_text(inputs, encoding='utf-8')
+    arguments = restore_arguments(scenario, target)
+    subprocess.run([str(executable), str(target), *arguments], input=inputs, text=True, check=True, cwd=ROOT, env=env)
+    raster = Raster(target, settings['raster'])
+    for i, capture in enumerate(scenario['captures']):
+        resources = target / f'resources-{i}'
+        if resources.exists():
+            raster = Raster(resources, settings['raster'])
+        drawing = json.loads((target / f'frame-{i}.json').read_text(encoding='utf-8'))
+        inactive = 1 if settings['screen'] == 'top' else 0
+        if drawing['screens'][inactive]:
+            raise ValueError('指定していない画面にメニューの描画指示があります')
+        if capture.get('empty', False) and any(drawing['screens']):
+            raise ValueError(f'{scenario["name"]}/{capture["name"]}: 閉じた画面に描画指示があります')
+        texts = [''.join(map(chr, command['text'])) for screen in drawing['screens']
+                 for command in screen if command['kind'] == 1]
+        for expected in capture.get('contains', []):
+            if not any(expected in text for text in texts):
+                raise ValueError(f'{scenario["name"]}/{capture["name"]}: 必要な文字がありません: {expected}')
+        frame = {'label': scenario.get('label', scenario['name']) + ' / ' + capture['name'], 'at': drawing['at'],
+                 'scenario': scenario['name'], 'capture': capture['name']}
+        for s, screen in enumerate(('top', 'bottom')):
+            frame[screen] = raster.draw(drawing['screens'][s], backgrounds[screen])
+            frame[screen].save(target / f'{capture["name"]}-{screen}.png')
+        frames.append(frame)
+    return frames
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--script', type=Path, default=ROOT / 'tools/preview/scenarios.json')
@@ -54,7 +88,7 @@ def main(argv=None) -> int:
     parser.add_argument('--out', type=Path, default=ROOT / 'build/preview')
     parser.add_argument('--cxx')
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1,
-                        help='コンパイルの並列数（既定: CPU 数）')
+                        help='コンパイルと台本の描画の並列数（既定: CPU 数）')
     parser.add_argument('--dev', action='store_true')
     parser.add_argument('--parts', action='store_true', help='CA2 の全 UI 部品・整数倍・分割・繰り返しの一覧を出す')
     parser.add_argument('--rows', action='store_true', help='台本の rows の行の見本（固定の印・お気に入り・複数選択の枠）を出す')
@@ -148,33 +182,22 @@ def main(argv=None) -> int:
             if path:
                 background_hashes[screen] = hashlib.sha256(path.read_bytes()).hexdigest()
         frames = []
-        for scenario, inputs in zip(scenarios, protocols):
-            target = output_directory(directory / scenario['name'])
-            (target / 'inputs.txt').write_text(inputs, encoding='utf-8')
-            arguments = restore_arguments(scenario, target)
-            subprocess.run([str(executable), str(target), *arguments], input=inputs, text=True, check=True, cwd=ROOT, env=env)
-            raster = Raster(target, settings['raster'])
-            for i, capture in enumerate(scenario['captures']):
-                resources = target / f'resources-{i}'
-                if resources.exists():
-                    raster = Raster(resources, settings['raster'])
-                drawing = json.loads((target / f'frame-{i}.json').read_text(encoding='utf-8'))
-                inactive = 1 if settings['screen'] == 'top' else 0
-                if drawing['screens'][inactive]:
-                    raise ValueError('指定していない画面にメニューの描画指示があります')
-                if capture.get('empty', False) and any(drawing['screens']):
-                    raise ValueError(f'{scenario["name"]}/{capture["name"]}: 閉じた画面に描画指示があります')
-                texts = [''.join(map(chr, command['text'])) for screen in drawing['screens']
-                         for command in screen if command['kind'] == 1]
-                for expected in capture.get('contains', []):
-                    if not any(expected in text for text in texts):
-                        raise ValueError(f'{scenario["name"]}/{capture["name"]}: 必要な文字がありません: {expected}')
-                frame = {'label': scenario.get('label', scenario['name']) + ' / ' + capture['name'], 'at': drawing['at'],
-                         'scenario': scenario['name'], 'capture': capture['name']}
-                for s, screen in enumerate(('top', 'bottom')):
-                    frame[screen] = raster.draw(drawing['screens'][s], backgrounds[screen])
-                    frame[screen].save(target / f'{capture["name"]}-{screen}.png')
-                frames.append(frame)
+        jobs = min(args.jobs, len(scenarios))
+        common = (directory, executable, env, settings, backgrounds)
+        if jobs == 1:
+            rendered = [render_scenario(s, i, *common) for s, i in zip(scenarios, protocols)]
+        else:
+            # 描画は Python の計算なので、プロセスを分けて並べる。結果は台本の順に受け取る。
+            with ProcessPoolExecutor(max_workers=jobs) as pool:
+                pending = [pool.submit(render_scenario, s, i, *common) for s, i in zip(scenarios, protocols)]
+                try:
+                    rendered = [future.result() for future in pending]
+                except BaseException:
+                    for future in pending:
+                        future.cancel()
+                    raise
+        for part in rendered:
+            frames.extend(part)
         if args.ca2_reference:
             from gohan_tools.preview.reference import compare_all
             target = output_directory(directory / 'ca2-scroll')
