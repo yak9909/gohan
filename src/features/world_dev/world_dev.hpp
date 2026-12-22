@@ -1,9 +1,12 @@
 #pragma once
 #ifdef GOHAN_DEV
-namespace CTRPluginFramework { class MenuEntry; }
+#include "core/feature.hpp"
+#include "menu/binding.hpp"
+#include <span>
+
+// 開発用: 地面のカーソルと、モデルの表示。
 namespace gohan::features::world_dev {
-void Toggle(CTRPluginFramework::MenuEntry *);
-void Colour(CTRPluginFramework::MenuEntry *);
-void Status(CTRPluginFramework::MenuEntry *);
-}
+const core::Feature &Feature();
+std::span<const menu::Bound> Bindings();
+} // namespace gohan::features::world_dev
 #endif

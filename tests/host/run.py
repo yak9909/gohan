@@ -143,6 +143,7 @@ def main() -> int:
     run(['tests/host/test_closet.cpp'], 'test_closet')
     run(['tests/host/test_hhd_style.cpp'], 'test_hhd_style')
     run(['tests/host/test_clone_math.cpp'], 'test_clone_math')
+    run(['tests/host/test_cgfx_models.cpp'], 'test_cgfx_models')
     run(['tests/host/test_look_packets.cpp'], 'test_look_packets')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')

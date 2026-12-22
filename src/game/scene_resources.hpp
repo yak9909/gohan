@@ -23,11 +23,12 @@ void ReleaseInOrder(Instances instances, Holders holders, Heaps heaps) {
 struct Plan {
     std::vector<File> files;
     std::string model;
+    int model_index = -1; // 0 以上なら、model の代わりにファイルの中の番号で選ぶ（範囲の外は 0 番）
     std::uint32_t resource_bytes = 0, instance_bytes = 0, reserve_bytes = 0;
     std::size_t model_file = 0;
     ModelKind kind = ModelKind::Skeletal;
     std::vector<std::pair<std::size_t, std::size_t>> links;
-    bool cursor_animations = false;
+    bool cursor_animations = false, cursor_diagonal = true; // 後者: カーソルの縞を 45 度にする
     // 同じモデルから作る体の数（1〜MaxBodies）。0 番は必須、1 番以降は作れなくても組み立ては続ける。
     // 体ごとに材質が別なので、材質の書き出しを体ごとに変えられる（同じ材質を続けて描くとゲームは書き出しを省く）。
     unsigned bodies = 1;

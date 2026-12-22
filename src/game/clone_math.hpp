@@ -13,6 +13,16 @@ struct Pose { // 上画面の画素と度
     float yaw = 0, pitch = 0, x = 200, y = 120;
     float zoom = 1; // ゲームのカメラに対する倍率
 };
+// 複製に当てる光。百分率。向きは光の来る側で、x は右・y は上・z は手前が正。
+struct Light {
+    int brightness = 100;                         // ほかの全部に掛ける
+    int x = -30, y = -40, z = 100;
+    int ambient = 35, light_ambient = 15, diffuse = 50, specular = 15, sky = 20;
+    unsigned Level(int percent) const {           // 0〜255
+        const float v = float(percent) * float(brightness) / 10000.0f * 255.0f + 0.5f;
+        return v <= 0 ? 0u : v >= 255 ? 255u : unsigned(v);
+    }
+};
 // 体の行列: 向きを変えてから傾ける。傾きが正だと頭が見ている側へ倒れる。
 inline void Body(const Pose &pose, float (&out)[12]) {
     constexpr float Radian = 3.14159265f / 180.0f;
@@ -57,7 +67,8 @@ inline void Invert(const float (&m)[3][4], float (&out)[3][4]) {
 }
 // 専用のカメラから見た光の来る向き light を、ゲームが -(ゲームの view × 向き) で送る値の元へ直す。
 inline void LightDirection(const float (&game_view)[3][4], float x, float y, float z, float (&out)[3]) {
-    const float length = std::sqrt(x * x + y * y + z * z);
+    float length = std::sqrt(x * x + y * y + z * z);
+    if (length < 0.001f) { x = y = 0; z = length = 1; } // 向きが無ければ手前から
     for (unsigned j = 0; j < 3; ++j) out[j] = -(game_view[0][j] * x + game_view[1][j] * y + game_view[2][j] * z) / length;
 }
 } // namespace gohan::game::clone_math

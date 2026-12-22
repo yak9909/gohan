@@ -35,7 +35,10 @@
 #include "world/unit_cursor.hpp"
 #include "world/preview.hpp"
 #include "world/map_clones.hpp"
+#include "features/memory_dev/memory_dev.hpp"
 #include "features/world_dev/world_dev.hpp"
+#include "features/hhd_style/clone_tuning.hpp"
+#include "world/model_viewer.hpp"
 #include <CTRPluginFramework.hpp>
 #include <new>
 
@@ -143,6 +146,13 @@ int main() {
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
+#ifdef GOHAN_DEV
+    features.Add(gohan::world::ModelViewer::Feature());
+    features.Add(gohan::features::world_dev::Feature());
+    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::memory_dev::Bindings(),
+                          gohan::features::hhd_style::clone_tuning::Bindings()})
+        if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
+#endif
     features.Add(gohan::features::menu_screen::Feature());
     // Select 単独は自前のメニューに譲る。Select+十字上は従来どおり CTRPF のメニュー。
     menu.OnOpening = OpenCtrpfMenu;
@@ -155,14 +165,6 @@ int main() {
                           "下画面の枠と gohan を要求します。導入結果は状態表示で確認できます。");
     menu += new MenuEntry("開発: gohan のメニューの開閉", nullptr, ToggleGohanMenu,
                           "上画面の gohan のメニューを開閉します。Select 単独でも開閉できます。");
-#endif
-#ifdef GOHAN_DEV
-    menu += new MenuEntry("開発: 3Dカーソル 入・切", nullptr, gohan::features::world_dev::Toggle,
-                          "足元に3×3のカーソルを表示します。");
-    menu += new MenuEntry("開発: 3Dカーソルの色", nullptr, gohan::features::world_dev::Colour,
-                          "青・赤・白を切り替えます。");
-    menu += new MenuEntry("開発: 3Dの状態", nullptr, gohan::features::world_dev::Status,
-                          "段階、読み込み回数、親ヒープの確保量を表示します。");
 #endif
     features.WireAll();
     menu.Run();

@@ -27,6 +27,13 @@ bool WorldGrid(unsigned &x, unsigned &z) {
     const auto index = LocalIndex();
     return index < 4 && reinterpret_cast<bool (*)(unsigned *, unsigned *, unsigned, unsigned)>(generated::vc_WORLDCOORDS_addr)(&x, &z, index, 1);
 }
+bool Position(std::array<float, 3> &out) {
+    const auto *actor = static_cast<const std::uint8_t *>(LocalActor());
+    if (!actor) return false;
+    const auto *position = reinterpret_cast<const float *>(actor + 0x14);
+    out = {position[0], position[1], position[2]};
+    return true;
+}
 void Translate(void *actor, float x, float z) {
     auto *position = reinterpret_cast<float *>(static_cast<std::uint8_t *>(actor) + 0x14);
     position[0] += x; position[2] += z;

@@ -19,6 +19,9 @@ class Index {
   public:
     Failure Open(Reader reader); // 見出しはここで一度だけ読む。
     Failure Find(const char *path, Region &out) const;
+    // 名前が suffix で終わるファイルを全部渡す。表を丸ごと読むので、開発用。英数字でない名前と長すぎるパスは飛ばす。
+    using Listed = void (*)(void *context, const char *path, std::uint64_t bytes);
+    Failure List(const char *suffix, Listed visit, void *context) const;
   private:
     Reader reader_{};
     std::uint64_t level_ = 0;
@@ -34,6 +37,8 @@ class Session {
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
     Status Visit(const char *path, Consumer consumer, void *context);
+    // 更新・基本の片方の一覧。PC では開けない。
+    Failure List(bool update, const char *suffix, Index::Listed visit, void *context);
     void Close();
   private:
     struct Impl;

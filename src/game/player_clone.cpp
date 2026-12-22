@@ -31,7 +31,7 @@ struct Place {
     std::uint8_t room = 0;
     bool operator==(const Place &) const = default;
 };
-Place Now() {
+Place Here() {
     return {Manager(), *reinterpret_cast<const std::uintptr_t *>(g_FgobjProc_addr), player::LocalActor(),
             *reinterpret_cast<const g_CurrentRoomId_t *>(g_CurrentRoomId_addr)};
 }
@@ -133,7 +133,7 @@ void StepSpare() {
 }
 void Queue(void *holder, int scene) { CALL(Scene_SubmitNode)(holder, scene); }
 void StepLive() {
-    if (Now() != place) return GiveUp(); // 部屋が変わった。枠を返し、開き直すまで作らない
+    if (Here() != place) return GiveUp(); // 部屋が変わった。枠を返し、開き直すまで作らない
     StepSpare();
     if (settings.look.eye_shape != shown->face && spare_state == Spare::Empty) {
         // 枠の空きが無い（人が多い時など）なら、返してから作り直す。
@@ -163,7 +163,7 @@ void StepLive() {
     Queue(model.body_node, 0);
     if (*reinterpret_cast<const std::uint8_t *>(g_RenderActiveScene_addr) == 1) // メニューの 3D の間は、世界の Scene が更新されない
         for (unsigned i = 0; i < parts.count; ++i) Queue(parts.holder[i], 1);
-    draw::Publish(parts, settings.pose, settings.alpha);
+    draw::Publish(parts, settings.pose, settings.light, settings.alpha);
 }
 void StepDestroy() {
     if (++frames <= QuietFrames) return;
@@ -190,6 +190,7 @@ void Show() {
 }
 void Hide() { wanted = false; }
 void Set(const Settings &value) { settings = value; }
+Condition Now() { return {unsigned(stage), wanted, stage == Stage::Failed}; }
 bool Ready() { return stage == Stage::Live && draw::LensReady(); }
 void Step() {
     if (!wired) return;
@@ -197,13 +198,13 @@ void Step() {
     switch (stage) {
     case Stage::Off:
         if (!wanted) return;
-        place = Now();
+        place = Here();
         if (!place.actor || !memory::IsHeapPointer(place.manager) || !place.scene || !BanksHaveRoom() || !shown->Begin(settings.look.eye_shape))
             return Enter(Stage::Failed); // 開き直すまで試さない
         Enter(Stage::Creating);
         [[fallthrough]];
     case Stage::Creating:
-        if (Now() != place) return GiveUp(); // 部屋が変わった。枠を返し、開き直すまで作らない
+        if (Here() != place) return GiveUp(); // 部屋が変わった。枠を返し、開き直すまで作らない
         if (shown->CreateStep()) return Enter(Stage::Live);
         if (++frames >= CreateLimit) GiveUp();
         return;

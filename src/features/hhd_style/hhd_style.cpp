@@ -1,6 +1,7 @@
 #include "features/hhd_style/hhd_style.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
+#include "features/hhd_style/clone_tuning.hpp"
 #include "features/hhd_style/doll.hpp"
 #include "features/hhd_style/rules.hpp"
 #include "game/game_sound.hpp"
@@ -100,6 +101,9 @@ menu::Result Open() {
     pressed = {};
     wait = 0;
     Panel().Open();
+#ifdef GOHAN_DEV
+    clone_tuning::Yield();
+#endif
     doll.Open(view.choice);
     open = true;
     Publish();
@@ -170,6 +174,9 @@ bool Step() { // false を返すと、メニューは閉じた扱いにする（
 // 毎フレーム。退場して片付くまで、ゲームの入力を全部止めておく。複製と顔の読み直しは、閉じた後も借りた物を返し終えるまで進める。
 void StepFrame() {
     game::player_clone::Step();
+#ifdef GOHAN_DEV
+    clone_tuning::Step();
+#endif
     game::player_face::Step();
     game::look_sync::Step();
     block::Global().Set(input_owner, {open || !Panel().Drained() ? block::group::Everything : 0, 0});

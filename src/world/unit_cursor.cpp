@@ -29,6 +29,8 @@ struct Wanted {
     game::material::Colour colour;
     std::uint32_t mark_rgb = 0;
     std::uint8_t mark_alpha = 0;
+    bool diagonal = true;
+    float scale = 1;
 };
 struct Session {
     Native native;
@@ -41,6 +43,7 @@ struct Session {
     game::material::Colour colour;
     std::uint32_t mark_rgb = 0;
     std::uint8_t mark_alpha = 0;
+    bool diagonal = true;
     unsigned quiet = 0, drawn = 0, failed = 0, mark_failure = 0;
 };
 core::SpinMutex requests, execution;
@@ -87,12 +90,13 @@ void Draw(std::uintptr_t ctx, void *data) {
     s.native.Use(0);
     execution.Unlock();
 }
-game::scene::Plan Plan() {
+game::scene::Plan Plan(bool diagonal) {
     game::scene::Plan p;
     p.files = {{"Ftr/Chip/UnitCursor.bcres", 16256}};
     p.model = "UnitCursor"; p.resource_bytes = core::limits::WorldResourceBytes; p.bodies = Bodies;
     p.instance_bytes = core::limits::WorldInstanceBytes;
     p.reserve_bytes = core::limits::WorldParentReserveBytes; p.cursor_animations = true;
+    p.cursor_diagonal = diagonal;
     return p;
 }
 void SaveReport() {
@@ -121,7 +125,7 @@ void Step() {
         auto &s = *session;
         const bool same_scene = !s.owner || s.identity == s.native.Current();
         const bool want = desired.shown && desired.owner && (!s.owner || s.owner == desired.owner) &&
-            same_scene && FgobjDrawHook::Available();
+            same_scene && (!s.owner || s.diagonal == desired.diagonal) && FgobjDrawHook::Available();
         if (!want) {
             FgobjDrawHook::Remove(&s);
             const auto stage = s.resources.State();
@@ -138,7 +142,8 @@ void Step() {
         const auto stage = s.resources.State();
         if (want && stage == SceneResources::Stage::Off) {
             s.owner = desired.owner; s.identity = s.native.Current();
-            s.resources.Start(Plan(), SceneResources::Shortage::Retry);
+            s.diagonal = desired.diagonal;
+            s.resources.Start(Plan(s.diagonal), SceneResources::Shortage::Retry);
         } else if (want && stage == SceneResources::Stage::Ready) {
             for (auto &m : s.matrices) m.clear();
             for (unsigned i = 0; i < desired.positions.size(); ++i) {
@@ -146,6 +151,7 @@ void Step() {
                 if (!s.native.Has(g)) g = 0; // 薄い体が無ければ普通の体で描く
                 game::instance::Matrix m;
                 Native::PositionMatrix(desired.positions[i], m);
+                for (const unsigned at : {0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u}) m[at] *= desired.scale;
                 s.matrices[g].push_back(m);
             }
             s.marks.resize(desired.marks.size());
@@ -215,6 +221,12 @@ bool UnitCursor::Desired(const void *owner, bool shown, std::span<const Position
     if (!shown) wanted.marks.clear();
     return true;
 }
+bool UnitCursor::Shape(const void *owner, float scale, bool diagonal) {
+    core::LockGuard lock(requests);
+    if (!wired || stopping || !ownership.Is(owner) || !(scale > 0)) return false;
+    wanted.scale = scale; wanted.diagonal = diagonal;
+    return true;
+}
 bool UnitCursor::Marks(const void *owner, std::span<const Position> marks, std::uint32_t rgb, std::uint8_t alpha) {
     core::LockGuard lock(requests);
     if (!wired || stopping || !ownership.Is(owner) || marks.size() > core::limits::WorldPositions) return false;
@@ -223,7 +235,6 @@ bool UnitCursor::Marks(const void *owner, std::span<const Position> marks, std::
     return true;
 }
 bool UnitCursor::Busy(const void *owner) { core::LockGuard lock(requests); return ownership.Get() && !ownership.Is(owner); }
-bool UnitCursor::PlayerPosition(Position &position) { return Native::PlayerPosition(position); }
 UnitCursor::Report UnitCursor::Status() { core::LockGuard lock(requests); return report; }
 const core::Feature &UnitCursor::Feature() {
     static const core::Feature f{"unit_cursor", Wire, Shutdown, core::ShutdownStage::DrawHooks}; return f;

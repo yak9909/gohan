@@ -15,7 +15,7 @@ bool SceneResources::Start(game::scene::Plan plan, Shortage shortage) {
         bytes += bytes / 2 + 16384;
     }
     const auto total = bytes + plan.instance_bytes + plan.reserve_bytes;
-    if (plan.files.empty() || plan.model.empty() || plan.model_file >= plan.files.size() ||
+    if (plan.files.empty() || (plan.model.empty() && plan.model_index < 0) || plan.model_file >= plan.files.size() ||
         !plan.instance_bytes || total > std::numeric_limits<std::uint32_t>::max()) return false;
     for (const auto &f : plan.files) if (f.path.empty()) return false;
     for (const auto &link : plan.links)

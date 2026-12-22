@@ -23,6 +23,7 @@ constexpr unsigned NodeModelView = 444;              // 法線の向きに使う
 bool visible = false;
 Parts parts;
 clone_math::Pose pose;
+clone_math::Light light;
 unsigned alpha = 255;
 clone_math::Lens lens;
 GfxCamera camera;
@@ -48,7 +49,6 @@ struct Lights {
     static constexpr unsigned Ambient = 12, Hemisphere = 16, Fragments = 68, FragmentsEnd = 72; // 組の中
     static constexpr unsigned ResourceAt = 8, LinkAt = 12, DirectionAt = 380;                   // 光の中
     static constexpr unsigned Flags = 24, Enabled = 180, Kind = 184, FragmentColors = 0xFC, AmbientColor = 200, Ground = 184, Sky = 200; // 資源の中
-    static constexpr float Direction[3] = {-0.3f, -0.4f, 1.0f};
     static constexpr std::uint32_t Grey(unsigned v) { return 0xFF000000u | v << 16 | v << 8 | v; }
     std::uint32_t object[3][Object]{}, resource[3][Resource]{};
     std::uint32_t set[0x60 / 4]{}, fragments[1]{}, sets[4]{};
@@ -84,16 +84,17 @@ struct Lights {
         Make(0, original[0], 0x20, 0xD0, nw_gfx_AmbientLight_vtable);
         Make(1, original[1], 0x20, 0xF0, nw_gfx_HemiSphereLight_vtable);
         Make(2, original[2], 0x190, 0x110, nw_gfx_FragmentLight_vtable);
-        InResource(0, AmbientColor) = Grey(89);
-        const float even[4] = {0.2f, 0.2f, 0.2f, 1.0f}; // 空と地面を同じにして、向きの影響を無くす
+        InResource(0, AmbientColor) = Grey(light.Level(light.ambient));
+        const float sky = float(light.Level(light.sky)) / 255.0f, even[4] = {sky, sky, sky, 1.0f}; // 空と地面を同じにして、向きの影響を無くす
         std::memcpy(&InResource(1, Ground), even, sizeof(even));
         std::memcpy(&InResource(1, Sky), even, sizeof(even));
         object[1][LinkAt / 4] = 0;
         InResource(2, Kind) = 0; // 方向光
-        const std::uint32_t colors[4] = {Grey(38), Grey(128), Grey(38), Grey(38)}; // 環境・拡散・照り返し 2 つ
+        const std::uint32_t colors[4] = {Grey(light.Level(light.light_ambient)), Grey(light.Level(light.diffuse)),
+                                         Grey(light.Level(light.specular)), Grey(light.Level(light.specular))}; // 環境・拡散・照り返し 2 つ
         std::memcpy(&InResource(2, FragmentColors), colors, sizeof(colors));
         float direction[3];
-        clone_math::LightDirection(game_camera.view, Direction[0], Direction[1], Direction[2], direction);
+        clone_math::LightDirection(game_camera.view, float(light.x), float(light.y), float(light.z), direction);
         std::memcpy(&object[2][DirectionAt / 4], direction, sizeof(direction));
         std::memset(set, 0, sizeof(set));
         set[Ambient / 4] = Address(object[0]);
@@ -242,9 +243,10 @@ HookBatch batch(NativeHookBackend(), hooks);
 extern "C" void gohan_dispatch_late_draw(std::uint32_t scene_context) { Draw(scene_context); }
 
 Result Wire() { return batch.Wire(); }
-void Publish(const Parts &value, const clone_math::Pose &at, unsigned opacity) {
+void Publish(const Parts &value, const clone_math::Pose &at, const clone_math::Light &lit, unsigned opacity) {
     parts = value;
     pose = at;
+    light = lit;
     alpha = opacity > 255 ? 255 : opacity;
     visible = true;
 }

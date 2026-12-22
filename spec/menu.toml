@@ -594,6 +594,439 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+# 地面のカーソルと、ゲームのモデルの表示。
+[[item.item]]
+id = "dev.cursor"
+label = "グリッドカーソル"
+desc = "足元の地面にマス目のカーソルを出します。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.show"
+label = "カーソルを出す"
+desc = "今の足元を左上のマスにして出します。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.columns"
+label = "横のマス数"
+desc = "画面の横に並べる数です。"
+control = "number"
+source = "setting"
+default = 1
+range = [1, 8]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.rows"
+label = "縦のマス数"
+desc = "画面の縦に並べる数です。"
+control = "number"
+source = "setting"
+default = 1
+range = [1, 8]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.interval"
+label = "1マスの間隔"
+desc = "マスの間隔と、十字キー1回で動く量です。村の1マスは32です。"
+control = "number"
+source = "setting"
+default = 32
+range = [1, 400]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.scale"
+label = "カーソルの大きさ"
+desc = "間隔とは別の、カーソル自身の拡大率です。百分率です。"
+control = "number"
+source = "setting"
+default = 100
+range = [5, 1000]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.stripes"
+label = "縞の向き"
+desc = "斜めは、家の模様替えで出る向きと同じです。変えると作り直します。"
+control = "select"
+source = "setting"
+options = ["まっすぐ", "斜め45度"]
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.snap"
+label = "出す位置"
+desc = "出す時の位置です。出した後に変えても動きません。"
+control = "select"
+source = "setting"
+options = ["マスの中心", "足元のまま"]
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.move"
+label = "十字キーで動かす"
+desc = "カーソルを出している間、十字キーで動かします。その間、ゲームの十字キーは効きません。"
+control = "select"
+source = "setting"
+options = ["しない", "する"]
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.colour"
+label = "色を変える"
+desc = "青・赤・白を順に替えます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.cursor.status"
+label = "カーソルの状態"
+desc = "組み立ての段と、使っているメモリを通知します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item]]
+id = "dev.model"
+label = "モデルビューア"
+desc = "ゲームのモデルを足元に出します。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.model.build"
+label = "一覧を作る"
+desc = "ゲームの中のモデルのファイルを探します。最初に1回だけ実行します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.model.first"
+label = "一覧の位置"
+desc = "モデルを選ぶ一覧の先頭です。1回に512件まで出ます。"
+control = "number"
+source = "setting"
+default = 0
+range = [0, 20000]
+step = 500
+dev = true
+
+[[item.item.item]]
+id = "dev.model.pick"
+label = "モデルを選ぶ"
+desc = "下画面の一覧から選びます。もう一度実行すると閉じます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.model.show"
+label = "モデルを出す"
+desc = "選んだモデルを足元に出します。大きなモデルは出せないことがあります。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.model.index"
+label = "ファイル内の番号"
+desc = "1つのファイルに複数のモデルがある時に選びます。"
+control = "number"
+source = "setting"
+default = 0
+range = [0, 4095]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.model.scale"
+label = "モデルの大きさ"
+desc = "百分率です。"
+control = "number"
+source = "setting"
+default = 100
+range = [1, 2000]
+step = 10
+dev = true
+
+[[item.item.item]]
+id = "dev.model.x"
+label = "X ずらし"
+desc = "足元からのずれです。村の1マスは32です。"
+control = "number"
+source = "setting"
+default = 0
+range = [-2000, 2000]
+step = 8
+dev = true
+
+[[item.item.item]]
+id = "dev.model.y"
+label = "Y ずらし"
+desc = "足元からのずれです。村の1マスは32です。"
+control = "number"
+source = "setting"
+default = 0
+range = [-2000, 2000]
+step = 8
+dev = true
+
+[[item.item.item]]
+id = "dev.model.z"
+label = "Z ずらし"
+desc = "足元からのずれです。村の1マスは32です。"
+control = "number"
+source = "setting"
+default = 0
+range = [-2000, 2000]
+step = 8
+dev = true
+
+[[item.item.item]]
+id = "dev.model.status"
+label = "モデルの状態"
+desc = "組み立ての段と、失敗の理由を通知します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item]]
+id = "dev.clone"
+label = "複製の調整"
+desc = "自分の複製だけを上画面に出し、位置や光を変えて見ます。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.show"
+label = "複製を出す"
+desc = "部屋が変わるか、HHD式スタイル変更を開くと消えます。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.hair"
+label = "複製の髪型"
+desc = "-1は自分と同じです。0から15は男の子、16から31は女の子の髪型です。"
+control = "number"
+source = "setting"
+default = -1
+range = [-1, 31]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.hair_color"
+label = "複製の髪色"
+desc = "-1は自分と同じです。"
+control = "number"
+source = "setting"
+default = -1
+range = [-1, 15]
+step = 1
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.yaw"
+label = "複製の向き"
+desc = "度です。"
+control = "number"
+source = "setting"
+default = 0
+range = [-180, 180]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.pitch"
+label = "複製の傾き"
+desc = "度です。正で頭が手前へ倒れます。"
+control = "number"
+source = "setting"
+default = 10
+range = [-90, 90]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.x"
+label = "画面のX"
+desc = "上画面の横の位置です。"
+control = "number"
+source = "setting"
+default = 330
+range = [0, 400]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.y"
+label = "画面のY"
+desc = "上画面の縦の位置です。"
+control = "number"
+source = "setting"
+default = 150
+range = [0, 240]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.zoom"
+label = "複製の大きさ"
+desc = "百分率です。"
+control = "number"
+source = "setting"
+default = 60
+range = [10, 300]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.brightness"
+label = "複製の明るさ"
+desc = "光の全部に掛けます。百分率です。"
+control = "number"
+source = "setting"
+default = 100
+range = [30, 200]
+step = 10
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.light_x"
+label = "光の向き 横"
+desc = "負で左、正で右から当たります。縦・手前と合わせて向きになります。"
+control = "number"
+source = "setting"
+default = -30
+range = [-200, 200]
+step = 10
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.light_y"
+label = "光の向き 縦"
+desc = "負で下、正で上から当たります。"
+control = "number"
+source = "setting"
+default = -40
+range = [-200, 200]
+step = 10
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.light_z"
+label = "光の向き 手前"
+desc = "正で手前、負で奥から当たります。"
+control = "number"
+source = "setting"
+default = 100
+range = [-200, 200]
+step = 10
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.ambient"
+label = "環境光"
+desc = "全体に一様に足す明るさです。百分率です。"
+control = "number"
+source = "setting"
+default = 35
+range = [0, 200]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.light_ambient"
+label = "光の環境色"
+desc = "光の、向きに関係なく足す明るさです。百分率です。"
+control = "number"
+source = "setting"
+default = 15
+range = [0, 200]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.diffuse"
+label = "光の拡散"
+desc = "光の強さです。光の向いた面ほど明るくなります。百分率です。"
+control = "number"
+source = "setting"
+default = 50
+range = [0, 200]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.specular"
+label = "光の反射"
+desc = "照り返しの強さです。百分率です。"
+control = "number"
+source = "setting"
+default = 15
+range = [0, 200]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.sky"
+label = "半球光"
+desc = "全体に足す空の明るさです。百分率です。"
+control = "number"
+source = "setting"
+default = 20
+range = [0, 200]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.clone.status"
+label = "複製の状態"
+desc = "いまの段を通知します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item]]
+id = "dev.memory"
+label = "メモリの試験"
+desc = "ゲームの画面に使えるメモリの借り方を試します。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.memory.run"
+label = "OSから借りる"
+desc = "借りてすぐ返し、結果を一覧とSDのgohan/common/memory_test.txtに出します。もう一度実行すると一覧を閉じます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.memory.allocators"
+label = "libctruから借りる"
+desc = "落ちることがあります。セーブしてから実行してください。結果の出し方は上と同じです。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 # 公共事業の操作（置く・消す・動かす・当たり判定の作り直し）を、エディター無しで試す。
 [[item.item]]
 id = "dev.works"

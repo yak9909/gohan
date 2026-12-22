@@ -1,5 +1,7 @@
 #include "game/romfs.hpp"
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace gohan::game::romfs {
 namespace {
@@ -90,6 +92,63 @@ Failure Index::Find(const char *path, Region &out) const {
         }
         if (!found) return Failure::Missing;
         path = slash + 1;
+    }
+}
+Failure Index::List(const char *suffix, Listed visit, void *context) const {
+    constexpr std::uint32_t End = 0xFFFFFFFFu, TableLimit = 0x400000, DirEntry = 24, FileEntry = 32;
+    constexpr unsigned MaxDepth = 16, MaxPath = 160;
+    if (!ready_ || !suffix || !visit) return Failure::Romfs;
+    const auto dir_bytes = header_[4], file_bytes = header_[8];
+    if (dir_bytes > TableLimit || file_bytes > TableLimit) return Failure::Romfs;
+    const std::unique_ptr<std::uint8_t[]> dirs(new (std::nothrow) std::uint8_t[dir_bytes]), files(new (std::nothrow) std::uint8_t[file_bytes]);
+    if (!dirs || !files || !reader_.Read(level_ + header_[3], dirs.get(), dir_bytes) ||
+        !reader_.Read(level_ + header_[7], files.get(), file_bytes)) return Failure::Read;
+    const auto valid = [](const std::uint8_t *table, std::uint32_t size, std::uint32_t at, std::uint32_t head) {
+        return Fits(at, head, size) && Fits(std::uint64_t(at) + head, Word(table + at + head - 4), size);
+    };
+    char path[MaxPath];
+    // path の先頭 base 字の後ろへ名前を足し、全体の長さを返す。使えない名前は 0。
+    const auto append = [&](const std::uint8_t *entry, std::uint32_t head, std::size_t base) -> std::size_t {
+        const auto bytes = Word(entry + head - 4);
+        const auto start = base + (base ? 1 : 0), length = std::size_t(bytes / 2);
+        if (!length || bytes % 2 || length >= MaxPath || start + length >= MaxPath) return 0;
+        for (std::size_t i = 0; i < length; ++i)
+            if (entry[head + i * 2 + 1] || entry[head + i * 2] < 0x20 || entry[head + i * 2] > 0x7E) return 0;
+        if (base) path[base] = '/';
+        for (std::size_t i = 0; i < length; ++i) path[start + i] = static_cast<char>(entry[head + i * 2]);
+        path[start + length] = 0;
+        return start + length;
+    };
+    const auto tail = std::strlen(suffix);
+    // 積むのは先祖だけ。兄弟は鎖のまま辿る。壊れた鎖の輪は、項目の数の上限で止める。
+    struct Level { std::uint32_t dir; std::size_t length; } stack[MaxDepth];
+    unsigned depth = 0;
+    std::uint32_t current = 0, budget = dir_bytes / DirEntry * 2 + file_bytes / FileEntry + 2;
+    std::size_t length = 0;
+    if (!valid(dirs.get(), dir_bytes, 0, DirEntry)) return Failure::Romfs;
+    for (;;) {
+        for (auto at = Word(dirs.get() + current + 12); at != End; at = Word(files.get() + at + 4)) {
+            if (!budget-- || !valid(files.get(), file_bytes, at, FileEntry)) return Failure::Romfs;
+            const auto n = append(files.get() + at, FileEntry, length);
+            if (n > tail && !std::strcmp(path + n - tail, suffix)) visit(context, path, Wide(files.get() + at + 16));
+        }
+        auto next = Word(dirs.get() + current + 8);
+        auto base = length;
+        bool down = true;
+        for (;;) {
+            for (length = 0; next != End; next = Word(dirs.get() + next + 4)) {
+                if (!budget-- || !valid(dirs.get(), dir_bytes, next, DirEntry)) return Failure::Romfs;
+                if ((!down || depth < MaxDepth) && (length = append(dirs.get() + next, DirEntry, base))) break;
+            }
+            if (next != End) break;
+            if (!down) current = stack[--depth].dir;
+            down = false;
+            if (!current) return Failure::None;
+            next = Word(dirs.get() + current + 4);
+            base = stack[depth - 1].length;
+        }
+        if (down) stack[depth++] = {current, base};
+        current = next;
     }
 }
 } // namespace gohan::game::romfs

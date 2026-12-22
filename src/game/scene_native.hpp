@@ -32,7 +32,9 @@ class Native final : public Backend, public instance::Backend {
     // 出すのをやめてから壊すまで、2 フレーム以上あけること。
     bool Submit(const instance::Matrix &);
     static bool PositionMatrix(const std::array<float, 3> &, instance::Matrix &);
-    static bool PlayerPosition(std::array<float, 3> &);
+    // 番号で選んだ時の、ファイルの中のモデルの数と、選んだ名前。
+    unsigned ModelCount() const;
+    const char *ModelName() const;
     static void Pause();
     static void Resume();
     struct State;

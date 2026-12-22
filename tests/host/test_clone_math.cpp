@@ -57,5 +57,13 @@ int main() {
     LightDirection(m, -0.3f, -0.4f, 1.0f, light);
     const float want[3] = {-0.3f, -0.4f, 1.0f}, length = std::sqrt(1.25f);
     for (unsigned r = 0; r < 3; ++r) assert(Near(-(m[r][0] * light[0] + m[r][1] * light[1] + m[r][2] * light[2]), want[r] / length));
+    LightDirection(m, 0, 0, 0, light); // 向きが無ければ手前から
+    assert(Near(-(m[2][0] * light[0] + m[2][1] * light[1] + m[2][2] * light[2]), 1));
+    // 既定の明るさ。
+    const Light plain;
+    assert(plain.Level(plain.ambient) == 89 && plain.Level(plain.light_ambient) == 38 && plain.Level(plain.diffuse) == 128 &&
+           plain.Level(plain.specular) == 38 && plain.Level(plain.sky) == 51);
+    const Light twice{.brightness = 200};
+    assert(twice.Level(50) == 255 && twice.Level(200) == 255 && twice.Level(0) == 0);
     std::puts("clone_math: ok");
 }
