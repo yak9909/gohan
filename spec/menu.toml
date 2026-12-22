@@ -570,6 +570,14 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+[[item.item]]
+id = "dev.kanji"
+label = "漢字変換の時間"
+desc = "用意と短い読み、長い読み、領域の返却を順に試し、時間と候補の数を通知します。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 # 公共事業の操作（置く・消す・動かす・当たり判定の作り直し）を、エディター無しで試す。
 [[item.item]]
 id = "dev.works"

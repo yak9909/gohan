@@ -8,8 +8,8 @@ inline constexpr std::size_t FrameSteps = 32;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
 // P6a の持ち物の選択肢で 16 本。P6b のチャットコマンドで 17 本。P7a の持ち物のゴミ箱で 18 本。
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。P7d の内装と複製で 21 本。
-// P8 のスタイル変更で 22 本。
-inline constexpr std::size_t RegisteredFrameSteps = 22;
+// P8 のスタイル変更で 22 本。P9 の漢字変換で 23 本。
+inline constexpr std::size_t RegisteredFrameSteps = 23;
 // CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、アイテム保護 1、しずえ 1、カタログのドラッグ 1、
 // 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 5、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1、P8b のプレイヤーの複製 1 で 29 本。3 本の余り。
 inline constexpr std::size_t GameHooks = 32;
@@ -22,7 +22,7 @@ inline constexpr std::size_t WorldInstanceBytes = 6144 * 5 + 2048 * 2 + 16384;
 inline constexpr std::size_t WorldParentReserveBytes = 49152;
 inline constexpr std::size_t WorldPositions = 256;
 inline constexpr unsigned WorldShutdownPolls = 120;
-// 作業の Task は共通 I/O 1 本と、既存のメニュー保存 1 本。
+// 作業の Task は共通 I/O 1 本と、既存のメニュー保存 1 本。漢字変換は別に、低い優先度の専用のスレッドを使う。
 inline constexpr std::size_t WorkerTasks = 2;
 inline constexpr std::size_t Jobs = 16;
 inline constexpr std::size_t CodeWords = 256;
