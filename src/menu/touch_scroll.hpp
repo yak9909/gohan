@@ -81,6 +81,9 @@ class TouchScroll {
         if ((fling_ < kFlingStop && fling_ > -kFlingStop) || (dt > 0.0f && scroll == before)) fling_ = 0.0f;
     }
 
+    // 動きを止めておく間（毎フレーム）。Idle へ戻した時に、止めていた時間の分だけ飛ばないようにする。
+    void Pause(u32 now) { Elapsed(now); }
+
     void Clamp() {
         if (scroll > max) scroll = max;
         if (scroll < 0.0f) scroll = 0.0f;

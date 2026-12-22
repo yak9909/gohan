@@ -111,6 +111,8 @@ menu::Result Open() {
 }
 void Close() {
     open = false;
+    pressed = {}; // 触れたまま閉じても、沈んだ形で退場させない
+    Publish();
     doll.Close();
     Panel().Close();
 }
@@ -161,7 +163,9 @@ bool StepOpen() {
             }
         }
     }
-    if (!pager.Touching()) pager.Idle(now);
+    // 髪のページが動くのは、髪の画面で操作を受けている間だけ。
+    if (!Screen().Live() || blocked || !view.hair_mode) pager.Pause(now);
+    else if (!pager.Touching()) pager.Idle(now);
     Publish();
     doll.Step(view.choice, Screen().Live());
     return true;

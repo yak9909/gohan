@@ -92,6 +92,7 @@ constexpr const char *ListTitle = "モデルの一覧";
 std::unique_ptr<ModelList> models;
 bool building = false, picking = false;
 unsigned first = 0, picking_first = 0;
+std::uint32_t picking_list = 0; // 自分が出した一覧の番号
 Viewer model;
 world::ModelViewer::Pose pose;
 
@@ -120,6 +121,7 @@ Result BuildList() {
     return Result::Ok;
 }
 Result Pick() {
+    if (picking && ui::native_panels::Catalog().Generation() != picking_list) picking = false; // ほかの機能が差し替えた
     if (picking) { ui::native_panels::Catalog().Close(); picking = false; return Result::Ok; }
     if (!models) { menu::PostText(ListTitle, "先に一覧を作ってください", true); return Result::NotReady; }
     if (ui::native_panels::Catalog().InUse()) return Result::Busy; // ほかの機能の一覧を差し替えない
@@ -128,11 +130,13 @@ Result Pick() {
     if (lines.empty()) { menu::PostText(ListTitle, "この位置にはありません", true); return Result::Failed; }
     if (!ui::native_panels::Catalog().Show(std::move(lines), {}, false)) return Result::Busy;
     picking = true;
+    picking_list = ui::native_panels::Catalog().Generation();
     picking_first = first;
     return Result::Ok;
 }
 void StepPick() {
     // 一覧はほかの機能も使う。自分が出している間だけ決定を取る。
+    if (picking && ui::native_panels::Catalog().Generation() != picking_list) picking = false;
     if (!picking) return;
     const int row = ui::native_panels::Catalog().TakeDecision();
     if (row < 0) {

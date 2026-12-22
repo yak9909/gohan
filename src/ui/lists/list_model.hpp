@@ -1,6 +1,5 @@
 #pragma once
 // 一覧の行を一度に渡す入れ物。文字は確保して持ち、閉じたら返す。渡すたびに世代が進む。
-#include "ui/timed_repeat.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -38,13 +37,22 @@ class ListModel {
 };
 
 // 十字の送り。押した時 1 行、400 ms 後から 100 ms ごと。左右は見える行数ぶん。
+// 片方だけ離した時は待ちを数え直すだけで、動かさない（向きの変化でも動く TimedRepeat とは違う）。
 class DpadRepeat {
   public:
     enum Dir : std::uint32_t { Up = 1, Down = 2, Left = 4, Right = 8 };
-    DpadRepeat() : repeat_({400, 100, 0, 100, 0}) {}
     // 返り値: 動かす行数（符号つき）。0 は動かさない。
     int Step(std::uint32_t dirs, std::uint32_t now_ms, int visible_rows) {
-        if (!repeat_.Step(dirs, now_ms)) return 0;
+        const std::uint32_t before = previous_;
+        previous_ = dirs;
+        if (dirs != before) {
+            next_ = now_ms + Delay;
+            if (!(dirs & ~before)) return 0;
+        } else {
+            if (!dirs || static_cast<std::int32_t>(now_ms - next_) < 0) return 0;
+            next_ += Interval;
+            if (static_cast<std::int32_t>(now_ms - next_) >= 0) next_ = now_ms + Interval; // 大きく遅れた分は追わない
+        }
         if (dirs & Up) return -1;
         if (dirs & Down) return 1;
         if (dirs & Left) return -visible_rows;
@@ -52,6 +60,7 @@ class DpadRepeat {
         return 0;
     }
   private:
-    TimedRepeat repeat_;
+    static constexpr std::uint32_t Delay = 400, Interval = 100;
+    std::uint32_t previous_ = 0, next_ = 0;
 };
 } // namespace gohan::ui::lists

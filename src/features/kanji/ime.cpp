@@ -40,7 +40,8 @@ bool preloaded = false, failed = false; // このチャットで用意を始め�
 ui::native_panels::InputGate gate; // 閉じている間・メニューや一覧の間から押されたままの物を、離すまで無視する
 bool hot_before = false;
 std::uint16_t hot_latched = 0;       // ホットキーで押して、まだ離していないボタン
-std::uint16_t stale_directions = 0;  // 候補が出る前から押されている向き
+std::uint16_t previous_directions = 0; // 前のフレームで押されていた左右
+std::uint16_t direction = 0;           // いま動かしている向き。候補が出ている間に押し始めた物だけ
 bool want_enter = false, want_apply = false, want_confirm = false;
 Bar bar;
 Keys keys;
@@ -56,6 +57,11 @@ void Dismiss() {
     bar.Clear();
     cells.clear();
     candidates.clear();
+    direction = 0;
+    repeat.Reset();
+}
+void ForgetDirections() { // 入力を見ていない間。離したかどうかが分からないので、押していた事も忘れる
+    previous_directions = direction = 0;
     repeat.Reset();
 }
 void Abort() {
@@ -151,9 +157,12 @@ bool HotkeyHeld() {
 }
 void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
     const std::uint16_t held = pad.buttons & (button::Left | button::Right);
-    stale_directions = phase == Phase::Showing ? stale_directions & held : held;
+    const std::uint16_t pressed = held & ~previous_directions;
+    previous_directions = held;
     if (phase == Phase::Showing) {
-        const std::uint16_t direction = held & ~stale_directions;
+        // 後から押した向きが勝つ（同時なら右）。それを離しても、残った向きでは動かさない。
+        if (pressed) direction = pressed & button::Right ? button::Right : button::Left;
+        direction &= held;
         if (repeat.Step(direction, now)) {
             bar.Move(direction & button::Right ? 1 : -1);
             want_apply = true;
@@ -215,7 +224,7 @@ void Suspend() {
     want_enter = false;
     want_key = Keys::Key::None;
     keys.Cancel(false);
-    repeat.Reset();
+    ForgetDirections();
     gate.Block(true);
     gate.Filter(ui::input::Read());
     bar.CancelTouch(false);
@@ -257,7 +266,7 @@ void Step() {
     gate.Block(ui::native_panels::PanelInput().Blocked());
     const auto pad = gate.Filter(ui::input::Read());
     if (gate.Blocked()) {
-        repeat.Reset();
+        ForgetDirections();
         keys.Cancel(false);
         bar.CancelTouch(false);
     } else StepInput(pad, now);

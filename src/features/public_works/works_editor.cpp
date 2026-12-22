@@ -42,7 +42,7 @@ bool wired = false, running = false, waiting = false; // waiting: 画面遷移�
 Mode mode = Mode::Place;
 std::vector<std::uint16_t> kinds;
 unsigned kind = 0;
-int cx = 0, cy = 0, selected = -1, hover_shown = -1, list_shown = -1;
+int cx = 0, cy = 0, selected = -1, hover_shown = -1;
 unsigned frames = 0, restart_frames = 0;
 bool bridge_anchor = false;
 unsigned anchor_x = 0, anchor_y = 0;
@@ -217,7 +217,6 @@ bool ShowList() {
     // チャットの上に重ねた一覧（チャットコマンド）が残っている間は出せない。
     if (!ui::native_panels::Catalog().Show(std::move(rows), "STR_Fobj_name", false, false)) return false;
     ui::native_panels::Catalog().Select(int(kind));
-    list_shown = int(kind);
     return true;
 }
 
@@ -350,7 +349,6 @@ void CopyKind() {
         if (kinds[k] == slot.id) {
             kind = k;
             ui::native_panels::Catalog().Select(int(k));
-            list_shown = int(k);
             UpdateTiles();
             return;
         }
@@ -452,10 +450,9 @@ bool StepOpen() {
         // 削除はカーソルの下がそのまま選択。移動と配置は選択なしで始める。
         Select(mode == Mode::Remove ? Hovered() : -1);
     }
-    // 配置する種類は下画面の一覧で選ぶ（十字とタッチ）。選びが変わったら配置に切り替える。
-    const int chosen = ui::native_panels::Catalog().Selected();
-    if (chosen >= 0 && unsigned(chosen) < kinds.size() && chosen != list_shown) {
-        list_shown = chosen;
+    // 配置する種類は下画面の一覧で決める（十字で動かすか、選んである行に触れる）。ほかのモードなら、同じ種類でも配置に切り替える。
+    const int chosen = ui::native_panels::Catalog().TakeDecision();
+    if (chosen >= 0 && unsigned(chosen) < kinds.size() && (mode != Mode::Place || unsigned(chosen) != kind)) {
         kind = unsigned(chosen);
         if (mode != Mode::Place) { mode = Mode::Place; Select(-1); }
         else UpdateTiles();

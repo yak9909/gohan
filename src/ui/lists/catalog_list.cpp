@@ -7,13 +7,13 @@ bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bo
     if (stopping_ || rows.empty() || rows.size() > 512) return false;
     // 重ね方は貸し出しを返してからでないと替えられない。
     if (over_chat != panel_.Top() && !panel_.Drained()) return false;
-    model_.Set(std::move(rows)); label_ = std::move(label); extras_ = extras; wanted_ = true; decision_ = -1;
+    model_.Set(std::move(rows)); label_ = std::move(label); extras_ = extras; wanted_ = true; decision_ = -1; selected_ = select_ = 0;
     confirm_with_a_ = confirm_with_a; over_chat_ = over_chat;
     return true;
 }
 bool CatalogList::InUse() { core::LockGuard lock(mutex_); return wanted_ || !panel_.Drained(); }
-int CatalogList::Selected() { core::LockGuard lock(mutex_); return selected_; }
-void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; }
+void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; decision_ = -1; }
+std::uint32_t CatalogList::Generation() { core::LockGuard lock(mutex_); return model_.Generation(); }
 void CatalogList::Close() { core::LockGuard lock(mutex_); wanted_ = false; }
 void CatalogList::Stop() { core::LockGuard lock(mutex_); wanted_ = false; stopping_ = true; panel_.Stop(); }
 bool CatalogList::Drained() { core::LockGuard lock(mutex_); return panel_.Drained(); }
@@ -33,27 +33,37 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
         }
         if (content_.Set(std::move(rows), label_, extras_)) {
             generation_ = model_.Generation(); panel_.Request(true);
-            repeat_ = DpadRepeat{}; touch_ = {}; confirm_ = confirm;
+            touch_ = {}; confirm_ = confirm;
+            if (select_ < 0) select_ = selected_; // 同じ一覧の組み直し
         }
     }
     if (!wanted_) panel_.Request(false);
-    if (!input_enabled) { touch_ = {}; repeat_ = {}; }
+    if (!input_enabled) touch_ = {};
     touch_.Step(x, y, input_enabled && touching && wanted_ && !changed && !stopping_);
     content_.Input(touch_);
-    if (panel_.Visible() && wanted_ && !changed && select_ >= 0) { content_.Select(select_); select_ = -1; }
-    // 出入りのアニメの途中は、十字も A も受けない（触れるのはゲームの側で止める）。
+    if (panel_.Visible() && wanted_ && !changed && select_ >= 0) {
+        content_.Place(select_); select_ = -1;
+        content_.TakeDecision(); // 合わせる前に触れて決まった行は捨てる
+    }
+    // 出入りのアニメの途中は、十字も A も受けない（触れるのはゲームの側で止める）。その間に押した分は捨てるが、
+    // 押し続けの時間は数える（受け始めた瞬間に動かない）。
+    const int move = repeat_.Step(input_enabled && wanted_ ? dirs : 0, now, content_.VisibleRows());
     if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_ && !content_.InputLocked()) {
-        const int move = repeat_.Step(dirs, now, content_.VisibleRows());
-        if (move) content_.Select(std::max(0, content_.Selected()) + move);
+        // 前のフレームに触れて決まった行を先に取る（この後の十字・A が勝つ）。
+        const int touched = content_.TakeDecision(); if (touched >= 0) decision_ = touched;
+        if (move) {
+            const int before = content_.Selected();
+            content_.Select(std::max(0, before) + move);
+            if (!confirm_with_a_ && content_.Selected() != before) decision_ = content_.Selected();
+        }
         if (confirm_with_a_ && confirm && !confirm_) {
             // チャットの上では A をゲームへ渡さないので、行の決定のアニメもこちらで通す。
             if (panel_.Top()) { const int picked = content_.Confirm(); if (picked >= 0) decision_ = picked; }
             else decision_ = content_.Selected();
         }
-        const int picked = content_.TakeDecision(); if (picked >= 0) decision_ = picked;
-    } else repeat_.Step(0, now, 6);
+    }
     confirm_ = confirm;
-    selected_ = panel_.Visible() && wanted_ && !changed ? content_.Selected() : -1;
+    if (panel_.Visible() && wanted_ && !changed && select_ < 0) selected_ = std::max(0, content_.Selected());
     panel_.Step(lease);
     if (!input_enabled) content_.TakeDecision();
     if (!wanted_ && panel_.Drained()) { model_.Close(); generation_ = 0; label_.clear(); }

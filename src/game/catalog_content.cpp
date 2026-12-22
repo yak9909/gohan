@@ -139,7 +139,8 @@ void CatalogContent::WaitCalc(InstSelect8 *list) {
     const bool acquired = owner->confirmed_node_ && DecidedNodeOf(control) == owner->confirmed_node_;
     // 決めた行はボタンの制御が持つ番号から出す（アニメの途中に選択が動いても、触れて決めた行を取る）。
     const int value = decided ? list->scroll_bar.top_row + CALL(ButtonActionControl_GetDecidedIndex)(control) : -1;
-    if (decided && !acquired && value >= 0 && unsigned(value) < owner->rows_.size()) owner->decision_ = value;
+    // 触れて決まるのは、もう選んである行だけ。ほかの行に触れた 1 回目は選ぶだけ。
+    if (decided && !acquired && value >= 0 && unsigned(value) < owner->rows_.size() && value == list->selected_index) owner->decision_ = value;
     CALL(SelectBase_WaitCalc)(list);
     if (decided) owner->confirmed_node_ = nullptr;
     const int selected = list->selected_index;
@@ -326,6 +327,14 @@ void CatalogContent::Select(int index) {
         constexpr auto list_active = static_cast<AcnlCatalogSoundId_F015>(0x010003B0);
         CALL(Game_PlaySound)(list_active);
     });
+}
+void CatalogContent::Place(int index) {
+    if (!setup_ || rows_.empty()) return;
+    index = std::clamp(index, 0, int(rows_.size()) - 1);
+    const int top = list_->scroll_bar.top_row;
+    if (index < top || index >= top + VisibleRows())
+        CALL(CommonScrollBar_SetPos)(&list_->scroll_bar, std::min(index, std::max(0, int(list_->scroll_bar.max_top_row))));
+    SetSelect(list_, index, list_->selected_index);
 }
 int CatalogContent::TakeDecision() { const int value = decision_; decision_ = -1; return value; }
 #undef CALL

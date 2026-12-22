@@ -27,7 +27,8 @@ class CatalogContent final : public PanelContent {
     int Confirm();
     // 枠か一覧のアニメの途中と、隠している間は、行の操作（触れる・十字・A）を受けない。
     bool InputLocked() const;
-    void Select(int);
+    void Select(int); // 十字の移動。動いたら音を鳴らし、見えていなければ端に入るだけ送る
+    void Place(int);  // 外から合わせる。音は鳴らさず、見えていなければ先頭に置く
     int Selected() const;
     int VisibleRows() const;
     int TakeDecision();
