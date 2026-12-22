@@ -145,6 +145,8 @@ functions = [
     "BankTable_Acquire", "BankTable_Release", "PlayerFaceSlot_RequestLoad", "PlayerFaceSlot_Unload",
     "Render_BeginMenuScene", "Render_EndMenuScene", "gfx_RenderContext_BindCamera",
     "LightState_Reset", "Mem_CopyBytes",
+    # P8c 見た目を通信相手へ伝える（状態の知らせ・セーブ丸ごとの転送・Mii を送る形にする）。
+    "vc_SENDPACKETFUNC", "Net_IsMultiplayer", "NetTransfer_CanQueueForPeer", "NetTransfer_SendSegments", "Save_PackPlayerMii", "Save_UnpackPlayerMii",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [

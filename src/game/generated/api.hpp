@@ -140,6 +140,12 @@ struct T022_RoomWallPartPrefix;
 struct T022_RoomViewSurfacePrefix;
 struct TextManager;
 
+enum ACNL_TransferType : std::uint32_t
+{
+  ACNL_TRANSFER_TOWN = 0xC,
+};
+static_assert(sizeof(ACNL_TransferType) == 4);
+
 #pragma pack(push, 2)
 struct AcnlMenuScreenNodeF006
 {
@@ -3439,6 +3445,24 @@ inline constexpr std::uintptr_t LightState_Reset_addr = 0x0049AE18;
 
 using Mem_CopyBytes_t = unsigned int (*)(void *dst, const void *src, unsigned int bytes);
 inline constexpr std::uintptr_t Mem_CopyBytes_addr = 0x0012EC54;
+
+using vc_SENDPACKETFUNC_t = int (*)(char index, const void *packet);
+inline constexpr std::uintptr_t vc_SENDPACKETFUNC_addr = 0x005C25B4;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t Net_IsMultiplayer_addr = 0x002FC8BC;
+
+// プロトタイプ未設定
+inline constexpr std::uintptr_t NetTransfer_CanQueueForPeer_addr = 0x0061849C;
+
+using NetTransfer_SendSegments_t = int (*)(int manager, unsigned int destination, const void **segmentPtrs, const unsigned int *segmentSizes, unsigned int segmentCount, ACNL_TransferType transferType, int arg7, int enforcePeerMasks, unsigned int preserveSequence);
+inline constexpr std::uintptr_t NetTransfer_SendSegments_addr = 0x00616E10;
+
+using Save_PackPlayerMii_t = int (*)(struct AcnlPlayerSave *save);
+inline constexpr std::uintptr_t Save_PackPlayerMii_addr = 0x00581FE0;
+
+using Save_UnpackPlayerMii_t = int (*)(struct AcnlPlayerSave *save);
+inline constexpr std::uintptr_t Save_UnpackPlayerMii_addr = 0x00582154;
 
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;

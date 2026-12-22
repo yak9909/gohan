@@ -6,6 +6,7 @@
 #include "game/game_sound.hpp"
 #include "game/hook_batch.hpp"
 #include "game/input_hook.hpp"
+#include "game/look_sync.hpp"
 #include "game/player_face.hpp"
 #include "game/player_look.hpp"
 #include "game/style_sound.hpp"
@@ -170,6 +171,7 @@ bool Step() { // false を返すと、メニューは閉じた扱いにする（
 void StepFrame() {
     game::player_clone::Step();
     game::player_face::Step();
+    game::look_sync::Step();
     block::Global().Set(input_owner, {open || !Panel().Drained() ? block::group::Everything : 0, 0});
 }
 
