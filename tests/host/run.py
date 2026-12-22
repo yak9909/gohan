@@ -134,6 +134,7 @@ def main() -> int:
     run(['tests/host/test_chat_commands.cpp'], 'test_chat_commands')
     run(['tests/host/test_chat_screen.cpp'], 'test_chat_screen')
     run(['tests/host/test_closet.cpp'], 'test_closet')
+    run(['tests/host/test_hhd_style.cpp'], 'test_hhd_style')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')
     run(['tests/host/test_room_interior.cpp', 'src/core/files.cpp', 'src/core/jobs.cpp', 'src/core/frame.cpp'], 'test_room_interior')

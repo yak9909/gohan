@@ -3208,6 +3208,9 @@ inline constexpr std::uintptr_t Field_GetMapManager_addr = 0x006A53DC;
 using AcFtr_FindCurrentAnchor_t = int (*)(const AcnlFurnitureLifecyclePrefix_F016 *actor, int *x, int *z, const float *positionOverride, const std::uint16_t *rotation);
 inline constexpr std::uintptr_t AcFtr_FindCurrentAnchor_addr = 0x00750A38;
 
+// プロトタイプ未設定
+inline constexpr std::uintptr_t vc_UPDATE_addr = 0x00689DDC;
+
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
 

@@ -153,6 +153,15 @@ desc = "プレイヤーの見た目に関するチートです。"
 control = "folder"
 
 [[item.item.item]]
+id = "player.style.hhd"
+label = "HHD式スタイル変更"
+desc = "ハッピーホームデザイナーのキャラクリ画面で髪型・髪の色・目の形・目の色・肌の色を変えます。もう一度選ぶと閉じます。タッチで選び、左のボタンで顔と髪を切り替え、けっていで反映、B で閉じます。SDのgohanフォルダのリソース（hhd_charcreate.arc）が必要です。"
+control = "action"
+behavior = "mode"
+group = "editor"
+dev = true
+
+[[item.item.item]]
 id = "player.bed_head"
 label = "ねぐせ付かない"
 desc = "日にちを空けてログインしてもねぐせが付かなくなります。"

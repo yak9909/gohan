@@ -137,6 +137,8 @@ functions = [
     "ItemParam_HasFurnitureActorFamily", "ItemParam_IsWallMountedFurniture", "FurnitureItem_CanSupportFurniture",
     "Item_IsCustomDesign", "Field_GetWallPlacementSideAtCell", "Room_GetFurnitureActorCapacity", "Field_GetMapManager",
     "AcFtr_FindCurrentAnchor",
+    # P8 スタイル変更（見た目をセーブから読み直す）。
+    "vc_UPDATE",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
