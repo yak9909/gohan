@@ -106,6 +106,7 @@ def main() -> int:
     run(['tests/host/test_romfs.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp'], 'test_romfs')
     run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
     run(['tests/host/test_chat_conversion.cpp', 'src/game/chat_conversion.cpp'], 'test_chat_conversion')
+    run(['tests/host/test_keyboard_keys.cpp'], 'test_keyboard_keys')
     run(['tests/host/test_kanji_bar.cpp', 'src/features/kanji/bar.cpp'], 'test_kanji_bar')
     run(['tests/host/test_kanji_ime.cpp', 'src/features/kanji/ime.cpp', 'src/features/kanji/bar.cpp', 'src/core/input_block.cpp',
          'src/core/frame.cpp', 'src/core/format.cpp'], 'test_kanji_ime', ('src', 'build/gen'))

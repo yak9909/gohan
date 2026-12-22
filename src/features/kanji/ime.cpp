@@ -29,8 +29,8 @@ constexpr int FrameOrder = 40;              // 候補欄を描くメニューの
 // 読みを取る依頼中 / エンジンの変換中 / 候補を表示中。
 enum class Phase { Idle, Beginning, Converting, Showing };
 Phase phase = Phase::Idle;
-core::Signal seen;
-unsigned missed = 2;
+core::Signal seen, composition_seen;
+unsigned missed = 2, composition_missed = 2;
 std::uint16_t hotkey = 0;
 bool enabled = false, open = false;
 std::uint32_t handled = 0;    // 候補を取った（または取れなかった）対象の指紋
@@ -210,6 +210,8 @@ void Close() {
 }
 void Step() {
     missed = seen.Take() ? 0 : std::min(missed + 1, 2u);
+    composition_missed = composition_seen.Take() ? 0 : std::min(composition_missed + 1, 2u);
+    edit::Compose(composition_missed < 2);
     const bool now_enabled = missed < 2 && edit::Ready();
     if (now_enabled != enabled) {
         if (!now_enabled) Close();
@@ -248,6 +250,7 @@ void Step() {
 } // namespace
 
 void Seen(bool, std::uint16_t mask) { hotkey = mask; seen.Set(); }
+void SeenComposition(bool, std::uint16_t) { composition_seen.Set(); }
 bool Enabled() { return enabled; }
 bool Wire() {
     if (block::Global().Acquire("kanji", owner) != block::Result::Ok) return false;

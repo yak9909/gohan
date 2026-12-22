@@ -95,6 +95,7 @@ namespace gohan::game::chat {
 bool Open() { return chat_open; }
 namespace edit {
 void Enable(bool on, bool (*k)()) { enabled = on; keys = k; if (!on) Cancel(); }
+void Compose(bool) {}
 bool Ready() { return true; }
 bool Paused() { return paused; }
 bool Pending() { return request != Request::None; }

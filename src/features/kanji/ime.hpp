@@ -6,6 +6,7 @@
 namespace gohan::features::kanji::ime {
 // 項目が有効な間、毎フレーム呼ばれる。hotkey は Enter の代わり。
 void Seen(bool holding, std::uint16_t hotkey);
+void SeenComposition(bool holding, std::uint16_t hotkey);
 bool Enabled();
 bool Wire();
 void Shutdown();

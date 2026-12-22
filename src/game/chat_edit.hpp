@@ -11,6 +11,8 @@ enum class Request { None, Begin, Apply, Enter };
 // 偽の間、フックは元の処理をそのまま通す（背面も元の大きさに戻す）。
 // keys は入力待ちの中で毎フレーム呼ばれる。真の間は、押したボタンを送信・取消などへ渡さない（依頼は実行する）。
 void Enable(bool on, bool (*keys)() = nullptr);
+// 有効な間、かなの配列で打った字も未確定にする。Enable が真の間だけ効く。
+void Compose(bool on);
 bool Ready();  // チャットのフックが入っている
 bool Paused(); // ほかの見張りがキーボードを止めている
 bool Pending();

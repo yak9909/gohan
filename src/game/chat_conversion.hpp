@@ -25,8 +25,12 @@ class Conversion {
     struct Typed {
         int length = 0, cursor = 0, pending = 0, anchor = 0, passed = 0;
         bool selecting = false, session = false, valid = false;
+        bool compose = false, replacing = false; // かなを未確定にする / 選択範囲を置き換える
+        int keep = 0;                            // その前からの未確定の字数
         char16_t previous = 0;
     };
+    // 字を打ったキー。compose はコンポジションが有効。
+    struct Key { bool kana = false, romaji = false, compose = false; };
     explicit Conversion(const ConversionCalls &calls) : calls_(calls) {}
 
     // 変換の対象（未確定の字、無ければ選択範囲）の指紋。対象が無ければ 0。
@@ -37,8 +41,8 @@ class Conversion {
     void End() { state_ = State::Idle; }
     // 確定・カーソル移動などで対象が変わっていたら終える。
     void Refresh(const generated::TextManager *tm);
-    Typed Before(generated::TextManager *tm, char16_t ch);
-    void After(generated::TextManager *tm, const Typed &before);
+    Typed Before(generated::TextManager *tm, char16_t ch, Key key);
+    void After(generated::TextManager *tm, const Typed &before, bool entered);
     // 候補を入れた後なら読みへ戻して true（元の処理を呼ばない）。
     bool Backspace(generated::TextManager *tm);
 
@@ -58,6 +62,9 @@ class Conversion {
     bool reverted_ = false;
     int start_ = 0, length_ = 0;
     const generated::TextManager *owner_ = nullptr;
+    // かなで作った未確定。ローマ字の入力は未確定の字をローマ字として変換し直すので、これだけは先に確定する。
+    const generated::TextManager *composed_ = nullptr;
+    int composed_cursor_ = 0, composed_length_ = 0;
     char16_t reading_[ReadingLimit]{};
     std::size_t reading_length_ = 0;
 };

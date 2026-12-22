@@ -90,7 +90,7 @@ void Conversion::Apply(TextManager *tm, std::span<const char16_t> text) {
 void Conversion::Refresh(const TextManager *tm) {
     if (state_ != State::Idle && !Consistent(tm)) state_ = State::Idle;
 }
-Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch) {
+Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch, Key key) {
     Typed typed;
     if (!Sane(tm)) return typed;
     typed.valid = true;
@@ -104,21 +104,39 @@ Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch) {
     typed.session = state_ != State::Idle && tm == owner_ && ch != u'\n';
     // 候補を入れた後に打った字は、その候補を確定してから入れる。
     if (typed.session && state_ == State::Chosen && applied_ && Consistent(tm)) tm->romaji_pending = 0;
+    if (!key.kana && key.romaji && tm == composed_ && composed_length_ > 0 && tm->romaji_pending == composed_length_ &&
+        tm->cursor == composed_cursor_) tm->romaji_pending = 0;
+    typed.compose = key.compose && key.kana && ch != u' ' && ch != u'\u3000' && ch != u'\n';
+    if (typed.compose) {
+        // 元の処理はかなを打つと先に未確定を確定するので、いったん 0 にして、後で足した分ごと戻す。
+        typed.replacing = typed.selecting && typed.anchor != tm->cursor;
+        typed.keep = typed.replacing ? 0 : tm->romaji_pending;
+        tm->romaji_pending = 0;
+    }
     typed.passed = tm->romaji_pending;
     return typed;
 }
-void Conversion::After(TextManager *tm, const Typed &before) {
+void Conversion::After(TextManager *tm, const Typed &before, bool entered) {
     if (!before.valid || !Sane(tm)) return;
+    if (before.compose) {
+        // 濁点のキーは直前の字を置き換えるので、字数は増えない。
+        const int pending = before.replacing ? int(entered) : before.keep + tm->length - before.length;
+        tm->romaji_commit_extra = 0;
+        tm->romaji_pending = std::clamp(pending, 0, tm->cursor);
+    }
     const char16_t previous = tm->cursor > 0 ? static_cast<char16_t>(tm->buffer[tm->cursor - 1]) : u'\0';
     const bool same = tm->length == before.length && tm->cursor == before.cursor && previous == before.previous &&
                       Selecting(tm) == before.selecting && Anchor(tm) == before.anchor;
     // 字数の上限などで入らなかった時は、未確定の字と変換を元のまま続ける。
     // 未確定の字数だけが変わったのは、確定であって「入らなかった」ではない。
-    if (same && tm->romaji_pending == before.passed) {
+    if (same && (before.compose || tm->romaji_pending == before.passed)) {
         tm->romaji_pending = before.pending;
         return;
     }
     if (before.session) state_ = State::Idle;
+    composed_ = before.compose ? tm : nullptr;
+    composed_cursor_ = tm->cursor;
+    composed_length_ = tm->romaji_pending;
 }
 bool Conversion::Backspace(TextManager *tm) {
     if (state_ == State::Idle || !Consistent(tm)) return false;

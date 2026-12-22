@@ -2,6 +2,7 @@
 #include "game/chat_edit.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
+#include "game/keyboard_keys.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/memory.hpp"
 #include "core/utf.hpp"
@@ -52,7 +53,7 @@ int InsertText(TextManager *tm, char16_t ch, int position) {
 }
 void FinishKey(TextManager *tm) { reinterpret_cast<int (*)(TextManager *, int)>(ChatFinishKey_addr)(tm, 1); }
 Conversion conversion({ValidAddress, RemoveText, InsertText, FinishKey});
-bool editing = false, panel_extended = false;
+bool editing = false, composing = false, panel_extended = false;
 bool (*edit_keys)() = nullptr;
 edit::Request request = edit::Request::None;
 Conversion::Start begin_result = Conversion::Start::NoTarget;
@@ -164,12 +165,18 @@ __attribute__((noinline)) int Wait(void *self) {
     return 0;
 }
 __attribute__((noinline)) int InputChar(TextManager *tm, std::uint16_t ch, int romaji, int combine) {
+    // かなの配列はローマ字の旗を立てずに呼ぶので、どのキーから来たかは戻り番地で見分ける。
+    const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (Paused()) return 0;
     if (!editing) return hook.OriginalFunction<int>(tm, ch, romaji, combine);
-    const auto before = conversion.Before(tm, static_cast<char16_t>(ch));
+    const auto before = conversion.Before(tm, static_cast<char16_t>(ch), {
+        .kana = caller == ChatKanaKey_addr + 4 || caller == ChatKanaKeyAlt_addr + 4 || caller == ChatKanaMark_addr + 4,
+        .romaji = romaji != 0,
+        .compose = composing && Open(),
+    });
     const int result = hook.OriginalFunction<int>(tm, ch, romaji, combine);
-    conversion.After(tm, before);
+    conversion.After(tm, before, result != 0);
     return result;
 }
 __attribute__((noinline)) int Backspace(TextManager *tm, int silent) {
@@ -182,6 +189,7 @@ __attribute__((noinline)) int Backspace(TextManager *tm, int silent) {
 // ここで背面を直せば、どの段でも、配列を作り直した同じフレームの描く前に済む。
 __attribute__((noinline)) int UpdateButtons(std::uint32_t flags) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (editing) keyboard_keys::SkipReleaseWait(flags);
     const int result = hook.OriginalFunction<int>(flags);
     AdjustPanel(editing && Open());
     return result;
@@ -214,9 +222,12 @@ Result Wire() {
         {ChatDeleteRange_addr, ChatDeleteRange_len, ChatDeleteRange_crc32},
         {ChatInsertChar_addr, ChatInsertChar_len, ChatInsertChar_crc32},
         {ChatFinishKey_addr, ChatFinishKey_len, ChatFinishKey_crc32},
+        {ChatKanaKey_addr, ChatKanaKey_len, ChatKanaKey_crc32},
+        {ChatKanaKeyAlt_addr, ChatKanaKeyAlt_len, ChatKanaKeyAlt_crc32},
+        {ChatKanaMark_addr, ChatKanaMark_len, ChatKanaMark_crc32},
         {ChatFindPane_addr, ChatFindPane_len, ChatFindPane_crc32},
     };
-    if (!VerifyNative(checks)) return Result::Unsupported;
+    if (!VerifyNative(checks) || !keyboard_keys::Supported()) return Result::Unsupported;
     const auto result = batch.Wire();
     wired = result == Result::Ok;
     return result;
@@ -281,6 +292,7 @@ void Enable(bool on, bool (*keys)()) {
     editing = on;
     edit_keys = on ? keys : nullptr;
 }
+void Compose(bool on) { composing = on; }
 bool Ready() { return wired; }
 bool Paused() { return chat::Paused(); }
 bool Pending() { return request != Request::None; }
