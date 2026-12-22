@@ -104,6 +104,7 @@ def main() -> int:
         executions.append([str(hidden_exe), str(hidden_arc)])
     run(['tests/host/test_jobs_files.cpp', 'src/core/jobs.cpp', 'src/core/files.cpp', 'src/core/frame.cpp'], 'test_jobs_files')
     run(['tests/host/test_romfs.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp'], 'test_romfs')
+    run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
     item_sources = ['tests/host/test_p3_items.cpp', 'src/game/item_names_parse.cpp', 'src/game/pocket_items.cpp',
                     'src/core/files.cpp', 'src/core/jobs.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', 'src/game/romfs.cpp']
     item_exe = build_exe(item_sources, 'test_p3_items')

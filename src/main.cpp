@@ -6,6 +6,7 @@
 #include "features/pocket_trash/pocket_trash.hpp"
 #include "features/chat/chat_commands.hpp"
 #include "features/drop_item/drop_item.hpp"
+#include "features/kanji/kanji.hpp"
 #include "core/feature.hpp"
 #include "features/menu_screen/menu_screen.hpp"
 #include "features/status/status.hpp"
@@ -21,6 +22,7 @@
 #include "features/room_decorate/room_decorate.hpp"
 #include "features/room_interior/room_interior.hpp"
 #include "game/frame_hook.hpp"
+#include "game/kanji_service.hpp"
 #include "game/memory.hpp"
 #include "features/movement/movement.hpp"
 #include "features/actions/actions.hpp"
@@ -79,6 +81,7 @@ void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
         gohan::features::menu_screen::StopSavingForExit();
         gohan::core::jobs::StopForExit();
+        gohan::game::kanji::StopForExit();
     }
 }
 } // namespace
@@ -114,6 +117,7 @@ int main() {
     features.Add(gohan::features::room_decorate::Feature());
     features.Add(gohan::features::room_interior::Feature());
     features.Add(gohan::features::chat::Feature());
+    features.Add(gohan::features::kanji::Feature());
     features.Add(gohan::features::drop_item::Feature());
     features.Add(gohan::features::player::Feature());
     features.Add(gohan::features::field::Feature());
@@ -136,7 +140,7 @@ int main() {
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
-                          gohan::features::hhd_style::Bindings()}) {
+                          gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
     features.Add(gohan::features::menu_screen::Feature());
