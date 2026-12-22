@@ -4,6 +4,7 @@
 #include "features/hhd_style/rules.hpp"
 #include "game/game_sound.hpp"
 #include "game/player_look.hpp"
+#include "game/style_sound.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panel_input.hpp"
@@ -17,9 +18,7 @@ namespace block = core::input_block;
 namespace button = ui::input::button;
 constexpr const char *Title = "HHD式スタイル変更";
 constexpr unsigned WaitLimit = 180; // 下画面が空くのを待つ上限（6 秒）
-constexpr std::uint32_t SoundOpen = 0x010003C2, SoundTouch = 0x01000398, SoundPick = 0x01000413, SoundColor = 0x01000449;
-constexpr std::uint32_t SoundToHair = 0x01000417, SoundToFace = 0x01000412, SoundMode = 0x010004E1; // SoundMode は両方で重ねる
-constexpr std::uint32_t SoundDecide = 0x0100038F, SoundCancel = 0x01000391, SoundNext = 0x0100039C, SoundPrevious = 0x0100039D;
+using namespace game::style_sound;
 
 block::Owner input_owner;
 bool wired = false, open = false, opened_sound = false;
