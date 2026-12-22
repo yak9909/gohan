@@ -25,7 +25,7 @@ Pixel Project(const Pose &pose, const Lens &lens, float x, float y, float z) {
 
 int main() {
     // ゲームのカメラの形: 縦と横が入れ替わり、奥行きは近い所で 0、遠い所で -1。
-    const float game[4][4] = {{0, 4, 0, 0}, {-2.4f, 0, 0, 0}, {0, 0, 0.0294f, 51.47f}, {0, 0, -1, 0}};
+    const float game[4][4] = {{0, 4, 0, 0}, {-2.4f, 0, 0, 0}, {0, 0, 1.0294f, 51.47f}, {0, 0, -1, 0}};
     Lens lens;
     assert(!lens.Valid() && lens.Read(game) && lens.Valid() && Near(lens.vertical, 4) && Near(lens.horizontal, 2.4f));
     const float menu[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
@@ -34,7 +34,7 @@ int main() {
     // 見る高さの点は、どの向きでも決めた画素に映る。
     for (float yaw : {0.0f, 90.0f, 200.0f}) {
         const auto p = Project({.yaw = yaw, .pitch = 0, .x = 200, .y = 170, .zoom = 0.6f}, lens, 0, EyeHeight, 0);
-        assert(Near(p.x, 200) && Near(p.y, 170) && p.depth < 0 && p.depth > -0.02f);
+        assert(Near(p.x, 200) && Near(p.y, 170) && Near(p.depth, -0.006f, 0.0005f));
     }
     const Pose stand{.yaw = 0, .pitch = 0, .x = 200, .y = 170, .zoom = 0.6f};
     assert(Project(stand, lens, 0, 20, 0).y < 170 && Project(stand, lens, 0, 0, 0).y > 170); // 頭が上
