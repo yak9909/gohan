@@ -150,6 +150,8 @@ void UpdateTiles() {
 // 移動で何も選んでいない時、カーソルを合わせた建物に薄い白を重ねる。
 void UpdateHover() {
     if (mode != Mode::Move || selected >= 0) { hover_shown = -1; return; }
+    // 動かした建物の置き直しを待つ間は光らせない（表は行き先、実体は元の場所なので、同じ種類の別の建物が光る）。
+    if (town::Pending()) { hover_shown = -1; world::Highlight::Clear(); return; }
     const int hovered = Hovered();
     if (hovered == hover_shown) return;
     hover_shown = hovered;
@@ -225,6 +227,7 @@ void StopVisuals() {
     world::UnitCursor::Desired(&owner_token, false, {});
     world::UnitCursor::Release(&owner_token);
     world::Preview::Hide(&owner_token);
+    world::Preview::StopPrefetch();
     world::Highlight::Clear();
     ui::native_panels::Catalog().Close();
     ui::native_panels::Labels().Declare(LabelOwner, {});
@@ -271,6 +274,7 @@ menu::Result Start(bool quiet) {
         Error("別のリストを使用中です");
         return menu::Result::Busy;
     }
+    world::Preview::Prefetch(kinds); // 種類を替えた時に待たないように
     UpdateLabels();
     return menu::Result::Ok;
 }
@@ -412,8 +416,11 @@ bool StepOpen() {
     if (!running) return false;
     if (town::Pending()) {
         const auto o = town::Step();
-        if (!o.pending) AfterChange(o);
-        if (!running) return true; // 読み直しになった: 見た目を止めたこのフレームでは、もう何も作らない
+        if (!o.pending) {
+            AfterChange(o);
+            if (!running) return true; // 読み直しになった: 見た目を止めたこのフレームでは、もう何も作らない
+            Select(mode == Mode::Remove ? Hovered() : selected); // 置き直した実体で光とカーソルを取り直す
+        }
     }
     if (game::field_camera::LostReason() != game::field_camera::Lost::None) {
         const auto why = game::field_camera::LostReason();

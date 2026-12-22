@@ -83,6 +83,16 @@ int main() {
     assert(engine.RequestClose(now));
     frame(1016, menu::key::A);
     assert(translations == 1 && last_x == 5 && last_z == 0 && blocked());
+    // 1 フレームが長い所でも、同じ時間に同じだけ動く（16 ms ごとに 1 回分、まとめるのは 4 回分まで）。
+    frame(1049, menu::key::A); assert(translations == 2 && last_x == 10.3125f);
+    frame(1057, menu::key::A); assert(translations == 3 && last_x == 2.5f);
+    frame(1557, menu::key::A); assert(translations == 4 && last_x == 20);
+    frame(1573, 0); assert(translations == 4 && !blocked());
+    frame(1973, menu::key::A); assert(translations == 5 && last_x == 5); // 押し直しは 1 回分から
+    // 向きを入れていない間も時間は進める（後から入れた時に跳ばない）。
+    input.buttons = 0; frame(1989, menu::key::A); assert(last_x == 0);
+    input.buttons = menu::key::Right; frame(2005, menu::key::A); assert(last_x == 5);
+    translations = 1; now = 1016;
     frame(1032, 0); assert(translations == 1 && !blocked());
     digging = true; frame(1048, menu::key::A); assert(translations == 1);
     digging = false;

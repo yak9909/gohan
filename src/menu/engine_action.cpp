@@ -222,6 +222,7 @@ void Engine::RunTrigger(u16 item, u32 input, u32 now) {
             result = t.run();
         }
     }
+    if (result == Result::Told) return;
     Notice notice;
     if (result == Result::Ok) {
         st.feedback = true; // 数フレームの間「OK」を見せる

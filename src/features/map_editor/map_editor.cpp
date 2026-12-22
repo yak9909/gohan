@@ -324,6 +324,14 @@ void DrawPickBar() {
     ui::pick_bar::Show(progress, px, py);
 }
 
+// 範囲の枠を今の選択に合わせる（運んでいる間は行き先）。
+void UpdateFrame() {
+    rules::Cell a, b;
+    bool markers = false;
+    const bool frame = mode == Mode::Select && touch.Frame(vx, vy, a, b, markers);
+    Board().SetFrame(frame, a.x, a.y, b.x, b.y, markers);
+}
+
 void MoveView(int dx, int dy) {
     int x = vx + dx, y = vy + dy;
     rules::ClampView(bounds, x, y);
@@ -336,10 +344,11 @@ void StopVisuals() {
     world::UnitCursor::Release(&owner_token);
     world::FgobjDrawHook::ClearTint(&owner_token);
     world::MapClones::Hide(&owner_token); // 体とヒープは数フレーム後に返す
-    // 運んでいた物は元のマスへ戻して見せる（何も書いていないので、盤面のコマを集め直すだけ）。一覧は退場の間に盤面が閉じる。
+    // 運んでいた物は元のマスへ戻して見せる（何も書いていないので、盤面のコマと枠を元に戻すだけ）。一覧は退場の間に盤面が閉じる。
     if (touch.Carrying() != Touch::Carry::None) {
         touch.CancelCarry();
         CollectChips();
+        UpdateFrame();
     }
     Panel().Close(); // 退場のアニメの後に片付けて下画面を返す
     touch.Reset();
@@ -492,10 +501,7 @@ bool StepOpen() {
         int x, y;
         const bool held = touch.ListHeld(x, y);
         Board().SetModeInput(unsigned(mode), held, x, y);
-        rules::Cell a, b;
-        bool markers = false;
-        const bool frame = mode == Mode::Select && touch.Frame(vx, vy, a, b, markers);
-        Board().SetFrame(frame, a.x, a.y, b.x, b.y, markers);
+        UpdateFrame();
     }
     UpdateLabel();
     PublishCursor();

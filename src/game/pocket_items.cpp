@@ -10,7 +10,7 @@ int FindPocketSlot(const PocketAccess &access, generated::AcnlPlayerInventoryFin
     return -1;
 }
 Result AddPocket(const PocketAccess &access, std::uint16_t id, HiddenMode mode, int *out) {
-    if (id > 0x7FFF) return Result::Failed;
+    if (id > 0x7FFF || id == EmptyPocketItem) return Result::Failed;
     auto *player = access.player();
     if (!player) return Result::NotReady;
     const auto slot = FindPocketSlot(access, *player, mode);
