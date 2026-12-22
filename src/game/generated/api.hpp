@@ -28,6 +28,7 @@ struct ItemID;
 struct ItemParamRecord;
 struct AcnlFurnitureLifecyclePrefix_F016;
 struct AcnlFurniturePlacementRecord_F016;
+struct PlayerLookRecord;
 struct AcnlPlayerSave;
 struct AcnlGardenSavePrefix;
 struct AcnlItemDragIconNodeF009;
@@ -47,6 +48,8 @@ struct AcnlUiPoint2I;
 struct AcnlUiPoint3F005;
 struct AcnlUiRectF005;
 struct ArcResAccReader;
+struct BankTable;
+struct BankHandle;
 struct ItemSelectNameWindow;
 struct NwLytDrawInfoVtable;
 struct NwFontCharWidths;
@@ -86,6 +89,8 @@ struct DragIconGroupSetupParams;
 struct DropData;
 struct FgobjDrawFuncPmf;
 struct FgobjObject;
+struct GfxCamera;
+struct GfxRenderContext;
 struct GohanNativeDate;
 struct InstSelect8;
 struct NwFontCmapScanPair;
@@ -107,6 +112,10 @@ struct NwLytTexCoordGen;
 struct NwLytTexSrt;
 struct NwLytTextBox;
 struct NwLytTextBoxVtable;
+struct PlayerFaceSlot;
+struct PlayerHeadSlot;
+struct PlayerModel;
+struct PlayerPartBanks;
 struct RoomCameraInterpolation16;
 struct RoomCameraProfile20;
 struct ScriptWordFix38;
@@ -512,11 +521,33 @@ enum AcnlFurnitureState_F016 : std::uint32_t
 };
 static_assert(sizeof(AcnlFurnitureState_F016) == 4);
 
+#pragma pack(push, 1)
+struct PlayerLookRecord
+{
+  std::uint8_t hair_style;
+  std::uint8_t hair_color;
+  std::uint8_t face;
+  std::uint8_t eye_color;
+  std::uint8_t tan;
+  std::uint8_t unk_5;
+  struct ItemID outfit[8];
+  std::uint8_t unk_26;
+};
+#pragma pack(pop)
+
 #pragma pack(push, 4)
 
 struct AcnlPlayerSave
 {
-  std::uint8_t unk_0[27532];
+  std::uint8_t unk_0[4];
+  struct PlayerLookRecord look;
+  std::uint8_t unk_2B[21613];
+  std::uint8_t mii[168];
+  std::uint8_t unk_5540[122];
+  std::uint8_t gender_flags;
+  std::uint8_t unk_55BB[339];
+  std::uint8_t mii_mask_flags;
+  std::uint8_t unk_570F[5245];
   AcnlEncryptedValueF010 bank;          
   std::uint8_t unk_6B94[8];
   AcnlEncryptedValueF010 medals;        
@@ -814,6 +845,24 @@ struct ArcResAccReader
 typedef std::uint32_t u32;
 
 typedef int BOOL;
+
+#pragma pack(push, 2)
+struct BankTable
+{
+  void *vtbl;
+  unsigned int slot_count;
+  std::uint16_t used_count;
+  std::int16_t last_index;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct BankHandle
+{
+  struct BankTable *table;
+  int index;
+};
+#pragma pack(pop)
 
 #pragma pack(push, 2)
 struct ItemSelectNameWindow
@@ -1513,6 +1562,37 @@ struct FgobjObject
 #pragma pack(pop)
 
 #pragma pack(push, 2)
+struct GfxCamera
+{
+  std::uint8_t unk_0[328];
+  float view[3][4];
+  std::uint8_t unk_178[48];
+  float projection[4][4];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct GfxRenderContext
+{
+  std::uint8_t unk_0[8];
+  void *unk_8;                          
+  std::uint8_t unk_C[16];
+  int unk_1C;                           
+  void *material;                       
+  void *prev_material;                  
+  struct GfxCamera *camera;
+  std::uint8_t unk_2C[20];
+  std::uint8_t light_state[96];
+  void *fog;
+  void *unk_A4;
+  std::uint8_t unk_A8[16];
+  int unk_B8;
+  std::uint8_t unk_BC[68];
+  unsigned int state_keys[11];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
 struct GohanNativeDate
 {
   int year;
@@ -1817,6 +1897,101 @@ struct NwLytTextBoxVtable
   void ( *free_string_buffer)(NwLytTextBox *textbox);
   void *unk_78;
   void *unk_7C;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct PlayerFaceSlot
+{
+  std::uint8_t unk_0[20];
+  std::uint8_t loader[264];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct PlayerHeadSlot
+{
+  std::uint8_t unk_0[36];
+  std::uint8_t swap_count;           
+  std::uint8_t unk_25[3];
+  std::uint8_t loading_key[20];      
+  std::uint8_t loading;              
+  std::int8_t defer_flag;             
+  std::uint8_t load_result;          
+  std::uint8_t unk_3F;
+  std::uint8_t loaded_keys[2][20];
+  std::uint8_t unk_68[564];
+  struct PlayerFaceSlot *face_slot_a;   
+  struct PlayerFaceSlot *face_slot_b;   
+  std::uint8_t unk_2A4[628];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+struct PlayerModel
+{
+  void *vtbl;
+  std::uint8_t unk_4[116];
+  std::uint8_t body_node[204];
+  struct BankHandle body;
+  struct BankHandle face_a;
+  struct BankHandle face_b;
+  struct BankHandle head;
+  struct BankHandle part_356;
+  struct BankHandle part_364;
+  struct BankHandle part_372;
+  struct BankHandle part_380;
+  struct BankHandle part_388;
+  struct BankHandle part_396;
+  struct BankHandle part_404;
+  struct BankHandle part_412;
+  struct BankHandle part_420;
+  struct BankHandle part_428;
+  struct BankHandle part_436;
+  std::uint8_t unk_1BC[4];
+  int tan;                              
+  struct PlayerLookRecord *look;
+  std::uint8_t state_flags;          
+  std::uint8_t unk_1C9[55];
+  struct ItemID outfit[8];
+  std::uint8_t unk_220[4];
+  std::uint8_t hair_style;
+  std::uint8_t unk_225[3];
+  unsigned int hair_color;
+  unsigned int eye_color;
+  std::uint8_t unk_230[12];
+  float unk_23C;
+  float unk_240;
+  std::uint8_t unk_244[44];
+};
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct PlayerPartBanks
+{
+  struct BankTable body;
+  std::uint8_t unk_C[144];
+  struct BankTable face;
+  std::uint8_t unk_A8[3980];
+  struct BankTable head;
+  std::uint8_t unk_1040[9132];
+  struct BankTable bank_13292;
+  std::uint8_t unk_33F8[8376];
+  struct BankTable bank_21680;
+  std::uint8_t unk_54BC[8656];
+  struct BankTable bank_30348;
+  std::uint8_t unk_7698[8656];
+  struct BankTable bank_39016;
+  std::uint8_t unk_9874[8348];
+  struct BankTable bank_47376;
+  std::uint8_t unk_B91C[4484];
+  struct BankTable bank_51872;
+  std::uint8_t unk_CAAC[8740];
+  struct BankTable bank_60624;
+  std::uint8_t unk_ECDC[15516];
+  struct BankTable bank_76152;
+  std::uint8_t unk_12984[284];
+  struct BankTable bank_76448;
 };
 #pragma pack(pop)
 
@@ -2230,7 +2405,7 @@ inline constexpr std::uintptr_t fgobj_DrawCallbackLayer1_addr = 0x0059BFEC;
 // プロトタイプ未設定
 inline constexpr std::uintptr_t fgobj_DrawList_addr = 0x0059A918;
 
-// プロトタイプ未設定
+using Scene_SubmitNode_t = int (*)(void *nodeHolder, int sceneIndex);
 inline constexpr std::uintptr_t Scene_SubmitNode_addr = 0x004ED630;
 
 using SsysMaLayoutNode_FindPicture_t = NwLytPicture * (*)(SsysMaLayoutNode *node, const char *name);
@@ -2257,7 +2432,7 @@ inline constexpr std::uintptr_t ItemName_ResolvePhrase_addr = 0x0056D274;
 using script_WordRes_Ctor_t = void * (*)(void *self, const std::uint16_t *text);
 inline constexpr std::uintptr_t script_WordRes_Ctor_addr = 0x005FC344;
 
-// プロトタイプ未設定
+using vc_A_GETONLINEPLAYERINDEX_t = int (*)();
 inline constexpr std::uintptr_t vc_A_GETONLINEPLAYERINDEX_addr = 0x00305F6C;
 
 // プロトタイプ未設定
@@ -3208,8 +3383,62 @@ inline constexpr std::uintptr_t Field_GetMapManager_addr = 0x006A53DC;
 using AcFtr_FindCurrentAnchor_t = int (*)(const AcnlFurnitureLifecyclePrefix_F016 *actor, int *x, int *z, const float *positionOverride, const std::uint16_t *rotation);
 inline constexpr std::uintptr_t AcFtr_FindCurrentAnchor_addr = 0x00750A38;
 
-// プロトタイプ未設定
+using vc_UPDATE_t = void (*)(void *player);
 inline constexpr std::uintptr_t vc_UPDATE_addr = 0x00689DDC;
+
+using PlayerModel_ctor_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t PlayerModel_ctor_addr = 0x001D3854;
+
+using PlayerModel_dtor_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t PlayerModel_dtor_addr = 0x001D3980;
+
+using PlayerModel_CreateStep_t = int (*)(struct PlayerModel *pm, const struct PlayerLookRecord *look, int isBoy, int a4, int miiMask, int bothFaces, int onlineIndex);
+inline constexpr std::uintptr_t PlayerModel_CreateStep_addr = 0x001CF0D8;
+
+using PlayerModel_SetMatrix_t = int (*)(struct PlayerModel *pm, const float *mtx3x4);
+inline constexpr std::uintptr_t PlayerModel_SetMatrix_addr = 0x001CEC10;
+
+using PlayerModel_CalcAnim_t = unsigned int (*)(struct PlayerModel *pm, int updateBody, int a3);
+inline constexpr std::uintptr_t PlayerModel_CalcAnim_addr = 0x001CE8D8;
+
+using PlayerModel_UpdateAnims_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t PlayerModel_UpdateAnims_addr = 0x001D2BE8;
+
+using PlayerModel_UpdateWorld_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t PlayerModel_UpdateWorld_addr = 0x001D33FC;
+
+using PlayerModel_UpdateAndQueueParts_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t PlayerModel_UpdateAndQueueParts_addr = 0x001D2CCC;
+
+using HumanModel_DestroyBody_t = int (*)(struct PlayerModel *pm);
+inline constexpr std::uintptr_t HumanModel_DestroyBody_addr = 0x001AC1E8;
+
+using BankTable_Acquire_t = int (*)(struct BankTable *table, struct BankHandle *handle);
+inline constexpr std::uintptr_t BankTable_Acquire_addr = 0x002137CC;
+
+using BankTable_Release_t = int (*)(struct BankTable *table, struct BankHandle *handle);
+inline constexpr std::uintptr_t BankTable_Release_addr = 0x002138FC;
+
+using PlayerFaceSlot_RequestLoad_t = int (*)(struct PlayerFaceSlot *slot, const struct PlayerLookRecord *look, int isBoy, int variant);
+inline constexpr std::uintptr_t PlayerFaceSlot_RequestLoad_addr = 0x002711AC;
+
+using PlayerFaceSlot_Unload_t = int (*)(struct PlayerFaceSlot *slot);
+inline constexpr std::uintptr_t PlayerFaceSlot_Unload_addr = 0x002711A4;
+
+using Render_BeginMenuScene_t = void (*)();
+inline constexpr std::uintptr_t Render_BeginMenuScene_addr = 0x004EF5DC;
+
+using Render_EndMenuScene_t = void (*)();
+inline constexpr std::uintptr_t Render_EndMenuScene_addr = 0x004EF27C;
+
+using gfx_RenderContext_BindCamera_t = void (*)(struct GfxRenderContext *ctx, struct GfxCamera *camera, int force);
+inline constexpr std::uintptr_t gfx_RenderContext_BindCamera_addr = 0x00494D3C;
+
+using LightState_Reset_t = int (*)(void *lightState);
+inline constexpr std::uintptr_t LightState_Reset_addr = 0x0049AE18;
+
+using Mem_CopyBytes_t = unsigned int (*)(void *dst, const void *src, unsigned int bytes);
+inline constexpr std::uintptr_t Mem_CopyBytes_addr = 0x0012EC54;
 
 using g_ParentHeap_t = void **;
 inline constexpr std::uintptr_t g_ParentHeap_addr = 0x0094CC48;
@@ -3421,6 +3650,30 @@ inline constexpr std::uintptr_t g_BsMenuRoomLightSwitch_addr = 0x0094A02C;
 using g_BsCharRoomViewMgr_t = T022_RoomViewSurfacePrefix *;
 inline constexpr std::uintptr_t g_BsCharRoomViewMgr_addr = 0x00948DEC;
 
+using g_BsPlayerMgr_t = void *;
+inline constexpr std::uintptr_t g_BsPlayerMgr_addr = 0x0094A374;
+
+using g_EmptyItem_t = ItemID;
+inline constexpr std::uintptr_t g_EmptyItem_addr = 0x00955FF4;
+
+using g_RenderActiveScene_t = std::uint8_t;
+inline constexpr std::uintptr_t g_RenderActiveScene_addr = 0x0094CA2C;
+
+using g_RenderContext_t = GfxRenderContext *;
+inline constexpr std::uintptr_t g_RenderContext_addr = 0x0094CA44;
+
+using g_CurrentSceneCamera_t = GfxCamera *;
+inline constexpr std::uintptr_t g_CurrentSceneCamera_addr = 0x0094CA58;
+
+using g_GfxColorWriteAccess_t = unsigned int;
+inline constexpr std::uintptr_t g_GfxColorWriteAccess_addr = 0x0096F088;
+
+using g_GfxDepthReadAccess_t = unsigned int;
+inline constexpr std::uintptr_t g_GfxDepthReadAccess_addr = 0x0096F08C;
+
+using g_GfxDepthWriteAccess_t = unsigned int;
+inline constexpr std::uintptr_t g_GfxDepthWriteAccess_addr = 0x0096F090;
+
 inline constexpr std::uintptr_t g3d_FuncNode_vtable = 0x008FCF10;
 
 inline constexpr std::uintptr_t sead_SafeStringBase_char_vtable = 0x008FEC00;
@@ -3444,6 +3697,12 @@ inline constexpr std::uintptr_t ChangeStockItem_vtable = 0x008EAB34;
 inline constexpr std::uintptr_t BsMenuRoomLightSwitch_vtable = 0x008EF3A8;
 
 inline constexpr std::uintptr_t BsCharRoomViewMgr_vtable = 0x008EC71C;
+
+inline constexpr std::uintptr_t nw_gfx_AmbientLight_vtable = 0x008FB6B4;
+
+inline constexpr std::uintptr_t nw_gfx_FragmentLight_vtable = 0x008FB7A4;
+
+inline constexpr std::uintptr_t nw_gfx_HemiSphereLight_vtable = 0x008FB8FC;
 
 inline constexpr std::uintptr_t TabChangeState_addr = 0x0081B41C;
 inline constexpr std::uint32_t TabChangeState_len = 16;
@@ -3564,6 +3823,10 @@ inline constexpr std::uint32_t RoomCameraControl_crc32 = 0x2F862E7F;
 inline constexpr std::uintptr_t EditorFadeDraw_addr = 0x004D7174;
 inline constexpr std::uint32_t EditorFadeDraw_len = 4;
 inline constexpr std::uint32_t EditorFadeDraw_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t LateDraw_addr = 0x004EF1B0;
+inline constexpr std::uint32_t LateDraw_len = 4;
+inline constexpr std::uint32_t LateDraw_crc32 = 0x38073BAC;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;
@@ -4340,5 +4603,21 @@ inline constexpr std::uint32_t RoomCopyCall0_crc32 = 0x25180375;
 inline constexpr std::uintptr_t RoomCopyCall1_addr = 0x004E8650;
 inline constexpr std::uint32_t RoomCopyCall1_len = 4;
 inline constexpr std::uint32_t RoomCopyCall1_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t PlayerCloneCall0_addr = 0x001CF0D8;
+inline constexpr std::uint32_t PlayerCloneCall0_len = 4;
+inline constexpr std::uint32_t PlayerCloneCall0_crc32 = 0x2C02FA11;
+
+inline constexpr std::uintptr_t PlayerCloneCall1_addr = 0x001D2CCC;
+inline constexpr std::uint32_t PlayerCloneCall1_len = 4;
+inline constexpr std::uint32_t PlayerCloneCall1_crc32 = 0x8E0D96D7;
+
+inline constexpr std::uintptr_t PlayerCloneCall2_addr = 0x002138FC;
+inline constexpr std::uint32_t PlayerCloneCall2_len = 4;
+inline constexpr std::uint32_t PlayerCloneCall2_crc32 = 0xC31DF273;
+
+inline constexpr std::uintptr_t PlayerCloneCall3_addr = 0x0049AE18;
+inline constexpr std::uint32_t PlayerCloneCall3_len = 4;
+inline constexpr std::uint32_t PlayerCloneCall3_crc32 = 0x2893278E;
 
 } // namespace gohan::game::generated

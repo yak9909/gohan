@@ -8,16 +8,16 @@
 // 1 枠でも返し忘れると、部屋を移る時に管理役が永久に待ち、ロードが終わらない。必ず Release で返す（印だけ消すのも駄目）。
 namespace gohan::game::player_banks {
 using namespace generated;
-// 管理役の中の、種類ごとの表の位置。
-inline constexpr unsigned BanksInManager = 24, Body = 0, Face = 156, Head = 4148;
-inline constexpr unsigned SlotsInTable = 12, FaceSlotBytes = 284, HeadSlotBytes = 1304;
-static_assert(sizeof(BankHandle) == 8 && sizeof(BankTable) == 12 && sizeof(PlayerFaceSlot) == FaceSlotBytes);
+inline constexpr unsigned BanksInManager = 24; // 管理役の中の、種類ごとの表の並び
+using Bank = BankTable PlayerPartBanks::*;
+static_assert(sizeof(BankHandle) == 8 && sizeof(BankTable) == 12 && sizeof(PlayerFaceSlot) == 284 && sizeof(PlayerHeadSlot) == 1304);
+static_assert(offsetof(PlayerPartBanks, face) == 156 && offsetof(PlayerPartBanks, head) == 4148 && offsetof(PlayerPartBanks, bank_76448) == 76448);
 
 inline std::uintptr_t Manager() { return reinterpret_cast<std::uintptr_t>(*reinterpret_cast<g_BsPlayerMgr_t *>(g_BsPlayerMgr_addr)); }
-inline BankTable *Table(std::uintptr_t manager, unsigned offset) { return reinterpret_cast<BankTable *>(manager + BanksInManager + offset); }
-inline PlayerFaceSlot *FaceSlot(BankTable *table, unsigned index) {
-    return reinterpret_cast<PlayerFaceSlot *>(reinterpret_cast<std::uintptr_t>(table) + SlotsInTable + FaceSlotBytes * index);
-}
+inline BankTable *Table(std::uintptr_t manager, Bank bank) { return &(reinterpret_cast<PlayerPartBanks *>(manager + BanksInManager)->*bank); }
+// 枠は表のすぐ後ろに並ぶ。
+inline PlayerFaceSlot *FaceSlot(BankTable *faces, int index) { return reinterpret_cast<PlayerFaceSlot *>(faces + 1) + index; }
+inline PlayerHeadSlot *HeadSlot(BankTable *heads, int index) { return reinterpret_cast<PlayerHeadSlot *>(heads + 1) + index; }
 inline bool Holds(const BankTable *table, const BankHandle &handle) {
     return handle.table == table && unsigned(handle.index) < table->slot_count;
 }
@@ -27,7 +27,7 @@ inline bool Release(BankTable *table, BankHandle &handle) {
 }
 // 顔は、読み込みを先に止める。
 inline void CancelFace(BankTable *table, const BankHandle &handle) {
-    if (Holds(table, handle)) reinterpret_cast<PlayerFaceSlot_Unload_t>(PlayerFaceSlot_Unload_addr)(FaceSlot(table, unsigned(handle.index)));
+    if (Holds(table, handle)) reinterpret_cast<PlayerFaceSlot_Unload_t>(PlayerFaceSlot_Unload_addr)(FaceSlot(table, handle.index));
 }
 // 自分の通信番号のセーブ。よその村へ来ている時は、ヒープでなく固定の領域にある。
 inline AcnlPlayerSave *OwnSave() {

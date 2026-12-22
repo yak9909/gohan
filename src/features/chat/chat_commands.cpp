@@ -12,6 +12,7 @@
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
 #include "menu/notice.hpp"
+#include "menu/open_request.hpp"
 #include "menu_ids.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
@@ -34,7 +35,6 @@ constexpr const char *ScreenText = "画面が変わったか、操作できな�
 constexpr const char *RangeText = "日時が範囲外か、通信中のため変更できません。日付は2012年から2050年です。";
 constexpr const char *FormatText = "コマンドの書式が違います。listで一覧を開けます。";
 constexpr const char *OtherListText = "別のリストを使用中です。";
-constexpr const char *NotYetText = "このコマンドはまだ使えません。";
 constexpr std::uint32_t ScreenOwner = 1u << 4; // 時刻の窓の間の下画面の持ち主
 constexpr std::uint32_t ClosetOwner = 1u << 5; // クローゼットの間の下画面の持ち主
 constexpr unsigned PageItems = 254;           // 旧版の一覧の 256 行から「前の候補」「次の候補」を除いた数
@@ -386,7 +386,9 @@ void Run(const Command &command) {
     case Kind::Weather:
         if (game::cheats::WriteWeather(command.weather) != game::Result::Ok) Error("天気の処理が競合しています。");
         break;
-    case Kind::Style: Error(NotYetText); break;
+    case Kind::Style: // チャットは、画面が下画面を借りる時に閉じる
+        if (!menu::PostOpen(menu::MenuId::PlayerStyleHhd)) Error(BusyText);
+        break;
     case Kind::TimeMenu:
         // チャットを閉じ（取消の結果）、閉じ終わって地図が戻ってから時刻の窓を開く。
         if (!game::chat::Open()) { Error(ScreenText); break; }

@@ -63,6 +63,11 @@ int main() {
     for (int i = 0; i < 60; ++i) p.Idle(now += 33);
     assert(p.Scroll() == HairPager::Width * 2);
 
+    // 複製は、倒し切って 1 秒に 240 度。遊びの中と、間が空いた時は回らない。
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    assert(near(Turned(0, 1, 100), 24) && near(Turned(0, -1, 100), 336) && near(Turned(350, 2, 100), 14) && near(Turned(0, 0.5f, 100), 12));
+    assert(Turned(5, 0.1f, 100) == 5 && Turned(5, 1, 500) == 5);
+
     // 押した形から始まり、元の形で終わる。
     using namespace tables;
     for (const auto *press : {&CellPress, &SwatchPress, &ButtonPress})

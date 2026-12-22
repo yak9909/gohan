@@ -14,13 +14,13 @@ constexpr unsigned QuietFrames = 4;   // 積むのをやめてから片付ける
 constexpr int AnyPlayer = 4;          // 人形（通信のプレイヤーでない）の番号
 
 // 体 1 つが借りる枠と、返す順。顔と体は片付け方が違うので別。
-struct Part { unsigned bank; BankHandle PlayerModel::*handle; };
-constexpr Part Parts[] = {{60624, &PlayerModel::part_404}, {51872, &PlayerModel::part_396}, {47376, &PlayerModel::part_388},
-                          {39016, &PlayerModel::part_380}, {30348, &PlayerModel::part_372}, {21680, &PlayerModel::part_356},
-                          {13292, &PlayerModel::part_364}, {Head, &PlayerModel::head}};
-constexpr Part FaceParts[] = {{Face, &PlayerModel::face_a}, {Face, &PlayerModel::face_b}};
-constexpr Part LateParts[] = {{76448, &PlayerModel::part_436}, {76448, &PlayerModel::part_428}, {76152, &PlayerModel::part_420},
-                              {76152, &PlayerModel::part_412}};
+struct Part { Bank bank; BankHandle PlayerModel::*handle; };
+constexpr Part Parts[] = {{&PlayerPartBanks::bank_60624, &PlayerModel::part_404}, {&PlayerPartBanks::bank_51872, &PlayerModel::part_396}, {&PlayerPartBanks::bank_47376, &PlayerModel::part_388},
+                          {&PlayerPartBanks::bank_39016, &PlayerModel::part_380}, {&PlayerPartBanks::bank_30348, &PlayerModel::part_372}, {&PlayerPartBanks::bank_21680, &PlayerModel::part_356},
+                          {&PlayerPartBanks::bank_13292, &PlayerModel::part_364}, {&PlayerPartBanks::head, &PlayerModel::head}};
+constexpr Part FaceParts[] = {{&PlayerPartBanks::face, &PlayerModel::face_a}, {&PlayerPartBanks::face, &PlayerModel::face_b}};
+constexpr Part LateParts[] = {{&PlayerPartBanks::bank_76448, &PlayerModel::part_436}, {&PlayerPartBanks::bank_76448, &PlayerModel::part_428}, {&PlayerPartBanks::bank_76152, &PlayerModel::part_420},
+                              {&PlayerPartBanks::bank_76152, &PlayerModel::part_412}};
 // 管理役が毎フレーム集める、描く部品の表: 8 本、7 件ずつと、その数。
 constexpr unsigned QueueAt = 76768, QueueBytes = 32, Queues = 8, QueueMax = 7, QueueCount = 28;
 
@@ -69,7 +69,7 @@ struct Body {
         for (const auto &part : FaceParts) release(part);
         for (const auto &part : LateParts) release(part);
         CALL(HumanModel_DestroyBody)(&model);
-        release({player_banks::Body, &PlayerModel::body});
+        release({&PlayerPartBanks::body, &PlayerModel::body});
         if (!done) return false;
         CALL(PlayerModel_dtor)(&model);
         model = {};
@@ -90,8 +90,8 @@ Settings settings;
 draw::Parts parts;
 
 bool BanksHaveRoom() {
-    struct Need { unsigned bank, count; };
-    constexpr Need Needs[] = {{0, 1}, {156, 2}, {4148, 1}, {13292, 1}, {21680, 1}, {30348, 1}, {39016, 1}, {47376, 1}, {51872, 1}, {60624, 1}, {76152, 2}, {76448, 2}};
+    struct Need { Bank bank; unsigned count; };
+    constexpr Need Needs[] = {{&PlayerPartBanks::body, 1}, {&PlayerPartBanks::face, 2}, {&PlayerPartBanks::head, 1}, {&PlayerPartBanks::bank_13292, 1}, {&PlayerPartBanks::bank_21680, 1}, {&PlayerPartBanks::bank_30348, 1}, {&PlayerPartBanks::bank_39016, 1}, {&PlayerPartBanks::bank_47376, 1}, {&PlayerPartBanks::bank_51872, 1}, {&PlayerPartBanks::bank_60624, 1}, {&PlayerPartBanks::bank_76152, 2}, {&PlayerPartBanks::bank_76448, 2}};
     for (const auto &need : Needs)
         if (const auto *table = Table(place.manager, need.bank); table->used_count + need.count > table->slot_count) return false;
     return true;

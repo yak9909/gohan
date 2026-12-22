@@ -602,6 +602,11 @@ void TestModeAndGroup() {
     h->Release();
     h->Push(key::ZL | key::A);
     assert(!e.State(a).mode_active);
+    // ほかの機能からの頼みは、開くだけで閉じない。
+    const int opened = g.ed_open[0], closed = g.ed_close[0];
+    e.OpenMode(a, h->now);
+    e.OpenMode(a, h->now);
+    assert(e.State(a).mode_active && g.ed_open[0] == opened + 1 && g.ed_close[0] == closed);
 }
 
 void TestStateGroup() {

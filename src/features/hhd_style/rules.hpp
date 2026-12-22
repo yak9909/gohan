@@ -5,7 +5,7 @@
 #include <initializer_list>
 #include <utility>
 
-// スタイル変更の画面の、ゲームに触れない規則: 触れた的と、髪のページの送り。
+// スタイル変更の画面の、ゲームに触れない規則: 触れた的と、髪のページの送りと、複製の回り方。
 namespace gohan::features::hhd_style {
 namespace tables = game::style::tables;
 using game::style::Target, game::style::HairPages;
@@ -24,6 +24,14 @@ inline Target Hit(int x, int y, bool hair_mode) {
                            find(Target::Skin, Skins, SkinRect)})
         if (hit.kind) return hit;
     return {};
+}
+
+// スライドパッドの横 slide（-1〜1）で ms だけ回した後の向き（0〜360 度）。倒した量に比例し、倒し切って 1 秒に 240 度。
+inline float Turned(float yaw, float slide, std::uint32_t ms) {
+    constexpr float Speed = 240.0f, Dead = 16.0f / 156.0f;
+    if (ms >= 500 || std::fabs(slide) < Dead) return yaw; // 間が空いた時は飛ばさない
+    yaw += Speed * std::fmax(-1.0f, std::fmin(slide, 1.0f)) * float(ms) / 1000.0f;
+    return yaw - 360.0f * std::floor(yaw / 360.0f);
 }
 
 // 髪のページ。指で引いた所で止まり（ページへは吸い付かない）、L/R と端のタップは隣のページへ滑る。

@@ -16,9 +16,9 @@ using Context = GfxRenderContext;
 static_assert(offsetof(Context, material) == 32 && offsetof(Context, camera) == 40 && offsetof(Context, light_state) == 64 &&
               offsetof(Context, fog) == 160 && offsetof(Context, unk_A4) == 164 && offsetof(Context, unk_B8) == 184 && offsetof(Context, state_keys) == 256);
 static_assert(offsetof(GfxCamera, view) == 328 && offsetof(GfxCamera, projection) == 424);
-constexpr unsigned LastNode = 28, LastMaterial = 36; // 文脈の中: 前に送ったノードと材質。0 にすると送り直す
+static_assert(offsetof(Context, unk_1C) == 28 && offsetof(Context, prev_material) == 36);
+constexpr std::uintptr_t SceneContexts = 0x009C3098, DrawContext = 0x0094CA48; // Scene ごとの描画の文脈の表と、描画の入れ物
 constexpr unsigned LightSets = 144;                  // 光の状態の中: 光の組 4 本の表
-constexpr unsigned ActiveCamera = 164;               // 文脈の中: 光の向きを直すのに使うカメラ
 constexpr unsigned NodeModelView = 444;              // 法線の向きに使う行列（3×4）
 bool visible = false;
 Parts parts;
@@ -108,15 +108,15 @@ struct Lights {
 // 光の状態を初めに戻し、次の材質で送り直させる。一緒に消える 3 つの欄は元へ戻す。
 void ResetLights(Context &ctx) {
     auto *const fog = ctx.fog;
-    auto *const active = ctx.unk_A4;
+    auto *const active = ctx.unk_A4; // 光の向きを直すのに使うカメラ
     const auto tail = ctx.unk_B8;
     CALL(LightState_Reset)(ctx.light_state);
     ctx.fog = fog;
     ctx.unk_A4 = active;
     ctx.unk_B8 = tail;
 }
-void ForgetNode(Context &ctx) { Word(reinterpret_cast<std::uintptr_t>(&ctx) + LastNode) = 0; }
-void ForgetMaterial(Context &ctx) { Word(reinterpret_cast<std::uintptr_t>(&ctx) + LastMaterial) = 0; }
+void ForgetNode(Context &ctx) { ctx.unk_1C = 0; } // 前に送ったノード。0 にすると送り直す
+void ForgetMaterial(Context &ctx) { ctx.prev_material = nullptr; }
 
 // 描く間だけ光・法線の行列・カメラを差し替える。作った所で替え、壊れる所で必ず戻す。
 class Swap {
@@ -217,10 +217,10 @@ void DrawLayer(std::uintptr_t node, unsigned layer, void *draw_context) {
 void Draw(std::uint32_t scene_context) {
     if (!visible) return;
     // 世界（Scene 0）か、メニューの 3D（Scene 1）の、今のカメラで描き終えた所だけ。
-    const auto *scenes = reinterpret_cast<const std::uint32_t *>(g_SceneContexts_addr);
+    const auto *scenes = reinterpret_cast<const std::uint32_t *>(SceneContexts);
     const unsigned active = *reinterpret_cast<const std::uint8_t *>(g_RenderActiveScene_addr);
     if (active > 1 || scene_context != scenes[active]) return;
-    const auto draw_context = Word(g_DrawContext_addr);
+    const auto draw_context = Word(DrawContext);
     if (!Heap(draw_context)) return;
     const auto address = Word(draw_context + 8);
     if (!Heap(address) || address != Word(g_RenderContext_addr)) return;
@@ -228,7 +228,7 @@ void Draw(std::uint32_t scene_context) {
     auto *scene_camera = ctx.camera;
     if (!Heap(Lights::Address(scene_camera)) || scene_camera != *reinterpret_cast<g_CurrentSceneCamera_t *>(g_CurrentSceneCamera_addr)) return;
     if (active == 0) lens.Read(scene_camera->projection);
-    if (!alpha || !lens.Valid() || !Heap(Word(std::uintptr_t(address) + ActiveCamera))) return;
+    if (!alpha || !lens.Valid() || !Heap(Lights::Address(ctx.unk_A4))) return;
     clone_math::View(camera.view);
     clone_math::Projection(lens, pose, camera.projection);
     const Swap swap(ctx, *scene_camera);

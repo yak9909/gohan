@@ -1,5 +1,6 @@
 /* 1 つの Scene を描き終えた所（関数の途中）から呼ぶ。呼び出し元の全部のレジスタを保存し、描いた Scene の文脈（r10）を渡す。 */
 .syntax unified
+.arch armv6k
 .arm
 .fpu vfp
 .section .text.gohan_late_draw_callback, "ax", %progbits
