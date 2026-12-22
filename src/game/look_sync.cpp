@@ -16,6 +16,7 @@ constexpr std::uint8_t MiiPlain = 1;                                 // Mii の�
 static_assert(sizeof(AcnlPlayerSave) == 42112 && offsetof(AcnlPlayerSave, unk_5540) == 21824);
 bool wanted = false;
 unsigned waiting = 0; // セーブをまだ送っていない相手の印
+unsigned missed = 0;  // 時間切れで送れなかった相手の印。次に決めた時に送り直す
 unsigned frames = 0;
 
 std::uint8_t *Net() {
@@ -27,6 +28,14 @@ unsigned Others() { // 自分のほかにいる人の印
     if (!net || !reinterpret_cast<int (*)()>(Net_IsMultiplayer_addr)()) return 0;
     const unsigned own = net[NetOwnIndex];
     return net[NetPeers] & 0xFu & ~(own < 4 ? 1u << own : 0u);
+}
+// セーブを送ってよい相手。受け手は、送り手の番号に 3 を足したセーブ番号へ書く。ゲスト（1〜3）は訪問者用の 4〜6 に入るが、
+// ホスト（0）は 3、つまり相手が持つ町のデータの 4 人目の住人を上書きしてしまう。ホストからは絶対に送らない。
+unsigned SaveReceivers() {
+    const unsigned others = Others();
+    if (!others) return 0;
+    const unsigned own = Net()[NetOwnIndex];
+    return own >= 1 && own <= 3 ? others : 0;
 }
 // 髪型・髪の色・目の色。相手の画面ですぐ変わる。
 void SendLook(std::uint8_t *actor, const PlayerLookRecord &look) {
@@ -60,19 +69,23 @@ void SendSave(AcnlPlayerSave &save) {
 
 void Request(bool eye_shape) {
     wanted = true;
-    if (!eye_shape) return;
-    waiting = Others();
+    if (!eye_shape && !missed) return;
+    waiting = SaveReceivers() & (eye_shape ? 0xFu : waiting | missed);
+    missed = 0;
     frames = 0;
 }
 void Step() {
     if (!wanted && !waiting) return;
-    waiting &= Others(); // 抜けた人は待たない
+    waiting &= SaveReceivers(); // 抜けた人は待たない
     auto *actor = static_cast<std::uint8_t *>(player::LocalActor());
     auto *save = player_banks::OwnSave();
     if (wanted && actor && save && Others()) SendLook(actor, save->look);
     wanted = false;
     if (!waiting) return;
     if (save) SendSave(*save);
-    if (++frames > TimeLimit) waiting = 0;
+    if (++frames > TimeLimit) {
+        missed = waiting;
+        waiting = 0;
+    }
 }
 } // namespace gohan::game::look_sync
