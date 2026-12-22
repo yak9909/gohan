@@ -5,6 +5,7 @@
 #include "core/jobs.hpp"
 #include "features/world_dev/model_list.hpp"
 #include "game/player.hpp"
+#include "menu/engine.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panel_input.hpp"
@@ -147,6 +148,9 @@ void StepPick() {
     if (index >= models->Count()) return;
     model.path = models->Path(index);
     model.bytes = models->Bytes(index);
+    // 別のファイルにしたら先頭のモデルから（メニューの値も戻す）。
+    model.index = 0;
+    menu::WriteSetting(static_cast<menu::u16>(menu::MenuId::DevModelIndex), 0);
     menu::PostText("モデル", (model.path + "（" + std::to_string(model.bytes / 1024) + "KB）").c_str());
     if (world::ModelViewer::Shown()) world::ModelViewer::Show(model);
 }

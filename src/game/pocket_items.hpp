@@ -3,6 +3,7 @@
 #include "game/patch_set.hpp"
 
 namespace gohan::game::items {
+inline constexpr std::uint16_t EmptyPocketItem = 0x7FFE; // 空の枠を表す番号。入れる物には使えない
 enum class HiddenMode { Hide, Show, Custom };
 struct PocketAccess {
     generated::AcnlPlayerInventoryFinanceF010 *(*player)();
@@ -13,7 +14,7 @@ struct PocketAccess {
     void (*loadIcon)(void *, unsigned);
 };
 int FindPocketSlot(const PocketAccess &, generated::AcnlPlayerInventoryFinanceF010 &, HiddenMode);
-// slot があれば入れた枠の番号（0〜15）を返す。
+// 空の番号と 0x7FFF を越える番号は断る。slot があれば入れた枠の番号（0〜15）を返す。
 Result AddPocket(const PocketAccess &, std::uint16_t id, HiddenMode, int *slot = nullptr);
 void RefreshPocket(const PocketAccess &);
 bool WirePocket();

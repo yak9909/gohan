@@ -75,27 +75,39 @@ MapBoard::Chip *MapBoard::ChipAt(int x, int y) {
     }
     return nullptr;
 }
-bool MapBoard::ShowNameOn(int x, int y, std::uint32_t value, NwLytPane *anchor, const float (&offset)[3]) {
-    auto *c = ChipAt(x, y);
-    if (!name_built_ || !c || (value & 0x7FFFu) == 0x7FFEu) { HideName(); return false; }
-    const std::uint32_t item = value;
-    void *word = reinterpret_cast<ItemWordFn>(ItemName_MakeWordFix_addr)(word_, &item, nullptr);
-    reinterpret_cast<NameShowFn>(ItemSelectNameWindow_Show_addr)(name_, word, anchor ? anchor : c->button, offset);
-    name_chip_ = c; name_x_ = x; name_y_ = y; name_vx_ = vx_; name_vy_ = vy_;
-    return true;
+void MapBoard::AskName(bool point, int x, int y, std::uint32_t value, int px, int py) {
+    if ((value & 0x7FFFu) == 0x7FFEu) { HideName(); return; }
+    name_want_ = {true, point, x, y, value, px, py};
 }
-bool MapBoard::ShowName(int x, int y, std::uint32_t value) { return ShowNameOn(x, y, value, nullptr, {0, 0, 0}); }
-bool MapBoard::ShowNameAtPoint(int x, int y, std::uint32_t value, int px, int py) {
-    if (!room_) return false;
-    const float offset[3] = {(float(px) - 160.0f) - room_->global_mtx[0][3], (120.0f - float(py)) - room_->global_mtx[1][3], 0.0f};
-    return ShowNameOn(x, y, value, room_, offset);
+void MapBoard::ShowName(int x, int y, std::uint32_t value) { AskName(false, x, y, value, 0, 0); }
+void MapBoard::ShowNameAtPoint(int x, int y, std::uint32_t value, int px, int py) { AskName(true, x, y, value, px, py); }
+void MapBoard::StepName() {
+    if (!name_want_.set) {
+        // 盤面を動かした・そのマスのアイテムが無くなった（基準のコマがほかへ回った）ら名前を隠す。
+        if (name_chip_ && (vx_ != name_vx_ || vy_ != name_vy_ || ChipAt(name_x_, name_y_) != name_chip_)) HideName();
+        return;
+    }
+    const auto want = name_want_;
+    auto *c = ChipAt(want.x, want.y);
+    if (!name_built_ || !c) { HideName(); return; }
+    name_want_.set = false;
+    float offset[3] = {0.0f, 0.0f, 0.0f};
+    if (want.point) {
+        offset[0] = (float(want.px) - 160.0f) - room_->global_mtx[0][3];
+        offset[1] = (120.0f - float(want.py)) - room_->global_mtx[1][3];
+    }
+    void *word = reinterpret_cast<ItemWordFn>(ItemName_MakeWordFix_addr)(word_, &want.value, nullptr);
+    reinterpret_cast<NameShowFn>(ItemSelectNameWindow_Show_addr)(name_, word, want.point ? room_ : c->button, offset);
+    name_chip_ = c; name_x_ = want.x; name_y_ = want.y; name_vx_ = vx_; name_vy_ = vy_;
 }
 void MapBoard::HideName() {
     if (name_built_ && name_chip_) CALL(ItemSelectNameWindow_Hide)(reinterpret_cast<ItemSelectNameWindow *>(name_));
+    name_want_.set = false;
     name_chip_ = nullptr;
     name_x_ = name_y_ = -1;
 }
 bool MapBoard::NameShown(int &x, int &y) const {
+    if (name_want_.set) { x = name_want_.x; y = name_want_.y; return true; }
     if (!name_chip_) return false;
     x = name_x_; y = name_y_;
     return true;
@@ -378,8 +390,7 @@ void MapBoard::Update() {
     board_.Node()->vptr->calculate(board_.Node()); // 盤面の中心の大域位置を今のフレームにする
     ++frame_;
     Assign();
-    // 盤面を動かした・そのマスのアイテムが無くなった（基準のコマがほかへ回った）ら名前を隠す。
-    if (name_chip_ && (vx_ != name_vx_ || vy_ != name_vy_ || ChipAt(name_x_, name_y_) != name_chip_)) HideName();
+    StepName();
     // 範囲の枠: 引いている間は始点・終点の印と、中点・|差| + 10 の枠。離した後は枠だけ。
     frame_drawn_ = frame_shown_;
     if (frame_shown_) {
@@ -442,6 +453,7 @@ void MapBoard::Reset() {
     if (chips_) for (unsigned i = 0; i < made_; ++i) chips_[i].layout.Reset();
     chips_.reset();
     made_ = order_count_ = want_count_ = 0;
+    name_want_.set = false;
     name_chip_ = nullptr;
     name_x_ = name_y_ = -1;
     if (name_made_) {

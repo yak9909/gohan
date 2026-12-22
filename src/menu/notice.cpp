@@ -37,7 +37,8 @@ const char *FailureText(Result result) {
     case Result::NotReady: return "ゲームの準備ができていません。";
     case Result::Unsupported: return "対応していないゲームの版です。";
     case Result::Busy: return "処理中です。しばらくしてからもう一度お試しください。";
-    case Result::Failed: break;
+    case Result::Failed:
+    case Result::Told: break;
     }
     return "実行できませんでした。";
 }

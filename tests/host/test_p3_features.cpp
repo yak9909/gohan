@@ -29,9 +29,11 @@ const HookBackend &NativeHookBackend() {
 namespace items {
 bool WirePocket() { return true; }
 void ShutdownPocket() {}
-Result AddPocket(std::uint16_t id, int *) {
+Result AddPocket(std::uint16_t id, int *slot) {
     assert(std::this_thread::get_id() == gameThread);
-    ++runs; lastId = id; return result;
+    ++runs; lastId = id;
+    if (slot && result == Result::Ok) *slot = 7;
+    return result;
 }
 bool WireHidden() { return true; }
 void PollHidden() {}
@@ -129,14 +131,24 @@ int main() {
     assert(game::items::SharedNames().Settled());
     core::frame::Dispatch();
     menu::Notice notice;
-    assert(menu::TakeNotice(notice) && std::strstr(notice.message, "0x2000 花") && !notice.red);
+    assert(menu::TakeNotice(notice) && !std::strcmp(notice.message, "0x2000 花 をスロット 7 に入れました") && !notice.red);
     core::frame::Dispatch();
     assert(menu::TakeNotice(notice) && std::strstr(notice.message, "0x2000 花"));
     bool failed = false;
     engine.SetNoticeSink({[](void *p, const menu::Notice &notice) { *static_cast<bool *>(p) = notice.red; }, &failed});
     result = game::Result::NotReady;
     engine.Press(menu::key::A, 7); engine.SubmitUi(5, 8);
-    assert(runs == 3 && failed);
+    // 理由は機能が 1 回だけ知らせる（メニューの一般の失敗の文を重ねない）。
+    assert(runs == 3 && !failed);
+    assert(menu::TakeNotice(notice) && notice.red && !std::strcmp(notice.message, "0x0005: プレイヤーのデータを読めません"));
+    result = game::Result::Failed;
+    engine.Press(menu::key::A, 9); engine.SubmitUi(6, 10);
+    // 受け渡しの 1 枠が埋まっている間の知らせは、空いてから出す。
+    engine.Press(menu::key::A, 11); engine.SubmitUi(0x7FFE, 12);
+    assert(menu::TakeNotice(notice) && notice.red && !std::strcmp(notice.message, "0x0006: 持ち物に空きがありません"));
+    core::frame::Dispatch();
+    assert(menu::TakeNotice(notice) && notice.red && !std::strcmp(notice.message, "0x7FFE: 空のアイテム（0x7FFE）は入れられません"));
+    core::frame::Dispatch(); assert(!menu::TakeNotice(notice) && !failed);
     features::hidden_items::Feature().Shutdown();
     assert(mode == game::items::HiddenMode::Hide);
     features::pocket_items::Feature().Shutdown(); features::drop_item::Feature().Shutdown();

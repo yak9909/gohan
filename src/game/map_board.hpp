@@ -54,9 +54,10 @@ class MapBoard final : public PanelContent {
     bool Live() const { return built_ && !abandoned_; }
     // 名前の吹き出し（持ち物欄の物）。語はアイテムの値（上位の旗ごと）から作る。
     // ShowName はそのマスのコマを基準に、ShowNameAtPoint は盤面の中心を基準に「指 − 中心」をずらす（指に付いて動く）。
-    // そのマスにアイテムのコマが無ければ隠して false。盤面を動かした・そのマスのコマがほかへ回ったら Update で隠す。
-    bool ShowName(int x, int y, std::uint32_t value);
-    bool ShowNameAtPoint(int x, int y, std::uint32_t value, int px, int py);
+    // 頼みは次の Update で、コマを割り当てた後に決める（そのマスにアイテムのコマが無ければ隠す）。先に決めると、
+    // 盤面を動かしたフレームに古いコマを見て隠してしまう。頼みが無い時に盤面を動かした・コマがほかへ回ったら隠す。
+    void ShowName(int x, int y, std::uint32_t value);
+    void ShowNameAtPoint(int x, int y, std::uint32_t value, int px, int py);
     void HideName();
     bool NameShown(int &x, int &y) const;
     // モード一覧: 毎フレーム（Update の前）に今のモードと一覧の指を渡し、決まったモードを受け取る（無ければ −1）。
@@ -89,13 +90,15 @@ class MapBoard final : public PanelContent {
     void Assign();
     void Calc(Chip &, std::uint8_t look);
     Chip *ChipAt(int x, int y);
-    bool ShowNameOn(int x, int y, std::uint32_t value, generated::NwLytPane *anchor, const float (&offset)[3]);
+    void AskName(bool point, int x, int y, std::uint32_t value, int px, int py);
+    void StepName();
     generated::SsysMaLayoutNode *NameLayout();
     void NameCalc();
     // 名前の吹き出しの窓（ゲームの物。1,262 B 以上）と語（script::WordFix<33>）。
     alignas(8) std::uint8_t name_[1280]{};
     alignas(8) std::uint8_t word_[96]{};
     bool name_made_ = false, name_loaded_ = false, name_built_ = false;
+    struct NameWant { bool set = false, point = false; int x = 0, y = 0; std::uint32_t value = 0; int px = 0, py = 0; } name_want_;
     Chip *name_chip_ = nullptr;
     int name_x_ = -1, name_y_ = -1, name_vx_ = 0, name_vy_ = 0;
     ChoiceWindow list_; // 範囲の一覧（ゲームの持ち物の選択窓）

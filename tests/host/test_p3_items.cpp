@@ -88,7 +88,8 @@ void PocketTest() {
     conventional = 0; icons = false;
     assert(AddPocket(access, 0x7FFF, HiddenMode::Hide) == Result::Ok && player.pocket[0].id == 0x7FFF && loaded.size() == 1);
     assert(AddPocket(access, 0x8000, HiddenMode::Hide) == Result::Failed);
-    assert(AddPocket(access, 0x7FFE, HiddenMode::Hide) == Result::Ok); // 指定の範囲内をそのまま組む。
+    player.pocket[0].id = 5;
+    assert(AddPocket(access, 0x7FFE, HiddenMode::Hide) == Result::Failed && player.pocket[0].id == 5); // 空の番号は書かない
     icons = true; loaded.clear(); RefreshPocket(access);
     assert(loaded.size() == 16 && loaded.front() == 0 && loaded.back() == 15);
     const char16_t text[] = u"名前";

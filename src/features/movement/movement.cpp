@@ -17,21 +17,34 @@ bool ready = false;
 unsigned key = 0, mode = 0, dpad = 0;
 menu::s32 amount = 50;
 ui::TimedRepeat repeat;
+// 「通常」の移動量は 16 ms ごとの量。1 フレームの長さは場所で変わる（村の屋外は約 33 ms）ので、経った時間の分だけ動かす。
+constexpr float TickMs = 16.f, MaxTicks = 4.f; // 上限: 長く止まった直後に跳ばないように
+bool moving = false;
+std::uint32_t moved_at = 0;
+float Ticks() {
+    const auto now = ui::input::NowMs();
+    const float ticks = moving ? float(now - moved_at) / TickMs : 1.f; // 押し始めは 1 回分
+    moving = true; moved_at = now;
+    return ticks < MaxTicks ? ticks : MaxTicks;
+}
+void ResetMove() { repeat.Reset(); moving = false; }
 block::Claim claim;
 void PublishClaim() { if (ready) block::Global().Set(owner, claim); }
 void Move(bool holding, menu::u16 hotkey) {
     // OFF への遷移・キーを離した時は、アクターが見つからなくても要求を取り下げる。
     claim = {holding && key == 0 && dpad == 1 ? block::group::DPad : 0, 0};
     PublishClaim();
-    if (!ready || !holding) { repeat.Reset(); return; }
+    if (!ready || !holding) { ResetMove(); return; }
     auto *actor = game::player::LocalActor();
-    if (!actor || game::player::Digging(actor)) { repeat.Reset(); return; }
+    if (!actor || game::player::Digging(actor)) { ResetMove(); return; }
     const auto direction = motion::ReadDirection(game::ReadInputSnapshot(), key, hotkey);
     if (!mode) {
         repeat.Reset();
-        game::player::Translate(actor, direction.x * amount / 10.f, direction.z * amount / 10.f);
+        const float step = float(amount) / 10.f * Ticks();
+        game::player::Translate(actor, direction.x * step, direction.z * step);
         return;
     }
+    moving = false;
     const auto x = motion::Round8(direction.x), z = motion::Round8(direction.z);
     if (!repeat.Step(motion::DirectionBits(x, z), ui::input::NowMs())) return;
     unsigned wx, wz;
@@ -50,7 +63,7 @@ void Warp(bool holding) {
 }
 void Key(menu::s32 value) { key = value; }
 void Amount(menu::s32 value) { amount = value; }
-void Mode(menu::s32 value) { mode = value; repeat.Reset(); }
+void Mode(menu::s32 value) { mode = value; ResetMove(); }
 void Dpad(menu::s32 value) { dpad = value; }
 bool Wire() {
     ready = motion::Wire() && game::InputControllerReady();
@@ -62,7 +75,7 @@ bool Wire() {
     }
     return true;
 }
-void Shutdown() { game::PausedGame pause; ready = false; repeat.Reset(); core::frame::Global().Remove(PublishClaim); block::Global().Release(owner); }
+void Shutdown() { game::PausedGame pause; ready = false; ResetMove(); core::frame::Global().Remove(PublishClaim); block::Global().Release(owner); }
 const core::Feature feature{"movement", Wire, Shutdown, core::ShutdownStage::GameHooks};
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::PlayerMove, menu::Hold{.step_with = Move}),
