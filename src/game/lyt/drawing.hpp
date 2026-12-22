@@ -8,10 +8,10 @@
 namespace gohan::game::lyt {
 // プラグイン独自の描画指示。ゲームのオブジェクトの配置を表す型ではない。
 enum class Screen : unsigned { Top, Bottom };
-// Game はゲームが読み込み済みの通常の書体を借りる。Game の時だけ Command::scale は 16 分の 1 単位
-// （9 なら 0.5625 倍）。Main・Numeric の scale は整数倍。
+// Game はゲームが読み込み済みの通常の書体を借りる。Game の時だけ Command::scale は 400 分の 1 単位
+// （225 なら 0.5625 倍、288 なら 0.72 倍）。Main・Numeric の scale は整数倍。
 enum class Font : std::uint8_t { Main, Numeric, Game };
-inline constexpr unsigned GameFontScaleUnit = 16;
+inline constexpr unsigned GameFontScaleUnit = 400;
 enum class Kind : std::uint8_t { Rectangle, Text, Image, Repeat };
 enum class Texture : std::uint8_t { Ui, DashHorizontal, DashVertical, TitleAlpha, TitleLuminance, TitleWindow, TitleSelection, TitleSelectionBack, TitleSelection2, TitleSelection3, TitleSelection4, TitleSelection5, TitleSelection6, TitleSelection7, TitleSelection8, TitleSelection9, Count };
 static_assert(static_cast<unsigned>(Texture::Count) - static_cast<unsigned>(Texture::TitleSelection) ==
@@ -46,7 +46,7 @@ struct Command {
     Kind kind = Kind::Rectangle;
     Font font = Font::Main;
     Texture texture = Texture::Ui;
-    std::uint8_t scale = 0;
+    std::uint16_t scale = 0;
     std::uint8_t slot = 0;
     std::uint8_t length = 0;
 };

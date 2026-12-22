@@ -413,6 +413,14 @@ label = "キーボード"
 desc = "キーボードとチャットに関するチートです。"
 control = "folder"
 
+# 有効の間、普通のチャットの下画面に候補欄を出し、未確定の文字（無ければ選択範囲）を自動で変換する。ホットキーは Enter の代わり。
+[[item.item.item]]
+id = "game.keyboard.kanji"
+label = "漢字変換"
+desc = "チャットで漢字変換が出来るようになります。候補は十字キーの左右かタッチで選びます。"
+control = "toggle"
+behavior = "hold"
+
 # 有効の間、普通のチャットで打った文字をコマンドとして実行する（ホットキーか送信）。押した判定はキーボードの待ちの中で行う。
 [[item.item.item]]
 id = "game.keyboard.chat_commands"

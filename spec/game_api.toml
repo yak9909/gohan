@@ -1030,6 +1030,38 @@ function = "TextManager_Backspace"
 offset = 0
 length = 4
 
+# P9b 漢字変換: キーの更新（キーボードの段の処理の後に毎フレーム 1 回）と、入力欄の字の削除・挿入・入力の途中の確定・Pane の検索。
+# 後の 4 つは型が symbols に無いので、番地だけを受け取る。
+[[hooks]]
+name = "KeyboardUpdateButtons"
+function = "gui_UpdateButtons"
+offset = 0
+length = 4
+
+[[checks]]
+name = "ChatDeleteRange"
+function = "TextManager_DeleteRange"
+offset = 0
+length = 16
+
+[[checks]]
+name = "ChatInsertChar"
+function = "TextManager_InsertChar"
+offset = 0
+length = 16
+
+[[checks]]
+name = "ChatFinishKey"
+function = "TextManager_FinishCellPhonePending"
+offset = 0
+length = 16
+
+[[checks]]
+name = "ChatFindPane"
+function = "lyt_Object_FindPane"
+offset = 0
+length = 16
+
 [[checks]]
 name = "ChatSetText"
 function = "TextManager_SetText"

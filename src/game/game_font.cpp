@@ -1,4 +1,5 @@
 #include "game/game_font.hpp"
+#include "game/lyt/drawing.hpp"
 #include <cstring>
 
 namespace gohan::game {
@@ -129,16 +130,16 @@ int GameFontMetrics::RawAdvance(int glyph) const {
     return advance > 0 ? advance : 0;
 }
 
-float GameFontMetrics::Advance(char32_t code, unsigned scale16) const {
+float GameFontMetrics::Advance(char32_t code, unsigned scale) const {
     const int glyph = Glyph(code);
-    return static_cast<float>(RawAdvance(glyph)) * static_cast<float>(scale16) / 16.0f;
+    return static_cast<float>(RawAdvance(glyph)) * static_cast<float>(scale) / static_cast<float>(lyt::GameFontScaleUnit);
 }
 
-int GameTextWidth(const GameFontMetrics &metrics, const char16_t *text, std::size_t length, unsigned scale16) {
+int GameTextWidth(const GameFontMetrics &metrics, const char16_t *text, std::size_t length, unsigned scale) {
     if (!metrics.Bound())
         return 0;
     float width = 0; // 字ごとに切り捨てず、浮動小数で足してから切り上げる
-    for (std::size_t i = 0; i < length; ++i) width += metrics.Advance(text[i], scale16);
+    for (std::size_t i = 0; i < length; ++i) width += metrics.Advance(text[i], scale);
     const int whole = static_cast<int>(width);
     return width > static_cast<float>(whole) ? whole + 1 : whole;
 }

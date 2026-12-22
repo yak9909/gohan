@@ -18,8 +18,8 @@ class GameFontMetrics {
     bool Drawable(char32_t code) const;
     // 送り幅（書体の画素）。字形が無ければ 0。
     int RawAdvance(int glyph) const;
-    // 送り幅を倍率（16 分の 1 単位、例 9 は 0.5625 倍）で画面の画素にした値。
-    float Advance(char32_t code, unsigned scale16) const;
+    // 送り幅を倍率（lyt::GameFontScaleUnit 分の 1 単位、例 225 は 0.5625 倍）で画面の画素にした値。
+    float Advance(char32_t code, unsigned scale) const;
     int LineFeed() const;
     int Height() const;
     int Width() const;
@@ -38,6 +38,6 @@ const generated::NwFontResFont *LoadedUiFont();
 void SetLoadedUiFontForHost(const generated::NwFontResFont *font);
 #endif
 
-// 文字列を倍率 scale16（16 分の 1 単位）で描いた時の幅（画面の画素、切り上げ）。書体が無ければ 0。
-int GameTextWidth(const GameFontMetrics &metrics, const char16_t *text, std::size_t length, unsigned scale16);
+// 文字列を倍率 scale（lyt::GameFontScaleUnit 分の 1 単位）で描いた時の幅（画面の画素、切り上げ）。書体が無ければ 0。
+int GameTextWidth(const GameFontMetrics &metrics, const char16_t *text, std::size_t length, unsigned scale);
 } // namespace gohan::game
