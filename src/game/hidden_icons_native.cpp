@@ -86,13 +86,10 @@ Result WireHiddenIcons() {
     return Result::Ok;
 }
 
-Result SetHiddenIcons(bool on) {
-    if (on && !hooked)
-        return Result::Unsupported;
-    enabled = on;
+void SetHiddenIcons(bool on) {
+    enabled = on && hooked;
     if (on)
         requested = true;
-    return Result::Ok;
 }
 bool PollHiddenIcons() {
     if (!requested || settled)
@@ -112,7 +109,7 @@ bool PollHiddenIcons() {
     return true;
 }
 bool HiddenIconsSettled() { return settled; }
-bool HiddenIconsAvailable() { return archive.Count() != 0; }
+bool HiddenIconsAvailable() { return hooked && archive.Count() != 0; }
 void ShutdownHiddenIcons() {
     enabled = false;
     requested = false;
