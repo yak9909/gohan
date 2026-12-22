@@ -53,6 +53,7 @@ int InsertText(TextManager *tm, char16_t ch, int position) {
 void FinishKey(TextManager *tm) { reinterpret_cast<int (*)(TextManager *, int)>(ChatFinishKey_addr)(tm, 1); }
 Conversion conversion({ValidAddress, RemoveText, InsertText, FinishKey});
 bool editing = false, panel_extended = false;
+bool (*edit_keys)() = nullptr;
 edit::Request request = edit::Request::None;
 Conversion::Start begin_result = Conversion::Start::NoTarget;
 char16_t apply_text[CandidateLimit];
@@ -146,8 +147,11 @@ __attribute__((noinline)) int Wait(void *self) {
     // 見張りは毎フレーム全部呼ぶ（押した瞬間の判定を見逃さない）。
     for (const auto *f : filters) if (f && f->wait && f->wait()) block = true;
     if (!block) {
-        if (editing) StepEdit();
-        return hook.OriginalFunction<int>(self);
+        if (editing) {
+            StepEdit();
+            block = edit_keys && edit_keys();
+        }
+        if (!block) return hook.OriginalFunction<int>(self);
     }
     // ホットキーや重ねた一覧の操作を、背後の送信・取消へ渡さない。
     for (const unsigned offset : KeyboardButtons) {
@@ -272,9 +276,10 @@ bool Retired() {
 }
 
 namespace edit {
-void Enable(bool on) {
+void Enable(bool on, bool (*keys)()) {
     if (editing && !on) Cancel();
     editing = on;
+    edit_keys = on ? keys : nullptr;
 }
 bool Ready() { return wired; }
 bool Paused() { return chat::Paused(); }
@@ -296,6 +301,7 @@ void Cancel() {
 }
 std::uint32_t TargetKey() { return conversion.TargetKey(Manager()); }
 Conversion::State Current() { return conversion.Current(); }
+bool Applied() { return conversion.Applied(); }
 Conversion::Start BeginResult() { return begin_result; }
 std::span<const char16_t> Reading() { return conversion.Reading(); }
 bool TakeReverted() { return conversion.TakeReverted(); }

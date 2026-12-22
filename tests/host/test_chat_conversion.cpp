@@ -89,9 +89,9 @@ void Full() {
     Field f(u"ああかん", 2, 4);
     f.conversion.Begin(&f.tm);
     f.conversion.Apply(&f.tm, std::u16string_view(u"看板屋"));
-    assert(f.Text() == u"ああかん" && f.tm.romaji_pending == 2);
+    assert(f.Text() == u"ああかん" && f.tm.romaji_pending == 2 && !f.conversion.Applied());
     f.conversion.Apply(&f.tm, std::u16string_view(u"看板")); // 続けて入る候補を選べる
-    assert(f.Text() == u"ああ看板");
+    assert(f.Text() == u"ああ看板" && f.conversion.Applied());
     // 上限で入らなかった字は、未確定の候補も変換も終わらせない。
     f.Type(u'を');
     assert(f.Text() == u"ああ看板" && f.tm.romaji_pending == 2 && f.conversion.Current() == State::Chosen);

@@ -43,6 +43,7 @@ class Conversion {
     bool Backspace(generated::TextManager *tm);
 
     State Current() const { return state_; }
+    bool Applied() const { return state_ == State::Chosen && applied_; } // 候補が入り切った
     std::span<const char16_t> Reading() const { return {reading_, reading_length_}; }
     bool TakeReverted() { const bool value = reverted_; reverted_ = false; return value; }
     bool Sane(const generated::TextManager *tm) const;

@@ -9,7 +9,8 @@
 namespace gohan::game::chat::edit {
 enum class Request { None, Begin, Apply, Enter };
 // 偽の間、フックは元の処理をそのまま通す（背面も元の大きさに戻す）。
-void Enable(bool on);
+// keys は入力待ちの中で毎フレーム呼ばれる。真の間は、押したボタンを送信・取消などへ渡さない（依頼は実行する）。
+void Enable(bool on, bool (*keys)() = nullptr);
 bool Ready();  // チャットのフックが入っている
 bool Paused(); // ほかの見張りがキーボードを止めている
 bool Pending();
@@ -21,6 +22,7 @@ void Cancel();
 
 std::uint32_t TargetKey();
 Conversion::State Current();
+bool Applied(); // 最後に頼んだ候補が入り切って、まだ確定していない
 Conversion::Start BeginResult(); // 最後に受け取られた Begin の結果
 std::span<const char16_t> Reading();
 bool TakeReverted();

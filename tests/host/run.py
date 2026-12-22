@@ -107,6 +107,8 @@ def main() -> int:
     run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
     run(['tests/host/test_chat_conversion.cpp', 'src/game/chat_conversion.cpp'], 'test_chat_conversion')
     run(['tests/host/test_kanji_bar.cpp', 'src/features/kanji/bar.cpp'], 'test_kanji_bar')
+    run(['tests/host/test_kanji_ime.cpp', 'src/features/kanji/ime.cpp', 'src/features/kanji/bar.cpp', 'src/core/input_block.cpp',
+         'src/core/frame.cpp', 'src/core/format.cpp'], 'test_kanji_ime', ('src', 'build/gen'))
     item_sources = ['tests/host/test_p3_items.cpp', 'src/game/item_names_parse.cpp', 'src/game/pocket_items.cpp',
                     'src/core/files.cpp', 'src/core/jobs.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', 'src/game/romfs.cpp']
     item_exe = build_exe(item_sources, 'test_p3_items')

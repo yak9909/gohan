@@ -36,8 +36,11 @@ bool enabled = false, open = false;
 std::uint32_t handled = 0;    // 候補を取った（または取れなかった）対象の指紋
 std::uint32_t begun_at = 0;
 bool preloaded = false, failed = false; // このチャットで用意を始めた / 用意に失敗した（開き直すまで試さない）
+ui::native_panels::InputGate gate; // 閉じている間・メニューや一覧の間から押されたままの物を、離すまで無視する
 bool hot_before = false;
-bool want_enter = false, want_apply = false;
+std::uint16_t hot_latched = 0;       // ホットキーで押して、まだ離していないボタン
+std::uint16_t stale_directions = 0;  // 候補が出る前から押されている向き
+bool want_enter = false, want_apply = false, want_confirm = false;
 Bar bar;
 std::vector<std::u16string> candidates;
 std::vector<ui::candidate_bar::Cell> cells;
@@ -46,7 +49,7 @@ block::Owner owner;
 
 void Dismiss() {
     phase = Phase::Idle;
-    want_apply = false;
+    want_apply = want_confirm = false;
     bar.Clear();
     cells.clear();
     candidates.clear();
@@ -130,12 +133,24 @@ void StepPhase(std::uint32_t now) {
         break;
     }
 }
-void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
-    const bool hot = hotkey && (pad.buttons & hotkey) == hotkey;
-    if (hot && !hot_before) want_enter = true;
+// キーボードの入力待ちの中で呼ばれる。ホットキーは押した同じフレームにキーボードへも届くので、ここで見て、
+// 離すまで送信・取消へ渡さない（同時に押すキーの片方を先に離しても、残りを渡さない）。
+bool HotkeyHeld() {
+    const auto keys = gate.Filter(ui::input::Read()).buttons;
+    const bool hot = hotkey && (keys & hotkey) == hotkey;
+    if (hot && !hot_before) {
+        want_enter = true;
+        hot_latched = hotkey;
+    }
     hot_before = hot;
+    hot_latched &= keys;
+    return hot_latched != 0;
+}
+void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
+    const std::uint16_t held = pad.buttons & (button::Left | button::Right);
+    stale_directions = phase == Phase::Showing ? stale_directions & held : held;
     if (phase == Phase::Showing) {
-        const auto direction = pad.buttons & (button::Left | button::Right);
+        const std::uint16_t direction = held & ~stale_directions;
         if (repeat.Step(direction, now)) {
             bar.Move(direction & button::Right ? 1 : -1);
             want_apply = true;
@@ -143,7 +158,7 @@ void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
     }
     const auto tap = bar.Touch(pad, edit::Shift(), now);
     if (tap == Bar::Tap::None || phase != Phase::Showing) return;
-    if (tap == Bar::Tap::Confirm) want_apply = want_enter = true;
+    if (tap == Bar::Tap::Confirm) want_apply = want_confirm = true;
     game::sound::Play(tap == Bar::Tap::Confirm ? game::sound::CandidateConfirm : game::sound::CandidateFocus);
 }
 // 候補を入れてから Enter を出す。
@@ -154,6 +169,9 @@ void Flush() {
         return;
     }
     want_apply = false;
+    // 字数の上限で読みへ戻した時は確定しない。入る候補を選び直せる。
+    if (want_confirm && edit::Applied()) want_enter = true;
+    want_confirm = false;
     if (want_enter && edit::Post(edit::Request::Enter)) want_enter = false;
 }
 void Show(std::uint32_t now) {
@@ -174,14 +192,21 @@ void Show(std::uint32_t now) {
     view.cells = cells;
     ui::candidate_bar::Show(view);
 }
+// 欄を隠し、操作を受けない。変換はそのまま残す。遮断の解除は競合すると効かないことがあるので、毎フレーム呼ぶ。
+void Suspend() {
+    want_enter = false;
+    repeat.Reset();
+    gate.Block(true);
+    gate.Filter(ui::input::Read());
+    bar.CancelTouch(false);
+    ui::candidate_bar::Hide();
+    block::Global().Set(owner, {});
+}
 void Close() {
     if (open) Abort();
     open = false;
     handled = 0;
-    want_enter = hot_before = false;
-    bar.CancelTouch(ui::input::Read().touching);
-    ui::candidate_bar::Hide();
-    block::Global().Set(owner, {});
+    Suspend();
 }
 void Step() {
     missed = seen.Take() ? 0 : std::min(missed + 1, 2u);
@@ -189,10 +214,11 @@ void Step() {
     if (now_enabled != enabled) {
         if (!now_enabled) Close();
         enabled = now_enabled;
-        edit::Enable(enabled);
+        edit::Enable(enabled, HotkeyHeld);
     }
     if (!enabled || !game::chat::Open()) {
         if (open) Close();
+        else Suspend();
         // 領域を返す。変換の途中なら、終わってから返す。
         if ((preloaded || failed) && service::Release()) preloaded = failed = false;
         return;
@@ -200,20 +226,17 @@ void Step() {
     open = true;
     // コマンドの一覧などがキーボードを止めている間は、欄を隠して待つ。
     if (edit::Paused()) {
-        if (phase != Phase::Idle) Abort();
-        want_enter = false;
-        bar.CancelTouch(ui::input::Read().touching);
-        ui::candidate_bar::Hide();
-        block::Global().Set(owner, {});
+        begun_at = ui::input::NowMs(); // 止まっている間は、受け取られない時間に数えない
+        Suspend();
         return;
     }
     const auto now = ui::input::NowMs();
     StepPhase(now);
-    const auto pad = ui::input::Read();
-    if (ui::native_panels::PanelInput().Blocked()) {
-        hot_before = true; // メニューを閉じた時に押されたままのボタンを、押した瞬間とみなさない
+    gate.Block(ui::native_panels::PanelInput().Blocked());
+    const auto pad = gate.Filter(ui::input::Read());
+    if (gate.Blocked()) {
         repeat.Reset();
-        bar.CancelTouch(pad.touching);
+        bar.CancelTouch(false);
     } else StepInput(pad, now);
     Flush();
     Show(now);
