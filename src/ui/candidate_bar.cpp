@@ -12,6 +12,14 @@ constexpr int TextY = 50, Pad = 4;
 constexpr std::uint32_t Panel = 0xFF522810u, Edge = 0xFF3A1D0Cu, Light = 0xFFEFFFD6u;
 constexpr std::uint32_t Ink = 0xFFFFF3D6u, BusyInk = 0x80FFF3D6u, Hint = 0x9EFFF3D6u;
 constexpr float LightAlpha = 61, PulseAlpha = 100;
+// 全選択は候補欄の右、左右は右上。文字の色は空白のキーと同じ。
+struct KeyShape { Key key; const char *label; unsigned scale; };
+constexpr KeyShape KeyShapes[] = {{Key::SelectAll, "全選択", TextScale},
+                                  {Key::Left, "←", game::lyt::GameFontScaleUnit * 4 / 5},
+                                  {Key::Right, "→", game::lyt::GameFontScaleUnit * 4 / 5}};
+constexpr renderer::Rect ArrowGround{277, 1, 42, 21};
+constexpr std::uint32_t KeyTop = 0xFFD28A46u, KeyBottom = 0xFF965F2Du, KeyInk = 0xFF3C1400u;
+constexpr std::uint32_t PressedTop = 0xFFFFB181u, PressedBottom = 0xFFFFE8C3u, PressedInk = 0xFFB85E3Au;
 View current;
 bool shown = false;
 
@@ -51,6 +59,48 @@ void DrawCells(renderer::Canvas &canvas, int top) {
     if (current.more_left) canvas.FillRect({RowX + 2, top + 3, 2, RowHeight - 6}, Hint);
     if (current.more_right) canvas.FillRect({BarRight - 3, top + 3, 2, RowHeight - 6}, Hint);
 }
+// 角の画素を背面の色で隠し、ゲームのキーと同じ丸みにする。strong は消去のキーの角、弱い方は角の 1 画素だけ。
+void Round(renderer::Canvas &canvas, int x, int y, int right, int down, bool strong) {
+    const auto dot = [&](int dx, int dy, std::uint32_t alpha) {
+        canvas.FillRect({x + dx * right, y + dy * down, 1, 1}, (Panel << 8 >> 8) | alpha << 24);
+    };
+    if (!strong) { dot(0, 0, 0x80); return; }
+    dot(0, 0, 0xFF); dot(1, 0, 0x45); dot(0, 1, 0x45); dot(0, 2, 0x21);
+}
+void DrawKeys(renderer::Canvas &canvas) {
+    game::GameFontMetrics font;
+    const bool letters = font.Bind(game::LoadedUiFont());
+    auto ground = ArrowGround;
+    ground.y += current.shift;
+    canvas.FillRect(ground, Panel);
+    for (const auto &shape : KeyShapes) {
+        const auto place = KeyPlace(shape.key);
+        const renderer::Rect box{place.x, place.y + current.shift, place.width, place.height};
+        const bool on = current.pressed == shape.key;
+        if (current.pictures) canvas.KeyPicture(box, on, on ? PressedTop : KeyTop, on ? PressedBottom : KeyBottom);
+        else canvas.FillRect(box, on ? PressedBottom : KeyTop); // 絵を写し終えるまでの短い間
+        const int right = box.x + box.width - 1, bottom = box.y + box.height - 1;
+        if (shape.key != Key::Right) {
+            const bool strong = shape.key == Key::Left;
+            Round(canvas, box.x, box.y, 1, 1, strong);
+            Round(canvas, box.x, bottom, 1, -1, strong);
+        }
+        if (shape.key != Key::Left) {
+            Round(canvas, right, box.y, -1, 1, true);
+            Round(canvas, right, bottom, -1, -1, true);
+        }
+        if (!letters) continue;
+        const char *label = shape.key == Key::SelectAll && current.all_selected ? "解除" : shape.label;
+        char16_t text[4];
+        const auto length = core::ToUtf16(label, text, std::size(text)).written;
+        float width = 0;
+        for (std::size_t i = 0; i < length; ++i) width += font.Advance(text[i], shape.scale);
+        const float height = float(font.Height()) * float(shape.scale) / float(game::lyt::GameFontScaleUnit);
+        canvas.Text(box.x + int((float(box.width) - width) * 0.5f + 0.5f) + on,
+                    box.y + int((float(box.height) - height) * 0.5f + 0.5f) + on, label, on ? PressedInk : KeyInk, shape.scale,
+                    renderer::Font::Game);
+    }
+}
 } // namespace
 
 void Show(const View &view) { current = view; shown = true; }
@@ -66,6 +116,7 @@ void Draw(renderer::Canvas &canvas) {
     if (!canvas.BeginClip({RowX + 1, top + 1, BarRight - RowX - 1, RowHeight - 2})) return;
     DrawCells(canvas, top);
     canvas.EndClip();
+    DrawKeys(canvas);
 }
 float TextWidth(std::u16string_view text) {
     game::GameFontMetrics font;

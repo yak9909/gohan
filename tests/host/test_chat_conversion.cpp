@@ -163,8 +163,21 @@ void CompositionEdges() {
     before = mixed.conversion.Before(&mixed.tm, u'a', {.romaji = true});
     assert(mixed.tm.romaji_pending == 1);
 }
+void CursorKeys() {
+    Field f(u"あいうえ");
+    assert(!f.conversion.AllSelected(&f.tm) && Conversion::StepPosition(&f.tm, -1) == 3 && Conversion::StepPosition(&f.tm, 1) == 5);
+    f.Select(0, 4);
+    assert(f.conversion.AllSelected(&f.tm) && Conversion::StepPosition(&f.tm, -1) == 0 && Conversion::StepPosition(&f.tm, 1) == 4);
+    f.Select(3, 1);
+    assert(!f.conversion.AllSelected(&f.tm) && Conversion::StepPosition(&f.tm, -1) == 1 && Conversion::StepPosition(&f.tm, 1) == 3);
+    f.Select(2, 2); // 選択の印だけで範囲が無い時は 1 字動く
+    assert(Conversion::StepPosition(&f.tm, -1) == 1);
+    Field empty(u"");
+    empty.Select(0, 0);
+    assert(!empty.conversion.AllSelected(&empty.tm) && !empty.conversion.AllSelected(nullptr));
+}
 } // namespace
 int main() {
-    Pending(); Confirm(); Full(); Selection(); Guards(); Composition(); CompositionEdges();
+    Pending(); Confirm(); Full(); Selection(); Guards(); Composition(); CompositionEdges(); CursorKeys();
     std::puts("chat conversion: OK");
 }

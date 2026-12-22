@@ -49,7 +49,8 @@ template <std::size_t Capacity> class DrawingMailbox {
                 if (x.font != y.font || x.scale != y.scale || x.slot != y.slot || x.length != y.length) return false;
                 const char16_t *s = a.Text(x), *t = b.Text(y);
                 if (!s || !t || !std::equal(s, s + x.length, t)) return false;
-            } else if (x.kind == game::lyt::Kind::Image || x.kind == game::lyt::Kind::Repeat) {
+            } else if (x.kind == game::lyt::Kind::Image || x.kind == game::lyt::Kind::Repeat ||
+                       x.kind == game::lyt::Kind::Key) {
                 if (x.scale != y.scale || x.slot != y.slot || x.texture != y.texture || !Equal(x.source, y.source))
                     return false;
             }

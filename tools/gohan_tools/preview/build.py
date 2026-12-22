@@ -40,8 +40,9 @@ def build(root: Path, directory: Path, screen: str, compiler: str | None, dev: b
     # 次の起動に持ち越す物の保存の時機と写し（menu_screen の一部）。
     save = [root / 'src/features/menu_screen' / (name + '.cpp') for name in ('persist_image', 'persist_policy', 'desktop_session')]
     save += [root / 'src/menu/desktop_state.cpp', root / 'src/menu/pointer.cpp', root / 'src/menu/desktop_paint.cpp', root / 'src/menu/desktop_layout.cpp', root / 'src/menu/desktop_context.cpp', root / 'src/ui/sfx/sfx.cpp', root / 'src/menu/desktop_dialog.cpp']
-    sources = [root / 'tests/host/menu_preview.cpp', root / 'src/game/lyt/scene.cpp', root / 'src/game/game_font.cpp',
+    sources = [root / 'tests/host/menu_preview.cpp', root / 'src/game/lyt/scene.cpp', root / 'src/game/lyt/key_pictures.cpp', root / 'src/game/game_font.cpp',
                feature, *save, root / 'src/ui/input/buttons.cpp', root / 'src/ui/pick_bar.cpp', root / 'src/ui/candidate_bar.cpp',
+               root / 'src/ui/candidate_bar_keys.cpp',
                root / 'tests/host/input_hook_stub.cpp',
                *[root / 'src/core' / (name + '.cpp') for name in ('frame', 'feature', 'utf', 'format', 'input_block')],
                *engine, *sorted((root / 'src/ui/renderer').glob('*.cpp')),

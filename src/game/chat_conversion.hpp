@@ -46,6 +46,11 @@ class Conversion {
     // 候補を入れた後なら読みへ戻して true（元の処理を呼ばない）。
     bool Backspace(generated::TextManager *tm);
 
+    // 全体が選択されている。
+    bool AllSelected(const generated::TextManager *tm) const;
+    // ←（-1）・→（1）で移る位置。選択中なら、その端。
+    static int StepPosition(const generated::TextManager *tm, int direction);
+
     State Current() const { return state_; }
     bool Applied() const { return state_ == State::Chosen && applied_; } // 候補が入り切った
     std::span<const char16_t> Reading() const { return {reading_, reading_length_}; }

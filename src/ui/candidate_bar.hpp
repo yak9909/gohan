@@ -11,11 +11,20 @@ struct Cell {
     std::u16string_view text;   // Hide か次の Show まで有効な文字列
     float light = 0;            // 0 は地のまま、1 は選んだ物、1 より上は決めた直後（2 が最も濃い）
 };
+// 自前のキー。見た目は今のキー配列の空白のキー。
+enum class Key { None, SelectAll, Left, Right };
+struct KeyBox { int x = 0, y = 0, width = 0, height = 0; };
+KeyBox KeyPlace(Key key);
+// 下画面の位置（開閉のずれを引いた物）にあるキー。
+Key KeyAt(int x, int y);
 struct View {
     int shift = 0;              // キーボードの開閉のずれ
     bool panel = false;         // 行の地と縁も描く（ゲームの背面を伸ばせていない時）
     bool busy = false;          // 「変換中」を出す
     bool more_left = false, more_right = false;
+    Key pressed = Key::None;    // 押している見た目にするキー
+    bool all_selected = false;  // 「全選択」を「解除」にする
+    bool pictures = false;      // ゲームのキーの絵を描ける
     std::span<const Cell> cells; // 欄に一部でも掛かる候補。Hide か次の Show まで有効
 };
 inline constexpr unsigned TextScale = game::lyt::GameFontScaleUnit * 18 / 25; // 0.72 倍

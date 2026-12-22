@@ -80,10 +80,16 @@ inline constexpr std::size_t RendererTextureBytes = RendererFontTextureBytes + R
     RendererWindowTextureBytes + RendererSelectionSurfaceBytes * RendererSelectionSurfaces;
 inline constexpr unsigned RendererGameAllocationSlack = 1024;
 inline constexpr unsigned RendererIconCacheBytes = 32768;
+// キーボードの空白のキーの絵の写し（通常・押下）。PC の試験は写さない。
+#ifdef __3DS__
+inline constexpr unsigned RendererKeyPictureBytes = 16384;
+#else
+inline constexpr unsigned RendererKeyPictureBytes = 0;
+#endif
 inline constexpr unsigned RendererResidentHeapLimit = 153088;
 inline constexpr unsigned RendererGameHeapLimit = RendererResidentHeapLimit;
 static_assert(RendererTextureBytes == 119296 - 32768 + RendererFontTextureBytes);
-static_assert(RendererTextureBytes + RendererIconCacheBytes + RendererGameAllocationSlack <= RendererResidentHeapLimit);
+static_assert(RendererTextureBytes + RendererIconCacheBytes + RendererKeyPictureBytes + RendererGameAllocationSlack <= RendererResidentHeapLimit);
 static_assert(RendererSelectionSurfaces >= RendererSelectionIdlePresents + 2);
 inline constexpr unsigned RendererHeapSampleFrames = 30;
 // カタログは最大512行、文字と語は表示時に確保し、閉じたら返す。

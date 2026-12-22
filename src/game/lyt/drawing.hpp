@@ -12,7 +12,7 @@ enum class Screen : unsigned { Top, Bottom };
 // （225 なら 0.5625 倍、288 なら 0.72 倍）。Main・Numeric の scale は整数倍。
 enum class Font : std::uint8_t { Main, Numeric, Game };
 inline constexpr unsigned GameFontScaleUnit = 400;
-enum class Kind : std::uint8_t { Rectangle, Text, Image, Repeat };
+enum class Kind : std::uint8_t { Rectangle, Text, Image, Repeat, Key };
 enum class Texture : std::uint8_t { Ui, DashHorizontal, DashVertical, TitleAlpha, TitleLuminance, TitleWindow, TitleSelection, TitleSelectionBack, TitleSelection2, TitleSelection3, TitleSelection4, TitleSelection5, TitleSelection6, TitleSelection7, TitleSelection8, TitleSelection9, Count };
 static_assert(static_cast<unsigned>(Texture::Count) - static_cast<unsigned>(Texture::TitleSelection) ==
               core::limits::RendererSelectionSurfaces);
@@ -40,6 +40,7 @@ struct Command {
     Box bounds{};
     Box clip{};
     // 画像は source の範囲を整数倍で描く。分割の中央だけは伸ばす。
+    // Key はゲームのキーの絵を bounds に伸ばす（切り抜きは効かない）。color が上、source.x/y が下の頂点色、scale が 1 なら押下。
     // Repeat の source.x/y は繰り返しの位相（元画像の画素）。
     Box source{};
     std::uint32_t color = 0;

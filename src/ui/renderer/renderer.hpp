@@ -35,6 +35,8 @@ class Canvas {
     // 全画像を繰り返す独立したテクスチャ。Ui（部品をまとめたアトラス）は不可。
     Result Repeat(Rect bounds, Texture texture, int phaseX = 0, int phaseY = 0,
                   unsigned scale = 1, std::uint32_t color = 0xFFFFFFFFu);
+    // ゲームのキーボードの空白のキーの絵。上下の頂点色を掛ける。絵を写し終えるまでは何も出ない。
+    Result KeyPicture(Rect bounds, bool pressed, std::uint32_t top, std::uint32_t bottom);
     Result Text(int x, int y, std::string_view text, std::uint32_t color,
                 unsigned scale = 1, Font font = Font::Main);
     // 入れ子は受け付けない。矩形・文字ともに同じ切り抜き範囲を保持する。

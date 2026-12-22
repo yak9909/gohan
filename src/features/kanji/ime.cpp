@@ -4,6 +4,7 @@
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
 #include "features/kanji/bar.hpp"
+#include "features/kanji/keys.hpp"
 #include "game/chat.hpp"
 #include "game/chat_edit.hpp"
 #include "game/game_sound.hpp"
@@ -42,6 +43,8 @@ std::uint16_t hot_latched = 0;       // ホットキーで押して、まだ離�
 std::uint16_t stale_directions = 0;  // 候補が出る前から押されている向き
 bool want_enter = false, want_apply = false, want_confirm = false;
 Bar bar;
+Keys keys;
+Keys::Key want_key = Keys::Key::None;
 std::vector<std::u16string> candidates;
 std::vector<ui::candidate_bar::Cell> cells;
 ui::TimedRepeat repeat({200, 60});
@@ -156,6 +159,8 @@ void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
             want_apply = true;
         }
     }
+    const auto key = keys.Touch(pad, edit::Shift(), now);
+    if (key != Keys::Key::None) want_key = key;
     const auto tap = bar.Touch(pad, edit::Shift(), now);
     if (tap == Bar::Tap::None || phase != Phase::Showing) return;
     if (tap == Bar::Tap::Confirm) want_apply = want_confirm = true;
@@ -172,7 +177,17 @@ void Flush() {
     // 字数の上限で読みへ戻した時は確定しない。入る候補を選び直せる。
     if (want_confirm && edit::Applied()) want_enter = true;
     want_confirm = false;
-    if (want_enter && edit::Post(edit::Request::Enter)) want_enter = false;
+    if (want_enter) {
+        if (edit::Post(edit::Request::Enter)) want_enter = false;
+        return;
+    }
+    using Key = Keys::Key;
+    if (want_key == Key::None) return;
+    const auto request = want_key == Key::Left    ? edit::Request::Left
+                         : want_key == Key::Right ? edit::Request::Right
+                         : edit::AllSelected()    ? edit::Request::Deselect
+                                                  : edit::Request::SelectAll;
+    if (edit::Post(request)) want_key = Key::None;
 }
 void Show(std::uint32_t now) {
     cells.clear();
@@ -189,12 +204,17 @@ void Show(std::uint32_t now) {
     view.busy = phase == Phase::Beginning || phase == Phase::Converting;
     view.more_left = phase == Phase::Showing && bar.MoreLeft();
     view.more_right = phase == Phase::Showing && bar.MoreRight();
+    view.pressed = keys.Shown();
+    view.all_selected = edit::AllSelected();
+    view.pictures = edit::KeyPictures();
     view.cells = cells;
     ui::candidate_bar::Show(view);
 }
 // 欄を隠し、操作を受けない。変換はそのまま残す。遮断の解除は競合すると効かないことがあるので、毎フレーム呼ぶ。
 void Suspend() {
     want_enter = false;
+    want_key = Keys::Key::None;
+    keys.Cancel(false);
     repeat.Reset();
     gate.Block(true);
     gate.Filter(ui::input::Read());
@@ -238,13 +258,14 @@ void Step() {
     const auto pad = gate.Filter(ui::input::Read());
     if (gate.Blocked()) {
         repeat.Reset();
+        keys.Cancel(false);
         bar.CancelTouch(false);
     } else StepInput(pad, now);
     Flush();
     Show(now);
     // 十字キーをゲームへ渡すと、カーソルが動いて候補が確定してしまう。
     block::Mask mask = phase == Phase::Showing ? block::group::DPad : 0;
-    if (bar.Capturing()) mask |= block::part::Touch;
+    if (bar.Capturing() || keys.Capturing()) mask |= block::part::Touch;
     block::Global().Set(owner, {mask, 0});
 }
 } // namespace

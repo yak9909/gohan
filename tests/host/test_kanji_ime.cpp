@@ -32,6 +32,8 @@ game::chat::edit::Request request{};
 State state = State::Idle;
 std::u16string field;
 int enters = 0;
+bool selected = false;
+game::chat::edit::Request last_edit{};
 bool consumed = false;
 // エンジン
 bool busy = false, done = false, resident = false, work_converts = false;
@@ -51,6 +53,7 @@ void Frame() {
         if (request == Request::Begin) state = key ? State::Reading : State::Idle;
         if (request == Request::Apply && state != State::Idle) { state = State::Chosen; applied = fits; }
         if (request == Request::Enter) { ++enters; state = State::Idle; applied = false; key = 0; }
+        if (request >= Request::SelectAll) last_edit = request;
         request = Request::None;
         consumed = keys && keys();
     }
@@ -114,6 +117,8 @@ std::span<const char16_t> Reading() { return std::u16string_view(u"かんじ"); 
 bool TakeReverted() { return std::exchange(reverted, false); }
 int Shift() { return 0; }
 bool PanelExtended() { return true; }
+bool AllSelected() { return selected; }
+bool KeyPictures() { return true; }
 } // namespace edit
 } // namespace gohan::game::chat
 namespace gohan::game::kanji {
@@ -194,6 +199,28 @@ int main() {
     field.clear();
     Tap(20); assert(field.empty() && enters == 0);
     Tap(20); assert(field == u"漢字" && enters == 1);
+    // 自前のキー。候補が無くても効き、押している間はタッチを渡さない。
+    using game::chat::edit::Request;
+    const auto touch = [](int x, int y) { device.touching = true; device.x = static_cast<decltype(device.x)>(x); device.y = static_cast<decltype(device.y)>(y); Frame(); };
+    touch(290, 55);
+    assert(view.pressed == ui::candidate_bar::Key::SelectAll && (Blocked() & core::input_block::part::Touch));
+    device = {}; Frame(); Frame();
+    assert(last_edit == Request::SelectAll && !(Blocked() & core::input_block::part::Touch));
+    selected = true;
+    touch(290, 55); device = {}; Frame(); Frame();
+    assert(last_edit == Request::Deselect && view.all_selected);
+    selected = false;
+    touch(285, 10); Frame();
+    assert(last_edit == Request::Left);
+    device = {}; Frame();
+    // メニューを開いている間に押したままの指は効かない。
+    last_edit = Request::None;
+    ui::native_panels::PanelInput().Block(true);
+    touch(305, 10); Frame();
+    ui::native_panels::PanelInput().Block(false);
+    for (int i = 0; i < 30; ++i) Frame();
+    assert(last_edit == Request::None);
+    device = {}; Frame();
     // 入り切らない候補は確定しない。
     Candidates(4);
     fits = false;

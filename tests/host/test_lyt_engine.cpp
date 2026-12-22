@@ -1,6 +1,7 @@
 // 自前の Layout ノードと Pane の木、資源の確保と排出を、ゲームの代役の上で通して試験する。
 // 実機のゲームの代わりにはならない（番地・GPU・実際の描画は確かめない）。
 #include "game/lyt/engine.hpp"
+#include "game/lyt/key_pictures.hpp"
 #include "lyt_font.hpp"
 #include "lyt_game.hpp"
 #include <cassert>
@@ -431,6 +432,48 @@ void Images(Engine &engine) {
         assert(!engine.Detach());
     assert(engine.Detach() && Fake::Balanced());
 }
+// キーの絵: 写す前は出さず、写した後は使う範囲だけを上下の色で貼る。
+void KeyPicture(Engine &engine) {
+    Fake::Reset();
+    fakegame::UiFont font;
+    assert(engine.Install(font.resource) == InstallResult::Ready);
+    Drawing drawing;
+    drawing.revisions[1] = 1;
+    Command key;
+    key.kind = Kind::Key;
+    key.bounds = {279, 2, 19, 19};
+    key.clip = FullBottom;
+    key.color = 0xFFD28A46u;
+    key.source = {0x5F2D, static_cast<std::int16_t>(0xFF96), 0, 0};
+    key.scale = 1;
+    Add(drawing.bottom, key);
+    assert(engine.Present(drawing) && Children(engine.Nodes().Node(Screen::Bottom).root).empty());
+    Fake::EndPasses();
+    alignas(128) static unsigned char memory[1024];
+    static const unsigned char source[1024]{};
+    auto &pictures = SharedKeyPictures();
+    assert(pictures.Bind(memory, sizeof(memory), [](void *, std::size_t) { return true; },
+                         [](const void *) { return std::uint32_t(0x2000); }));
+    const KeyPictures::Source sources[] = {{1, 24, 12, 32, 16, 12}, {1, 24, 12, 32, 16, 12}};
+    assert(pictures.Store(sources, [](std::uint32_t, std::size_t) -> const void * { return source; }, [](generated::NwLytTexMap *) {}));
+    drawing.revisions[1] = 2;
+    assert(engine.Present(drawing));
+    auto children = Children(engine.Nodes().Node(Screen::Bottom).root);
+    assert(children.size() == 1);
+    const auto *picture = reinterpret_cast<const generated::NwLytPicture *>(children[0]);
+    assert(picture->pane.width == 19 && picture->vertex_colors[0] == 0xFF468AD2u && picture->vertex_colors[1] == 0xFF468AD2u);
+    assert(picture->vertex_colors[2] == 0xFF2D5F96u && picture->vertex_colors[3] == 0xFF2D5F96u);
+    assert(picture->uv_output[0][0] == 0 && picture->uv_output[0][1] == 1 && picture->uv_output[0][2] == 0.75f && picture->uv_output[0][3] == 0.25f);
+    assert(picture->material->colors[0] == 0x0023418Cu && picture->material->variable_data->texture_address == 0x2000);
+    Fake::EndPasses();
+    // 同じ Picture を単色に戻しても、キーの Material が残らない。
+    drawing.revisions[1] = 3;
+    drawing.bottom.commands[0] = Rectangle({0, 0, 10, 10}, 0xFFFFFFFFu, FullBottom);
+    assert(engine.Present(drawing) && picture->material->variable_data->texture_address != 0x2000);
+    Fake::EndPasses();
+    for (unsigned i = 1; i < Engine::DrainFrames; ++i) assert(!engine.Detach());
+    assert(engine.Detach() && !pictures.Bound() && Fake::Balanced());
+}
 // 背景を含めた一括常駐。低空きでも開閉時には追加の確保も省略もない。
 void BackgroundLifetime(Engine &engine) {
     Fake::Reset();
@@ -483,6 +526,7 @@ int main() {
     Drain(engine);
     Cycles(engine);
     Images(engine);
+    KeyPicture(engine);
     BackgroundLifetime(engine);
     assert(Fake::Balanced());
     std::puts("lyt engine: ok");

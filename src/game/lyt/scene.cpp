@@ -1,5 +1,6 @@
 #include "game/lyt/scene.hpp"
 #include "game/game_font.hpp"
+#include "game/lyt/key_pictures.hpp"
 #include "game/lyt/streaming_picture.hpp"
 #include "game/lyt/scissor_pane.hpp"
 #include <bit>
@@ -243,6 +244,16 @@ void Scene::Build(const ResourceApi &api, const FontResource &font, const void *
         texture.gpu_format = t.format == TextureFormat::L4 ? GpuFormatL4 : GpuFormatRgba8;
     }
 
+    // キーの絵の暗い側の色は、ゲームの空白のキーと同じ。
+    for (unsigned i = 0; i < 2; ++i) {
+        auto &own = keyMaterials_[i].value;
+        own = material;
+        own.animation_links.sentinel.next = own.animation_links.sentinel.prev = &own.animation_links.sentinel;
+        own.colors[0] = GameColor(0x008C4123u);
+        keyShared_[i].value = shared_.value;
+        own.variable_data = &keyShared_[i].value.map;
+    }
+
     // 字形の幅と、文字コードから字形を引く表（方式 2）。主と数字の 2 組が 1 枚のアトラスを共有する。
     std::memset(&fonts_, 0, sizeof(fonts_));
     auto *widths = reinterpret_cast<NwFontCwdh *>(fonts_.widths);
@@ -431,6 +442,31 @@ bool Scene::SetText(ScreenObjects &screen, Screen which, const Command &command,
     return true;
 }
 
+generated::NwLytPicture *Scene::KeyPicture(ScreenObjects &screen, Screen which, unsigned index, const Command &command) {
+    const auto &pictures = SharedKeyPictures();
+    if (!pictures.Ready() || command.scale > 1 || command.bounds.width <= 0 || command.bounds.height <= 0) return nullptr;
+    const auto &map = keyShared_[command.scale].value.map = pictures.Map(command.scale);
+    auto *picture = Picture(screen, index);
+    const float w = static_cast<float>(command.bounds.width), h = static_cast<float>(command.bounds.height);
+    Place(picture->pane, w, h, static_cast<float>(command.bounds.x) + w / 2.0f - static_cast<float>(ScreenWidth(which)) / 2.0f,
+          static_cast<float>(ScreenHeight) / 2.0f - (static_cast<float>(command.bounds.y) + h / 2.0f), TextDepth);
+    picture->pane.alpha = picture->pane.global_alpha = 255;
+    picture->material = &keyMaterials_[command.scale].value;
+#ifdef __3DS__
+    picture->pane.vptr = reinterpret_cast<NwLytPaneVtable *>(vtbl_nw_lyt_Picture_addr);
+#endif
+    // 2 の累乗の大きさのうち、使う範囲だけを貼る。v は下から数える。
+    picture->uv_output[0][0] = 0.0f;
+    picture->uv_output[0][1] = 1.0f;
+    picture->uv_output[0][2] = static_cast<float>(map.image_width) / static_cast<float>(map.texture_width);
+    picture->uv_output[0][3] = 1.0f - static_cast<float>(map.image_height) / static_cast<float>(map.texture_height);
+    const auto bottom = static_cast<std::uint32_t>(static_cast<std::uint16_t>(command.source.x)) |
+                        static_cast<std::uint32_t>(static_cast<std::uint16_t>(command.source.y)) << 16;
+    picture->vertex_colors[0] = picture->vertex_colors[1] = GameColor(command.color);
+    picture->vertex_colors[2] = picture->vertex_colors[3] = GameColor(bottom);
+    return picture;
+}
+
 void Scene::Apply(Screen which, ScreenView drawing) {
     auto &screen = screens_[static_cast<unsigned>(which)];
     NwLytPane *panes[core::limits::RendererCommands + ScissorPanes];
@@ -476,7 +512,13 @@ void Scene::Apply(Screen which, ScreenView drawing) {
             setScissor(false, {});
         }
         const bool scissor = clipped && scissorOn && sameRect(scissorRect, clip);
-        if (command.kind == Kind::Rectangle || command.kind == Kind::Image || command.kind == Kind::Repeat) {
+        if (command.kind == Kind::Key) {
+            const auto limit = which == Screen::Bottom ? core::limits::RendererBottomRects : core::limits::RendererRects;
+            auto *picture = rectangles < limit ? KeyPicture(screen, which, rectangles, command) : nullptr;
+            if (!picture) continue;
+            ++rectangles;
+            panes[count++] = &picture->pane;
+        } else if (command.kind == Kind::Rectangle || command.kind == Kind::Image || command.kind == Kind::Repeat) {
             const bool image = command.kind != Kind::Rectangle;
             const auto textureIndex = static_cast<unsigned>(command.texture);
             if (image && (textureIndex >= font_->textureCount || command.source.width <= 0 ||

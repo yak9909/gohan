@@ -1082,6 +1082,12 @@ offset = 0
 length = 16
 
 [[checks]]
+name = "ChatSetCursor"
+function = "TextManager_SetCursor"
+offset = 0
+length = 16
+
+[[checks]]
 name = "ChatFindPane"
 function = "lyt_Object_FindPane"
 offset = 0

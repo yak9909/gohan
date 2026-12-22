@@ -4340,6 +4340,10 @@ inline constexpr std::uintptr_t KeyboardAnimsDone_addr = 0x004FD9C8;
 inline constexpr std::uint32_t KeyboardAnimsDone_len = 16;
 inline constexpr std::uint32_t KeyboardAnimsDone_crc32 = 0x6D3BC7DB;
 
+inline constexpr std::uintptr_t ChatSetCursor_addr = 0x00522020;
+inline constexpr std::uint32_t ChatSetCursor_len = 16;
+inline constexpr std::uint32_t ChatSetCursor_crc32 = 0x9ED7FDB8;
+
 inline constexpr std::uintptr_t ChatFindPane_addr = 0x007461D0;
 inline constexpr std::uint32_t ChatFindPane_len = 16;
 inline constexpr std::uint32_t ChatFindPane_crc32 = 0x71E27DAC;

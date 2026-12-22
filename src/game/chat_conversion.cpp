@@ -43,6 +43,16 @@ std::uint32_t Conversion::TargetKey(const TextManager *tm) const {
     for (int i = 0; i < range.length; ++i) mix(tm->buffer[range.start + i]);
     return hash ? hash : 1;
 }
+bool Conversion::AllSelected(const TextManager *tm) const {
+    return Sane(tm) && Selecting(tm) && tm->length > 0 && std::min(Anchor(tm), tm->cursor) == 0 &&
+           std::max(Anchor(tm), tm->cursor) == tm->length;
+}
+int Conversion::StepPosition(const TextManager *tm, int direction) {
+    const int anchor = Anchor(tm);
+    if (Selecting(tm) && anchor != tm->cursor)
+        return direction < 0 ? std::min(anchor, tm->cursor) : std::max(anchor, tm->cursor);
+    return tm->cursor + direction;
+}
 bool Conversion::Consistent(const TextManager *tm) const {
     if (tm != owner_ || !Sane(tm)) return false;
     const auto range = Target(tm);

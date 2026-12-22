@@ -1,8 +1,10 @@
 #include "game/chat.hpp"
 #include "game/chat_edit.hpp"
 #include "game/generated/api.hpp"
+#include "game/game_sound.hpp"
 #include "game/hook_batch.hpp"
 #include "game/keyboard_keys.hpp"
+#include "game/keyboard_pictures.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/memory.hpp"
 #include "core/utf.hpp"
@@ -52,6 +54,10 @@ int InsertText(TextManager *tm, char16_t ch, int position) {
     return reinterpret_cast<int (*)(TextManager *, int, int, int, std::uint32_t)>(ChatInsertChar_addr)(tm, ch, position, 0, 0);
 }
 void FinishKey(TextManager *tm) { reinterpret_cast<int (*)(TextManager *, int)>(ChatFinishKey_addr)(tm, 1); }
+// keep_anchor が真なら、選択の起点を残して動かす（起点からの範囲を選ぶ）。
+void SetCursor(TextManager *tm, int position, bool keep_anchor = false) {
+    reinterpret_cast<int (*)(TextManager *, int, int, int)>(ChatSetCursor_addr)(tm, position, 1, keep_anchor ? 0 : 1);
+}
 Conversion conversion({ValidAddress, RemoveText, InsertText, FinishKey});
 bool editing = false, composing = false, panel_extended = false;
 bool (*edit_keys)() = nullptr;
@@ -109,6 +115,14 @@ void StepEdit() {
     else if (taken == Request::Apply) conversion.Apply(tm, {apply_text, apply_length});
     // キーボードの Enter と同じ処理。未確定の字があれば確定し、送信はしない。
     else if (taken == Request::Enter && conversion.Sane(tm)) CALL(TextManager_InputChar)(tm, u'\n', 0, 0);
+    else if (taken >= Request::SelectAll && conversion.Sane(tm)) {
+        if (taken == Request::SelectAll) {
+            SetCursor(tm, 0);
+            if (tm->length > 0) SetCursor(tm, tm->length, true);
+        } else if (taken == Request::Deselect) SetCursor(tm, tm->cursor);
+        else SetCursor(tm, Conversion::StepPosition(tm, taken == Request::Left ? -1 : 1));
+        sound::Play(taken == Request::Left || taken == Request::Right ? sound::KeyMove : sound::KeySelectAll);
+    }
     request = Request::None;
     conversion.Refresh(tm);
 }
@@ -191,7 +205,13 @@ __attribute__((noinline)) int UpdateButtons(std::uint32_t flags) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (editing) keyboard_keys::SkipReleaseWait(flags);
     const int result = hook.OriginalFunction<int>(flags);
-    AdjustPanel(editing && Open());
+    const bool active = editing && Open();
+    AdjustPanel(active);
+    if (active) {
+        auto *keyboard = Keyboard();
+        const auto *keyset = At<void *>(keyboard, KeyboardKeyset);
+        keyboard_pictures::Step(keyboard, ValidAddress(keyset) ? keyset : nullptr);
+    }
     return result;
 }
 
@@ -225,9 +245,10 @@ Result Wire() {
         {ChatKanaKey_addr, ChatKanaKey_len, ChatKanaKey_crc32},
         {ChatKanaKeyAlt_addr, ChatKanaKeyAlt_len, ChatKanaKeyAlt_crc32},
         {ChatKanaMark_addr, ChatKanaMark_len, ChatKanaMark_crc32},
+        {ChatSetCursor_addr, ChatSetCursor_len, ChatSetCursor_crc32},
         {ChatFindPane_addr, ChatFindPane_len, ChatFindPane_crc32},
     };
-    if (!VerifyNative(checks) || !keyboard_keys::Supported()) return Result::Unsupported;
+    if (!VerifyNative(checks) || !keyboard_keys::Supported() || !keyboard_pictures::Supported()) return Result::Unsupported;
     const auto result = batch.Wire();
     wired = result == Result::Ok;
     return result;
@@ -311,6 +332,8 @@ void Cancel() {
     request = Request::None;
     conversion.End();
 }
+bool AllSelected() { return conversion.AllSelected(Manager()); }
+bool KeyPictures() { return keyboard_pictures::Ready(); }
 std::uint32_t TargetKey() { return conversion.TargetKey(Manager()); }
 Conversion::State Current() { return conversion.Current(); }
 bool Applied() { return conversion.Applied(); }
