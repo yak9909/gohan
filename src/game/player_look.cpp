@@ -1,5 +1,6 @@
 #include "game/player_look.hpp"
 #include "game/memory.hpp"
+#include "game/look_sync.hpp"
 #include "game/player_banks.hpp"
 #include "game/player_face.hpp"
 
@@ -24,7 +25,8 @@ bool ApplyLook(const Choice &choice) {
     auto &r = save->look;
     if (choice.hair >= 0) r.hair_style = std::uint8_t(GameHair(choice.hair));
     if (choice.hair_color >= 0) r.hair_color = std::uint8_t(choice.hair_color);
-    if (choice.eye_shape >= 0 && choice.eye_shape != r.face) {
+    const bool eye_shape = choice.eye_shape >= 0 && choice.eye_shape != r.face;
+    if (eye_shape) {
         r.face = std::uint8_t(choice.eye_shape);
         player_face::Reload();
     }
@@ -35,6 +37,7 @@ bool ApplyLook(const Choice &choice) {
         player_banks::Model(actor).tan = choice.skin; // 体を作る時にしか読み直されないので、直にも書く
     }
     reinterpret_cast<generated::vc_UPDATE_t>(generated::vc_UPDATE_addr)(actor);
+    look_sync::Request(eye_shape);
     return true;
 }
 } // namespace gohan::game::style
