@@ -748,7 +748,7 @@ desc = "1つのファイルに複数のモデルがある時に選びます。"
 control = "number"
 source = "setting"
 default = 0
-range = [0, 4095]
+range = [0, 63]
 step = 1
 dev = true
 
@@ -760,7 +760,7 @@ control = "number"
 source = "setting"
 default = 100
 range = [1, 2000]
-step = 10
+step = 5
 dev = true
 
 [[item.item.item]]
@@ -770,8 +770,8 @@ desc = "足元からのずれです。村の1マスは32です。"
 control = "number"
 source = "setting"
 default = 0
-range = [-2000, 2000]
-step = 8
+range = [-500, 500]
+step = 1
 dev = true
 
 [[item.item.item]]
@@ -781,8 +781,8 @@ desc = "足元からのずれです。村の1マスは32です。"
 control = "number"
 source = "setting"
 default = 0
-range = [-2000, 2000]
-step = 8
+range = [-500, 500]
+step = 1
 dev = true
 
 [[item.item.item]]
@@ -792,8 +792,8 @@ desc = "足元からのずれです。村の1マスは32です。"
 control = "number"
 source = "setting"
 default = 0
-range = [-2000, 2000]
-step = 8
+range = [-500, 500]
+step = 1
 dev = true
 
 [[item.item.item]]
@@ -850,7 +850,7 @@ control = "number"
 source = "setting"
 default = 0
 range = [-180, 180]
-step = 5
+step = 15
 dev = true
 
 [[item.item.item]]
@@ -859,7 +859,7 @@ label = "複製の傾き"
 desc = "度です。正で頭が手前へ倒れます。"
 control = "number"
 source = "setting"
-default = 10
+default = 45
 range = [-90, 90]
 step = 5
 dev = true

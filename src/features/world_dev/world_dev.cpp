@@ -151,7 +151,7 @@ Result ShowModel(bool on) {
 }
 Result ModelStatus() {
     constexpr const char *stages[] = {"なし", "領域の確保", "読み込み中", "準備", "モデルを探す", "組み立て", "表示中", "失敗"};
-    constexpr const char *failures[] = {"", "・指定の誤り", "・メモリ不足", "・領域を作れない", "・モデルが無い", "・モデルを引けない", "・組み立てられない"};
+    constexpr const char *failures[] = {"", "・指定の誤り", "・メモリ不足", "・領域を作れない", "・準備できない", "・モデルが無い", "・組み立てられない"};
     const auto s = world::ModelViewer::Get();
     std::string text = s.stage < std::size(stages) ? stages[s.stage] : "?";
     if (s.failure < std::size(failures)) text += failures[s.failure];

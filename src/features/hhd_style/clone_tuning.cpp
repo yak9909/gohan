@@ -10,7 +10,7 @@ namespace {
 namespace clone = game::player_clone;
 using menu::s32;
 bool shown = false;
-clone::Settings settings{.look = {}, .pose = {.yaw = 0, .pitch = 10, .x = 330, .y = 150, .zoom = 0.6f}};
+clone::Settings settings{.look = {}, .pose = {.yaw = 0, .pitch = 45, .x = 330, .y = 150, .zoom = 0.6f}};
 
 menu::Result Show(bool on) {
     if (on == shown) return menu::Result::Ok;

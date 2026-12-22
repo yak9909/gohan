@@ -12,11 +12,12 @@ using Native = game::scene::Native;
 using Stage = SceneResources::Stage;
 // 実体の大きさは骨と材質の数で変わる。ゲームの生成は確保の失敗を確かめないので、多めに取る。
 constexpr std::uint32_t InstanceBytes = 0x10000, ParentReserve = 0xC000;
-constexpr unsigned TeardownFrames = 2;
+constexpr unsigned TeardownFrames = 4; // 出すのをやめてから返すまで（描いている途中の参照を残さない）
 struct Session {
     Native native;
     SceneResources resources{native};
     Model model;
+    game::scene::Identity place;
     unsigned quiet = 0;
 };
 std::unique_ptr<Session> session;
@@ -28,20 +29,20 @@ Status status;
 void Step() {
     if (session) {
         auto &s = *session;
-        s.resources.Step();
-        const auto stage = s.resources.State();
-        status.stage = unsigned(stage);
-        status.failure = unsigned(s.resources.Failure());
-        if (!shown || !(s.model == wanted)) {
-            // 出すのをやめ、描き終わるのを待ってから返す。
-            if (!s.resources.Loading() && ++s.quiet >= TeardownFrames) {
+        if (!(s.place == s.native.Current())) shown = false; // 部屋が変わったら消す。出し直すまで作らない
+        if (!shown || !(s.model == wanted) || s.quiet) {
+            // 読み込みの途中なら終わるまで進める。後は、資源の段を進めずに（進めると部屋が変わった時にその場で返す）待ってから返す。
+            if (s.resources.Loading()) s.resources.Step();
+            else if (++s.quiet > TeardownFrames) {
                 s.resources.Cancel();
                 session.reset();
             }
             return;
         }
-        // 部屋が変わると資源を手放して Off になる。出し直すまで作らない。
-        if (stage == Stage::Off) { session.reset(); shown = false; return; }
+        s.resources.Step();
+        const auto stage = s.resources.State();
+        status.stage = unsigned(stage);
+        status.failure = unsigned(s.resources.Failure());
         if (stage != Stage::Ready) return;
         status.models = s.native.ModelCount();
         status.name = s.native.ModelName();
@@ -60,7 +61,8 @@ void Step() {
         status = {};
         return;
     }
-    if (!Native{}.Current().owner) return;
+    const auto place = Native{}.Current();
+    if (!place.owner) return;
     game::scene::Plan plan;
     plan.files = {{wanted.path, wanted.bytes}};
     plan.model_index = int(wanted.index);
@@ -70,6 +72,7 @@ void Step() {
     plan.reserve_bytes = ParentReserve;
     session = std::make_unique<Session>();
     session->model = wanted;
+    session->place = place;
     status = {};
     if (!session->resources.Start(std::move(plan), SceneResources::Shortage::Stop)) { session.reset(); shown = false; }
 }

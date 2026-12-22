@@ -153,7 +153,7 @@ int main() {
                           gohan::features::hhd_style::clone_tuning::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif
-    features.Add(gohan::features::menu_screen::Feature());
+    if (!features.Add(gohan::features::menu_screen::Feature())) return 1; // 最後に足すので、枠があふれたらここで分かる
     // Select 単独は自前のメニューに譲る。Select+十字上は従来どおり CTRPF のメニュー。
     menu.OnOpening = OpenCtrpfMenu;
 #ifdef GOHAN_DEV
