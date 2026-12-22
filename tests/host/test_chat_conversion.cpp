@@ -52,7 +52,7 @@ struct Field {
     }
     // かなの配列: 元の処理は先に未確定を確定してから字を入れる。mark は直前の字を置き換える濁点のキー。
     void Kana(char16_t ch, bool mark = false) {
-        const auto before = conversion.Before(&tm, ch, {.kana = true, .compose = true});
+        const auto before = conversion.Before(&tm, mark ? u'\1' : ch, {.kana = true, .compose = true});
         assert(tm.romaji_pending == 0);
         bool entered = true;
         if (mark) tm.buffer[tm.cursor - 1] = ch;
@@ -163,6 +163,52 @@ void CompositionEdges() {
     before = mixed.conversion.Before(&mixed.tm, u'a', {.romaji = true});
     assert(mixed.tm.romaji_pending == 1);
 }
+void CompositionMixed() {
+    // 後退で縮んだかなも、ローマ字の前に確定する。
+    Field f(u"");
+    f.Kana(u'か'); f.Kana(u'ん'); f.Kana(u'し');
+    const bool composed = f.conversion.Composed(&f.tm);
+    assert(composed);
+    Remove(&f.tm, 2, 1); // ゲームの後退
+    assert(!f.conversion.Composed(&f.tm));
+    f.conversion.Track(&f.tm, composed);
+    f.conversion.Before(&f.tm, u'k', {.romaji = true});
+    assert(f.Text() == u"かん" && f.tm.romaji_pending == 0);
+    // 選択中の濁点は選択を消さない。未確定も付けない。
+    Field marked(u"かき");
+    marked.Select(0, 2);
+    marked.Kana(u'ぎ', true);
+    assert(marked.Text() == u"かぎ" && marked.tm.romaji_pending == 0 && marked.tm.unk_1C[4] == 1);
+    // 末尾の n は「ん」「ン」になって、続きのかなと一つの未確定になる。
+    Field n(u"かn", 1);
+    n.Kana(u'し');
+    assert(n.Text() == u"かんし" && n.tm.romaji_pending == 2);
+    Field katakana(u"カn", 1);
+    katakana.conversion.Before(&katakana.tm, u'シ', {.kana = true, .compose = true, .katakana = true});
+    assert(katakana.Text() == u"カン" && katakana.tm.cursor == 2);
+    // 無効にする時は、かなと候補を確定する。打ちかけのローマ字はゲームに任せる。
+    Field off(u"");
+    off.Kana(u'か');
+    off.conversion.Release(&off.tm);
+    assert(off.tm.romaji_pending == 0 && off.Text() == u"か");
+    Field chosen(u"かんじ", 3);
+    chosen.conversion.Begin(&chosen.tm);
+    chosen.conversion.Apply(&chosen.tm, std::u16string_view(u"漢字"));
+    chosen.conversion.End(&chosen.tm);
+    assert(chosen.tm.romaji_pending == 0 && chosen.Text() == u"漢字" && chosen.conversion.Current() == State::Idle);
+    Field typing(u"k", 1);
+    typing.conversion.Release(&typing.tm);
+    assert(typing.tm.romaji_pending == 1);
+    typing.conversion.Release(nullptr);
+    // 選択範囲から作った読みへ戻した後も、ローマ字の前に確定する。
+    Field selected(u"かんじ");
+    selected.Select(0, 3);
+    selected.conversion.Begin(&selected.tm);
+    selected.conversion.Apply(&selected.tm, std::u16string_view(u"漢字"));
+    assert(selected.conversion.Backspace(&selected.tm) && selected.tm.romaji_pending == 3);
+    selected.conversion.Before(&selected.tm, u'k', {.romaji = true});
+    assert(selected.tm.romaji_pending == 0);
+}
 void CursorKeys() {
     Field f(u"あいうえ");
     assert(!f.conversion.AllSelected(&f.tm) && Conversion::StepPosition(&f.tm, -1) == 3 && Conversion::StepPosition(&f.tm, 1) == 5);
@@ -178,6 +224,6 @@ void CursorKeys() {
 }
 } // namespace
 int main() {
-    Pending(); Confirm(); Full(); Selection(); Guards(); Composition(); CompositionEdges(); CursorKeys();
+    Pending(); Confirm(); Full(); Selection(); Guards(); Composition(); CompositionEdges(); CompositionMixed(); CursorKeys();
     std::puts("chat conversion: OK");
 }

@@ -58,6 +58,25 @@ bool Conversion::Consistent(const TextManager *tm) const {
     const auto range = Target(tm);
     return range.length > 0 && range.selection == selection_ && range.start == start_ && range.length == length_;
 }
+bool Conversion::Composed(const TextManager *tm) const {
+    return tm && tm == composed_ && Sane(tm) && composed_length_ > 0 && tm->romaji_pending == composed_length_ &&
+           tm->cursor == composed_cursor_;
+}
+void Conversion::Track(const TextManager *tm, bool composed) {
+    composed_ = composed && Sane(tm) ? tm : nullptr;
+    if (!composed_) return;
+    composed_cursor_ = tm->cursor;
+    composed_length_ = tm->romaji_pending;
+}
+void Conversion::End(TextManager *tm) {
+    if (state_ == State::Chosen && applied_ && Consistent(tm)) tm->romaji_pending = tm->romaji_commit_extra = 0;
+    state_ = State::Idle;
+}
+void Conversion::Release(TextManager *tm) {
+    End(tm);
+    if (Composed(tm)) tm->romaji_pending = tm->romaji_commit_extra = 0;
+    composed_ = nullptr;
+}
 Conversion::Start Conversion::Begin(TextManager *tm) {
     if (!Sane(tm)) return Start::NoField;
     calls_.finish_key(tm);
@@ -69,6 +88,7 @@ Conversion::Start Conversion::Begin(TextManager *tm) {
     start_ = range.start;
     length_ = range.length;
     selection_ = range.selection; // 選択は、候補を入れる時まで変えない
+    composed_reading_ = range.selection || Composed(tm);
     owner_ = tm;
     applied_ = false;
     state_ = State::Reading;
@@ -94,7 +114,10 @@ void Conversion::Apply(TextManager *tm, std::span<const char16_t> text) {
         selection_ = false;
     }
     applied_ = Replace(tm, text);
-    if (!applied_) Replace(tm, Reading()); // 読みは入っていたので入る
+    if (!applied_) { // 読みは入っていたので入る
+        Replace(tm, Reading());
+        Track(tm, composed_reading_);
+    }
     state_ = State::Chosen;
 }
 void Conversion::Refresh(const TextManager *tm) {
@@ -103,6 +126,16 @@ void Conversion::Refresh(const TextManager *tm) {
 Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch, Key key) {
     Typed typed;
     if (!Sane(tm)) return typed;
+    // 字 1〜3 は濁点・半濁点・小書き。直前の字を替えるだけで、選択範囲を消さない。
+    const bool mark = ch >= 1 && ch <= 3;
+    const bool compose = key.compose && key.kana && ch != u' ' && ch != u'\u3000' && ch != u'\n' && !(mark && Selecting(tm));
+    // ゲームは確定の時に末尾の n を「ん」にする。未確定のまま続けるので、同じ事を先に済ませる。
+    if (compose && tm->romaji_pending > 0 && (tm->buffer[tm->cursor - 1] == u'n' || tm->buffer[tm->cursor - 1] == u'N')) {
+        const int pending = tm->romaji_pending, position = tm->cursor - 1;
+        calls_.remove(tm, position, 1);
+        const bool inserted = calls_.insert(tm, key.katakana ? u'ン' : u'ん', position) != 0;
+        tm->romaji_pending = pending - !inserted;
+    }
     typed.valid = true;
     typed.length = tm->length;
     typed.cursor = tm->cursor;
@@ -114,9 +147,8 @@ Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch, Key key) {
     typed.session = state_ != State::Idle && tm == owner_ && ch != u'\n';
     // 候補を入れた後に打った字は、その候補を確定してから入れる。
     if (typed.session && state_ == State::Chosen && applied_ && Consistent(tm)) tm->romaji_pending = 0;
-    if (!key.kana && key.romaji && tm == composed_ && composed_length_ > 0 && tm->romaji_pending == composed_length_ &&
-        tm->cursor == composed_cursor_) tm->romaji_pending = 0;
-    typed.compose = key.compose && key.kana && ch != u' ' && ch != u'\u3000' && ch != u'\n';
+    if (!key.kana && key.romaji && Composed(tm)) tm->romaji_pending = 0;
+    typed.compose = compose;
     if (typed.compose) {
         // 元の処理はかなを打つと先に未確定を確定するので、いったん 0 にして、後で足した分ごと戻す。
         typed.replacing = typed.selecting && typed.anchor != tm->cursor;
@@ -144,15 +176,14 @@ void Conversion::After(TextManager *tm, const Typed &before, bool entered) {
         return;
     }
     if (before.session) state_ = State::Idle;
-    composed_ = before.compose ? tm : nullptr;
-    composed_cursor_ = tm->cursor;
-    composed_length_ = tm->romaji_pending;
+    Track(tm, before.compose);
 }
 bool Conversion::Backspace(TextManager *tm) {
     if (state_ == State::Idle || !Consistent(tm)) return false;
     const bool revert = state_ == State::Chosen && applied_;
     if (revert) {
         Replace(tm, Reading());
+        Track(tm, composed_reading_);
         applied_ = false;
         reverted_ = true;
     }

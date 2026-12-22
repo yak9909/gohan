@@ -260,7 +260,8 @@ def main() -> int:
     run(['tests/host/test_menu_save.cpp', 'src/features/menu_screen/persist_policy.cpp',
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
-    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/input/buttons.cpp',
+    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
+                 'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'src/menu/sample_items.cpp', *renderer,
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',

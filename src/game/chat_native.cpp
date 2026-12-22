@@ -22,6 +22,8 @@ template <class T> T &At(void *object, unsigned offset) {
 // 型の無い大域: 入力欄の TextManager の場所と、送信の結果を出す関数の先頭の LDR が読む値。
 constexpr std::uintptr_t ChatTextManager = 0x00958114;
 constexpr std::uintptr_t KeyboardGuiStateBase = 0x009580E0;
+// 2 ならカタカナの入力。
+constexpr std::uintptr_t KeyboardKanaMode = 0x00AD0548;
 // メニューの管理の +492 がチャットの窓。窓の +0x50 が入力欄の器（窓の +0x58 の 65 字）、+0xDC がキーボード。
 constexpr unsigned MgrChat = 492, ChatBuffer = 0x50, ChatCapacity = 0x54, ChatStorage = 0x58, ChatKeyboard = 0xDC;
 constexpr unsigned ChatLimit = 32;
@@ -32,6 +34,8 @@ constexpr unsigned ButtonControl = 920;
 // +4580 は押したボタンの結果（送信 2・取消 1）。
 // +176 は今の段の毎フレームの関数。
 constexpr unsigned KeyboardTabNotice = 4424, KeyboardResult = 4580, KeyboardCalc = 176;
+// 開くアニメと、続くボタンの登場の段の毎フレームの関数。
+constexpr std::uintptr_t KeyboardOpening = 0x0057CB20, KeyboardButtonsIn = 0x0057CA00;
 // +1372 は背景の配置（開閉のアニメはこの中の N_All を動かす）、+4416 は今のキー配列（配列の +0x110 がその配置）。
 // 配置の +72 が根の Pane。
 constexpr unsigned KeyboardBackground = 1372, KeyboardKeyset = 4416, KeysetLayout = 0x110, LayoutRoot = 72;
@@ -188,6 +192,7 @@ __attribute__((noinline)) int InputChar(TextManager *tm, std::uint16_t ch, int r
         .kana = caller == ChatKanaKey_addr + 4 || caller == ChatKanaKeyAlt_addr + 4 || caller == ChatKanaMark_addr + 4,
         .romaji = romaji != 0,
         .compose = composing && Open(),
+        .katakana = *reinterpret_cast<const std::uint32_t *>(KeyboardKanaMode) == 2,
     });
     const int result = hook.OriginalFunction<int>(tm, ch, romaji, combine);
     conversion.After(tm, before, result != 0);
@@ -197,7 +202,10 @@ __attribute__((noinline)) int Backspace(TextManager *tm, int silent) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (Paused()) return 0;
     if (editing && conversion.Backspace(tm)) return 1;
-    return hook.OriginalFunction<int>(tm, silent);
+    const bool composed = editing && conversion.Composed(tm);
+    const int result = hook.OriginalFunction<int>(tm, silent);
+    if (composed) conversion.Track(tm, true);
+    return result;
 }
 // キーボードの毎フレームの処理は「今の段（開閉・入力待ち・配列の切り替え）→ キーの更新」の順。
 // ここで背面を直せば、どの段でも、配列を作り直した同じフレームの描く前に済む。
@@ -209,9 +217,12 @@ __attribute__((noinline)) int UpdateButtons(std::uint32_t flags) {
     AdjustPanel(active);
     if (active) {
         auto *keyboard = Keyboard();
-        const auto *keyset = At<void *>(keyboard, KeyboardKeyset);
-        keyboard_pictures::Step(keyboard, ValidAddress(keyset) ? keyset : nullptr);
-    }
+        const auto *keyset = keyboard ? At<void *>(keyboard, KeyboardKeyset) : nullptr;
+        // 配列の種類は、作り直しより先に変わる。配列が揃っている段（開くアニメ・入力待ち）でだけ取る。
+        const auto calc = keyboard ? At<std::uintptr_t>(keyboard, KeyboardCalc) : 0;
+        const bool settled = calc == BsSkb_Wait_Calc_addr || calc == KeyboardOpening || calc == KeyboardButtonsIn;
+        keyboard_pictures::Step(keyboard, settled && ValidAddress(keyset) ? keyset : nullptr);
+    } else keyboard_pictures::Step(nullptr, nullptr);
     return result;
 }
 
@@ -309,7 +320,10 @@ bool Retired() {
 
 namespace edit {
 void Enable(bool on, bool (*keys)()) {
-    if (editing && !on) Cancel();
+    if (editing && !on) {
+        Cancel();
+        conversion.Release(Manager());
+    }
     editing = on;
     edit_keys = on ? keys : nullptr;
 }
@@ -330,7 +344,7 @@ bool PostApply(std::span<const char16_t> text) {
 }
 void Cancel() {
     request = Request::None;
-    conversion.End();
+    conversion.End(Manager());
 }
 bool AllSelected() { return conversion.AllSelected(Manager()); }
 bool KeyPictures() { return keyboard_pictures::Ready(); }
