@@ -22,9 +22,13 @@ constexpr std::size_t WorkerStack = 0x8000; // ファイルの読み取り用。
 constexpr unsigned ExitWaitMs = 1000;
 constexpr u64 ShutdownJoinNs = 2000000000ull;
 
-core::Signal stopping, running, finished;
-// 以下は、仕事が無い間はゲームのスレッド、ある間は作業のスレッドだけが触る。
+// スレッドは起動時に 1 本だけ作って待たせる。threadCreate は呼び出し元のスレッドの私有領域を読むので、
+// ゲームのスレッドからは呼べない。
 Thread worker = nullptr;
+LightEvent wake;
+core::Signal stopping, running, finished; // running は受け付けてから Poll・Release が受け取るまで
+bool busy = false;                        // running と同じ意味。ゲームのスレッドだけが触る
+// 以下は、仕事が無い間はゲームのスレッド、ある間は作業のスレッドだけが触る。
 std::uint8_t *resident = nullptr;
 char16_t reading[TextUnits];
 std::size_t readingLength = 0; // 0 は用意だけ
@@ -65,7 +69,7 @@ Failure Load() {
     return Failure::None;
 }
 
-void Work(void *) {
+void Work() {
     if (!resident) {
         const auto from = svcGetSystemTick();
         last.failure = Load();
@@ -79,45 +83,57 @@ void Work(void *) {
         // スタックが溢れたら隣の文脈も壊れているかもしれない。次は用意からやり直す。
         if (last.failure == Failure::Stack) { std::free(resident); resident = nullptr; }
     }
-    finished.Set();
+}
+void WorkerMain(void *) {
+    for (;;) {
+        LightEvent_Wait(&wake);
+        if (stopping.Get()) { finished.Set(); return; }
+        Work();
+        finished.Set();
+    }
 }
 
 bool Start(std::span<const char16_t> text) {
-    if (worker || stopping.Get()) return false;
+    if (!worker || busy) return false;
+    // 終了の合図と入れ違いにならないよう、先に running を見せてから stopping を確かめる（StopForExit は逆の順）。
+    finished.Set(false);
+    running.Set();
+    __dmb();
+    if (stopping.Get()) { running.Set(false); return false; }
     std::copy(text.begin(), text.end(), reading);
     readingLength = text.size();
     last = {};
     available = false;
-    finished.Set(false);
-    running.Set();
-    worker = threadCreate(Work, nullptr, WorkerStack, WorkerPriority, -2, false);
-    if (!worker) running.Set(false);
-    return worker != nullptr;
+    busy = true;
+    LightEvent_Signal(&wake);
+    return true;
 }
-// 戻り値が正の「時間切れ」もあるので、ちょうど 0 の時だけ終わったとみなす。
-bool Join(u64 limit) {
-    if (!worker) return true;
-    if (threadJoin(worker, limit) != 0) return false;
-    threadFree(worker);
-    worker = nullptr;
+bool Settle() {
+    if (!busy || !finished.Get()) return false;
+    busy = false;
     running.Set(false);
     return true;
 }
 } // namespace
 
-bool Preload() { return !resident && Start({}); }
+bool Wire() {
+    LightEvent_Init(&wake, RESET_ONESHOT);
+    worker = threadCreate(WorkerMain, nullptr, WorkerStack, WorkerPriority, -2, false);
+    return worker != nullptr;
+}
+bool Preload() { return !busy && !resident && Start({}); }
 bool Request(std::span<const char16_t> text) { return !text.empty() && text.size() < TextUnits && Start(text); }
 bool Poll(Report &report) {
-    if (!worker || !finished.Get() || !Join(0)) return false;
+    if (!Settle()) return false;
     available = last.converted;
     report = last;
     return true;
 }
-bool Busy() { return worker != nullptr; }
-bool Resident() { return !worker && resident; }
-const Output *Candidates() { return !worker && resident && available ? &Results(View(resident)) : nullptr; }
+bool Busy() { return busy; }
+bool Resident() { return !busy && resident; }
+const Output *Candidates() { return !busy && resident && available ? &Results(View(resident)) : nullptr; }
 bool Release() {
-    if (worker && (!finished.Get() || !Join(0))) return false;
+    if (busy && !Settle()) return false;
     available = false;
     std::free(resident);
     resident = nullptr;
@@ -125,11 +141,17 @@ bool Release() {
 }
 void StopForExit() {
     stopping.Set();
+    __dmb();
     for (unsigned i = 0; i < ExitWaitMs && running.Get() && !finished.Get(); ++i) svcSleepThread(1000000);
 }
 void Shutdown() {
     stopping.Set();
-    // 終わらなければ、使っている領域ごと残す（解放しない）。
-    if (Join(ShutdownJoinNs)) Release();
+    if (!worker) return;
+    LightEvent_Signal(&wake);
+    // 戻り値が正の「時間切れ」もある。終わらなければ、使っている領域ごと残す（解放しない）。
+    // スレッド自身の領域は、終わる間際まで触られるので返さない（終了の時だけ）。
+    if (threadJoin(worker, ShutdownJoinNs) != 0) return;
+    std::free(resident);
+    resident = nullptr;
 }
 } // namespace gohan::game::kanji

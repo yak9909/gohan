@@ -34,7 +34,7 @@ static_assert(OutputOffset + sizeof(Output) <= ArenaBytes);
 
 // 失敗した所。番号は通知に出すので変えない。
 enum class Failure : std::uint8_t {
-    None, Thread, Allocate, Dictionary, Code, Input, Unpack, Identity, Layout, Relocation, Initialize, Convert, Stack
+    None, Allocate, Dictionary, Code, Input, Unpack, Identity, Layout, Relocation, Initialize, Convert, Stack
 };
 // bytes は領域の実体、address はエンジンから見た先頭の番地（PC の試験では別の値になる）。
 struct Arena {

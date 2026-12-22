@@ -49,9 +49,12 @@ menu::Result Run() {
 const menu::Bound bindings[] = {GOHAN_ITEM(menu::MenuId::DevKanji, menu::Trigger{.run = Run})};
 #endif
 bool Wire() {
+    if (!game::kanji::Wire()) return false;
 #ifdef GOHAN_DEV
     const auto change = core::frame::Global().Add(Frame);
-    return change.result == core::frame::Result::Queued || change.result == core::frame::Result::Unchanged;
+    if (change.result == core::frame::Result::Queued || change.result == core::frame::Result::Unchanged) return true;
+    game::kanji::Shutdown();
+    return false;
 #else
     return true;
 #endif

@@ -132,6 +132,12 @@ void BindDictionaries(Arena arena, const Files &files, std::uint32_t &used) {
 std::int32_t Call(Arena arena, const Machine &machine, std::uint32_t entry, const std::array<std::uint32_t, 6> &arguments) {
     return machine.call(arena.address + ImageOffset + entry - OriginalBase, arena.address + StackOffset + StackBytes, arguments.data());
 }
+// エンジンのスタックが末尾まで届いていたら、隣の文脈を壊したかもしれない。ほかの失敗より先に見る。
+Failure Checked(Arena arena, Failure failure) {
+    const auto *stack = arena.bytes + StackOffset;
+    const bool intact = std::all_of(stack, stack + StackGuardBytes, [](std::uint8_t byte) { return byte == StackFill; });
+    return intact ? failure : Failure::Stack;
+}
 } // namespace
 
 std::uint32_t Crc32(std::span<const std::uint8_t> bytes) {
@@ -198,7 +204,8 @@ Failure Prepare(Arena arena, const Expected &expected, const Machine &machine) {
     const auto context = arena.address + ContextOffset;
     Call(arena, machine, InitializeContext, {context});
     BindDictionaries(arena, files, used);
-    return Call(arena, machine, InitializeLanguage, {context, JapaneseLanguage}) < 0 ? Failure::Initialize : Failure::None;
+    const bool ready = Call(arena, machine, InitializeLanguage, {context, JapaneseLanguage}) >= 0;
+    return Checked(arena, ready ? Failure::None : Failure::Initialize);
 }
 
 Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &machine) {
@@ -209,25 +216,23 @@ Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &m
         return Failure::Input;
     std::fill(std::begin(output.input), std::end(output.input), u'\0');
     std::copy(reading.begin(), reading.end(), output.input);
-    auto *stack = arena.bytes + StackOffset;
-    std::memset(stack, StackFill, StackBytes);
+    std::memset(arena.bytes + StackOffset, StackFill, StackBytes);
     const auto context = arena.address + ContextOffset, results = arena.address + OutputOffset;
     constexpr std::uint32_t Longest = TextUnits - 1, TextBytes = TextUnits * sizeof(char16_t);
     if (Call(arena, machine, ConvertReading,
-             {context, 0, results + std::uint32_t(offsetof(Output, input)), 0, 0, Longest}) < 0) return Failure::Convert;
+             {context, 0, results + std::uint32_t(offsetof(Output, input)), 0, 0, Longest}) < 0) return Checked(arena, Failure::Convert);
     std::uint32_t count = 0;
     for (; count < MaxCandidates; ++count) {
         const auto length = Call(arena, machine, ReadCandidate,
                                  {context, results + std::uint32_t(offsetof(Output, text)) + count * TextBytes, 0, count, TextBytes, 0});
-        if (length < 0 || length > std::int32_t(Longest)) return Failure::Convert;
+        if (length < 0 || length > std::int32_t(Longest)) return Checked(arena, Failure::Convert);
         if (!length) { output.complete = true; break; }
         output.lengths[count] = static_cast<std::uint16_t>(length);
         output.text[count][length] = u'\0';
     }
-    // エンジンのスタックが末尾まで届いていたら、文脈を壊したかもしれないので結果を使わない。
-    if (!std::all_of(stack, stack + StackGuardBytes, [](std::uint8_t byte) { return byte == StackFill; })) return Failure::Stack;
-    output.count = count;
-    return Failure::None;
+    const auto failure = Checked(arena, Failure::None);
+    if (failure == Failure::None) output.count = count;
+    return failure;
 }
 
 const Output &Results(Arena arena) { return MutableResults(arena); }

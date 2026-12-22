@@ -113,7 +113,10 @@ void PrepareAndConvert() {
     };
     r.candidates = 3; r.convertResult = -1; fails(Failure::Convert); r.convertResult = 0;
     for (const int length : {-1, 56}) { r.badLength = length; fails(Failure::Convert); }
-    r.badLength = 0; r.overflow = true; fails(Failure::Stack); r.overflow = false;
+    r.badLength = 0; r.overflow = true; fails(Failure::Stack);
+    // 溢れは、ほかの失敗と重なっても溢れとして返す（領域を捨てて用意からやり直すため）。
+    r.convertResult = -1; fails(Failure::Stack); r.convertResult = 0;
+    r.badLength = 56; fails(Failure::Stack); r.badLength = 0; r.overflow = false;
     const auto before = r.calls.size();
     const char16_t zero[] = {u'あ', u'\0', u'い'}, longest[TextUnits] = {};
     assert(Convert(r.View(), {}, Fake) == Failure::Input);
@@ -131,6 +134,8 @@ void RejectedInput() {
     using kanji_fixture::PutBig;
     const auto file = [](Rig &r, unsigned i, unsigned at) -> std::uint8_t & { return r.memory[r.dictionary.offsets[i] + at]; };
     Rejects(Failure::Initialize, [](Rig &r) { r.languageResult = -1; }, true);
+    Rejects(Failure::Stack, [](Rig &r) { r.overflow = true; }, true);
+    Rejects(Failure::Stack, [](Rig &r) { r.overflow = true; r.languageResult = -1; }, true);
     Rejects(Failure::Layout, [](Rig &r) { r.memory[0] = 41; });
     Rejects(Failure::Layout, [&](Rig &r) { file(r, 3, 0) = 'X'; });
     Rejects(Failure::Layout, [&](Rig &r) { file(r, 2, r.dictionary.sizes[2] - 1) = 'X'; });
