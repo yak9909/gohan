@@ -3,6 +3,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <vector>
 #include <cstdlib>
 
@@ -55,6 +56,28 @@ void HashTest() {
     bytes = Image(); Put(bytes, 12, 0xFFFFFFFF);
     assert(index.Open({&bytes, bytes.size(), Read}) == Failure::Romfs);
 }
+void ListTest() {
+    auto bytes = Image();
+    // 同じ階層に A と B、それぞれに X。
+    Put(bytes, 68 + 4, 56);
+    Index index;
+    assert(index.Open({&bytes, bytes.size(), Read}) == Failure::None);
+    struct Found { std::vector<std::string> paths; std::vector<std::uint64_t> sizes; } found;
+    const auto add = [](void *context, const char *path, std::uint64_t size) {
+        auto &f = *static_cast<Found *>(context);
+        f.paths.push_back(path); f.sizes.push_back(size);
+    };
+    Put(bytes, 44 + 8, 24); Put(bytes, 68 + 12, 40); Put(bytes, 100 + 12, 0);
+    assert(index.List("X", add, &found) == Failure::None);
+    assert((found.paths == std::vector<std::string>{"A/X", "B/X"}) && (found.sizes == std::vector<std::uint64_t>{4, 4}));
+    found = {};
+    assert(index.List(".bcres", add, &found) == Failure::None && found.paths.empty());
+    // 兄弟の鎖が輪になっていても止まる。表の外を指す時も止まる。
+    Put(bytes, 100 + 4, 24);
+    assert(index.List("X", add, &found) == Failure::Romfs);
+    Put(bytes, 100 + 4, 92);
+    assert(index.List("X", add, &found) == Failure::Romfs);
+}
 void Env(const char *key, const char *value) {
 #ifdef _WIN32
     _putenv_s(key, value);
@@ -96,4 +119,4 @@ void FallbackTest() {
     Env("GOHAN_PREVIEW_ROMFS_BASE", ""); Env("GOHAN_PREVIEW_ROMFS_UPDATE", "");
 }
 }
-int main() { HashTest(); FallbackTest(); }
+int main() { HashTest(); ListTest(); FallbackTest(); }

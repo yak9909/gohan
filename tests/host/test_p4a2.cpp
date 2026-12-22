@@ -491,6 +491,7 @@ void FgobjTint() {
     assert(!tint_map && tint_clears == 2);
 }
 unsigned native_creates = 0, native_destroys = 0;
+bool native_diagonal = false;
 int native_load = 1;
 game::scene::Native *pending_native = nullptr;
 }
@@ -500,7 +501,7 @@ struct Native::State { Plan plan; };
 Identity Native::Current() { return {&node, &scene_token, 0}; }
 heap::Room Native::Room() { return {1000000, 1000000, true}; }
 bool Native::Create(const Plan &p, std::uint32_t) {
-    assert(!state_); state_ = new State{p}; ++native_creates; pending_native = this; return true;
+    assert(!state_); state_ = new State{p}; ++native_creates; native_diagonal = p.cursor_diagonal; pending_native = this; return true;
 }
 int Native::Load(std::size_t) {
     assert(state_ && state_->plan.files[0].path == "Ftr/Chip/UnitCursor.bcres");
@@ -523,7 +524,6 @@ bool Native::Material(material::View &) { return false; }
 void Native::Animate() {}
 bool Native::Submit(const instance::Matrix &) { return true; }
 bool Native::PositionMatrix(const std::array<float, 3> &, instance::Matrix &) { return true; }
-bool Native::PlayerPosition(std::array<float, 3> &) { return true; }
 void Native::Pause() {}
 void Native::Resume() {}
 }
@@ -552,6 +552,21 @@ void CursorLifetime() {
     }
     core::frame::Global().Dispatch();
     assert(native_destroys == 1 && C::Status().parent_bytes == 0);
+    // 縞の向きを替えると、4 フレーム待って返してから組み直す。大きさは組み直さない。持ち主が替わると元へ戻る。
+    assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}));
+    for (unsigned i = 0; i < 8; ++i) core::frame::Global().Dispatch();
+    assert(native_creates == 2 && native_diagonal);
+    assert(C::Shape(&owner, 2, true) && !C::Shape(&positions, 1, true) && !C::Shape(&owner, 0, true));
+    for (unsigned i = 0; i < 8; ++i) core::frame::Global().Dispatch();
+    assert(native_creates == 2 && native_destroys == 1);
+    assert(C::Shape(&owner, 1, false));
+    for (unsigned i = 0; i < 16; ++i) core::frame::Global().Dispatch();
+    assert(native_creates == 3 && native_destroys == 2 && !native_diagonal);
+    assert(C::Status().stage == static_cast<unsigned>(world::SceneResources::Stage::Ready));
+    assert(C::Release(&owner));
+    for (unsigned i = 0; i < 4; ++i) core::frame::Global().Dispatch();
+    assert(native_destroys == 3);
+    native_creates = native_destroys = 1;
     // 終了時も読み込みが残る場合、Backend だけでなく Session 全体を残す。
     native_load = 0;
     assert(C::Acquire(&owner) && C::Desired(&owner, true, positions, {}));

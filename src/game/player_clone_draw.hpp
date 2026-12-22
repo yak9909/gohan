@@ -11,7 +11,7 @@ struct Parts { // 描く物の入れ物（+4 にノード）。先頭は体
     void Add(void *value) { if (count < Max) holder[count++] = value; }
 };
 Result Wire();
-void Publish(const Parts &, const clone_math::Pose &, unsigned alpha); // このフレームで描く物
+void Publish(const Parts &, const clone_math::Pose &, const clone_math::Light &, unsigned alpha); // このフレームで描く物
 void Clear();
 bool LensReady(); // 世界のカメラの投影を 1 度でも読めた
 void Shutdown();  // ゲームを止めて呼ぶ

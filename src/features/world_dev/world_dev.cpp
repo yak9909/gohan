@@ -1,49 +1,213 @@
 #include "features/world_dev/world_dev.hpp"
 #ifdef GOHAN_DEV
+#include "core/frame.hpp"
+#include "core/input_block.hpp"
+#include "core/jobs.hpp"
+#include "features/world_dev/model_list.hpp"
+#include "game/player.hpp"
 #include "menu/notice.hpp"
+#include "menu_ids.hpp"
+#include "ui/native_panel_input.hpp"
+#include "ui/native_panels.hpp"
+#include "ui/timed_repeat.hpp"
+#include "world/model_viewer.hpp"
 #include "world/unit_cursor.hpp"
-#include <CTRPluginFramework.hpp>
-#include <array>
 #include <cmath>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
+
 namespace gohan::features::world_dev {
 namespace {
-int owner;
-bool shown = false;
+using menu::Result;
+using menu::s32;
+namespace block = core::input_block;
+namespace button = ui::input::button;
+using Cursor = world::UnitCursor;
+using Viewer = world::ModelViewer::Model;
+
+// 地面のカーソル。
+int cursor_owner;
+bool cursor_on = false, move_on = false, snap = true, diagonal = false;
+int columns = 1, rows = 1, interval = 32, scale = 100;
 unsigned colour = 0;
-std::vector<world::UnitCursor::Position> positions;
+Cursor::Position origin; // 左上のマス
+ui::TimedRepeat repeat;
+ui::native_panels::InputGate gate;
+block::Owner input_owner;
+
 bool Declare() {
     // 色の形式は下位バイトから赤・緑・青。
     constexpr std::uint32_t colours[] = {16711680, 255, 16777215};
-    return world::UnitCursor::Desired(&owner, true, positions, {colours[colour], 128});
+    std::vector<Cursor::Position> positions;
+    // 村のカメラでは、+X が画面の下、-Z が右。高さは地面。
+    for (int row = 0; row < rows; ++row) for (int column = 0; column < columns; ++column)
+        positions.push_back({origin[0] + float(row * interval), std::nanf(""),
+                             origin[2] - float(column * interval)});
+    Cursor::Shape(&cursor_owner, float(scale) / 100, diagonal);
+    return Cursor::Desired(&cursor_owner, true, positions, {colours[colour], 128});
 }
-}
-void Toggle(CTRPluginFramework::MenuEntry *) {
-    using Cursor = world::UnitCursor;
-    if (shown) { Cursor::Release(&owner); decltype(positions){}.swap(positions); shown = false; return; }
-    if (!Cursor::Acquire(&owner)) { menu::PostText("3Dカーソル", "カーソルは使用中です", true); return; }
-    Cursor::Position p;
-    if (!Cursor::PlayerPosition(p)) {
-        Cursor::Release(&owner); menu::PostText("3Dカーソル", "プレイヤーの位置を取得できません", true); return;
+Result ShowCursor(bool on) {
+    if (!on) {
+        if (cursor_on) Cursor::Release(&cursor_owner);
+        cursor_on = false;
+        return Result::Ok;
     }
-    const float x = std::floor(p[0] / 32) * 32 + 16, z = std::floor(p[2] / 32) * 32 + 16;
-    positions.resize(9);
-    unsigned n = 0;
-    for (int row = -1; row <= 1; ++row) for (int col = -1; col <= 1; ++col)
-        positions[n++] = {x + col * 32, std::nanf(""), z + row * 32}; // 高さは地面
-    shown = Declare();
-    if (!shown) Cursor::Release(&owner);
+    if (cursor_on) return Result::Ok;
+    if (!game::player::Position(origin)) return Result::NotReady;
+    if (!Cursor::Acquire(&cursor_owner)) return Result::Busy;
+    if (snap) for (const unsigned axis : {0u, 2u}) origin[axis] = std::floor(origin[axis] / 32) * 32 + 16; // マスの中心
+    cursor_on = Declare();
+    if (!cursor_on) Cursor::Release(&cursor_owner);
+    return cursor_on ? Result::Ok : Result::Failed;
 }
-void Colour(CTRPluginFramework::MenuEntry *) { colour = (colour + 1) % 3; if (shown) Declare(); }
-void Status(CTRPluginFramework::MenuEntry *) {
-    const auto s = world::UnitCursor::Status();
-    // 状態は CTRPF のダイアログで（閉じるまで残る）。
-    CTRPluginFramework::MessageBox("3Dカーソルの状態",
-        "段: " + std::to_string(s.stage) + "\n失敗: " + std::to_string(s.failure) +
-        "\n読み込み: " + std::to_string(s.load_polls) + "\n位置: " + std::to_string(s.positions) +
-        "\n描画: " + std::to_string(s.drawn) + "\n親ヒープ: " + std::to_string(s.parent_bytes) +
-        "\n残した: " + std::to_string(s.retained_on_shutdown))();
+bool CursorShown() { return cursor_on; }
+void Refresh() { if (cursor_on) Declare(); }
+Result NextColour() { colour = (colour + 1) % 3; Refresh(); return Result::Ok; }
+Result CursorStatus() {
+    const auto s = Cursor::Status();
+    menu::PostText("カーソルの状態", ("段 " + std::to_string(s.stage) + "・失敗 " + std::to_string(s.failure) + "・位置 " +
+        std::to_string(s.positions) + "・描画 " + std::to_string(s.drawn) + "・ヒープ " +
+        std::to_string(s.parent_bytes / 1024) + "KB").c_str());
+    return Result::Ok;
 }
+void StepMove() {
+    const bool active = cursor_on && move_on;
+    block::Global().Set(input_owner, {active ? block::group::DPad : 0, 0});
+    // 一覧やほかの画面が十字を使っている間は、カーソルを動かさない。
+    block::Mask others = 0;
+    block::Global().ReadOthers(input_owner, others);
+    gate.Block(!active || ui::native_panels::PanelInput().Blocked() || ui::native_panels::Catalog().InUse() || (others & block::group::DPad));
+    const auto pad = gate.Filter(ui::input::Read());
+    const std::uint16_t held = gate.Blocked() ? 0 : pad.buttons & (button::Up | button::Down | button::Left | button::Right);
+    if (!repeat.Step(held, ui::input::NowMs())) return;
+    origin[0] += float(interval * (bool(held & button::Down) - bool(held & button::Up)));
+    origin[2] -= float(interval * (bool(held & button::Right) - bool(held & button::Left)));
+    Declare();
 }
+
+// モデルの表示。
+constexpr const char *ListTitle = "モデルの一覧";
+std::unique_ptr<ModelList> models;
+bool building = false, picking = false;
+unsigned first = 0, picking_first = 0;
+Viewer model;
+world::ModelViewer::Pose pose;
+
+struct Job { std::unique_ptr<ModelList> list; game::romfs::Failure failure{}; bool ok = false; };
+void Built(void *context) {
+    std::unique_ptr<Job> job(static_cast<Job *>(context));
+    building = false;
+    if (!job->ok) {
+        menu::PostText(ListTitle, ("作れません（" + std::to_string(unsigned(job->failure)) + "）").c_str(), true);
+        return;
+    }
+    models = std::move(job->list);
+    menu::PostText(ListTitle, (std::to_string(models->Count()) + " 件（基本 " + std::to_string(models->Base()) + "・更新 " +
+                               std::to_string(models->Count() - models->Base()) + "）").c_str());
+}
+Result BuildList() {
+    if (building) return Result::Busy;
+    auto job = std::unique_ptr<Job>(new (std::nothrow) Job);
+    if (!job) return Result::Failed;
+    job->list.reset(new (std::nothrow) ModelList);
+    if (!job->list) return Result::Failed;
+    building = core::jobs::Submit({job.get(), [](void *p) { auto &j = *static_cast<Job *>(p); j.ok = j.list->Build(j.failure); },
+                                   Built, [](void *p) { delete static_cast<Job *>(p); }});
+    if (!building) return Result::Busy;
+    job.release();
+    return Result::Ok;
+}
+Result Pick() {
+    if (picking) { ui::native_panels::Catalog().Close(); picking = false; return Result::Ok; }
+    if (!models) { menu::PostText(ListTitle, "先に一覧を作ってください", true); return Result::NotReady; }
+    if (ui::native_panels::Catalog().InUse()) return Result::Busy; // ほかの機能の一覧を差し替えない
+    std::vector<ui::lists::Row> lines;
+    for (unsigned i = first; i < models->Count() && lines.size() < core::limits::CatalogRows; ++i) lines.push_back({.text = models->Path(i), .prefix = {}, .extra = {}});
+    if (lines.empty()) { menu::PostText(ListTitle, "この位置にはありません", true); return Result::Failed; }
+    if (!ui::native_panels::Catalog().Show(std::move(lines), {}, false)) return Result::Busy;
+    picking = true;
+    picking_first = first;
+    return Result::Ok;
+}
+void StepPick() {
+    // 一覧はほかの機能も使う。自分が出している間だけ決定を取る。
+    if (!picking) return;
+    const int row = ui::native_panels::Catalog().TakeDecision();
+    if (row < 0) {
+        if (!ui::native_panels::Catalog().InUse()) picking = false;
+        return;
+    }
+    const auto index = picking_first + unsigned(row);
+    if (index >= models->Count()) return;
+    model.path = models->Path(index);
+    model.bytes = models->Bytes(index);
+    menu::PostText("モデル", (model.path + "（" + std::to_string(model.bytes / 1024) + "KB）").c_str());
+    if (world::ModelViewer::Shown()) world::ModelViewer::Show(model);
+}
+Result ShowModel(bool on) {
+    if (!on) { world::ModelViewer::Hide(); return Result::Ok; }
+    if (model.path.empty()) { menu::PostText("モデル", "先にモデルを選んでください", true); return Result::NotReady; }
+    world::ModelViewer::SetPose(pose);
+    world::ModelViewer::Show(model);
+    return world::ModelViewer::Shown() ? Result::Ok : Result::Failed;
+}
+Result ModelStatus() {
+    constexpr const char *stages[] = {"なし", "領域の確保", "読み込み中", "準備", "モデルを探す", "組み立て", "表示中", "失敗"};
+    constexpr const char *failures[] = {"", "・指定の誤り", "・メモリ不足", "・領域を作れない", "・準備できない", "・モデルが無い", "・組み立てられない"};
+    const auto s = world::ModelViewer::Get();
+    std::string text = s.stage < std::size(stages) ? stages[s.stage] : "?";
+    if (s.failure < std::size(failures)) text += failures[s.failure];
+    if (s.models) text += "・" + s.name + "（全 " + std::to_string(s.models) + "）";
+    menu::PostText("モデルの状態", text.c_str(), s.failure != 0);
+    return Result::Ok;
+}
+void SetIndex(s32 value) {
+    model.index = unsigned(value);
+    if (world::ModelViewer::Shown()) world::ModelViewer::Show(model);
+}
+template <unsigned Axis> void SetOffset(s32 value) { pose.offset[Axis] = float(value); world::ModelViewer::SetPose(pose); }
+
+void Step() { StepMove(); StepPick(); }
+const menu::Bound bindings[] = {
+    GOHAN_ITEM(menu::MenuId::DevCursorShow, menu::Patch{.set = ShowCursor, .is_active = CursorShown}),
+    GOHAN_ITEM(menu::MenuId::DevCursorColumns, menu::SettingValue{.applied = [](s32 v) { columns = v; Refresh(); }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorRows, menu::SettingValue{.applied = [](s32 v) { rows = v; Refresh(); }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorInterval, menu::SettingValue{.applied = [](s32 v) { interval = v; Refresh(); }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorScale, menu::SettingValue{.applied = [](s32 v) { scale = v; Refresh(); }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorStripes, menu::SettingValue{.applied = [](s32 v) { diagonal = v != 0; Refresh(); }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorSnap, menu::SettingValue{.applied = [](s32 v) { snap = v == 0; }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorMove, menu::SettingValue{.applied = [](s32 v) { move_on = v != 0; }}),
+    GOHAN_ITEM(menu::MenuId::DevCursorColour, menu::Trigger{.run = NextColour}),
+    GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
+    GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
+    GOHAN_ITEM(menu::MenuId::DevModelFirst, menu::SettingValue{.applied = [](s32 v) { first = unsigned(v); }}),
+    GOHAN_ITEM(menu::MenuId::DevModelPick, menu::Trigger{.run = Pick}),
+    GOHAN_ITEM(menu::MenuId::DevModelShow, menu::Patch{.set = ShowModel, .is_active = world::ModelViewer::Shown}),
+    GOHAN_ITEM(menu::MenuId::DevModelIndex, menu::SettingValue{.applied = SetIndex}),
+    GOHAN_ITEM(menu::MenuId::DevModelScale, menu::SettingValue{.applied = [](s32 v) { pose.scale = float(v) / 100; world::ModelViewer::SetPose(pose); }}),
+    GOHAN_ITEM(menu::MenuId::DevModelX, menu::SettingValue{.applied = SetOffset<0>}),
+    GOHAN_ITEM(menu::MenuId::DevModelY, menu::SettingValue{.applied = SetOffset<1>}),
+    GOHAN_ITEM(menu::MenuId::DevModelZ, menu::SettingValue{.applied = SetOffset<2>}),
+    GOHAN_ITEM(menu::MenuId::DevModelStatus, menu::Trigger{.run = ModelStatus}),
+};
+bool Wire() {
+    if (block::Global().Acquire("world_dev", input_owner) != block::Result::Ok) return false;
+    const auto r = core::frame::Global().Add(Step, 45).result;
+    if (r == core::frame::Result::Queued || r == core::frame::Result::Unchanged) return true;
+    block::Global().Release(input_owner);
+    return false;
+}
+void Shutdown() {
+    core::frame::Global().Remove(Step);
+    block::Global().Release(input_owner);
+    ShowCursor(false);
+    world::ModelViewer::Hide();
+}
+const core::Feature feature{"world_dev", Wire, Shutdown, core::ShutdownStage::Other};
+} // namespace
+const core::Feature &Feature() { return feature; }
+std::span<const menu::Bound> Bindings() { return bindings; }
+} // namespace gohan::features::world_dev
 #endif

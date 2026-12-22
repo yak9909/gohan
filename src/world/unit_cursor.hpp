@@ -29,10 +29,11 @@ class UnitCursor {
     // 薄く描けない時（材質の段 4 が素通しでない等）は普通に描く。
     static bool Desired(const void *owner, bool shown, std::span<const Position>,
                         game::material::Colour colour = {}, bool over_ground = false, std::span<const std::uint8_t> dims = {});
+    // 大きさ（1 = マス 1 つ分）と、縞を 45 度にするか。向きを替えると組み直す。持ち主が替わると元（1・45 度）へ戻る。
+    static bool Shape(const void *owner, float scale, bool diagonal);
     // 印（単色の板）: カーソルより先に描く。空なら描かない。作れなかった理由は Status().mark_failure。
     static bool Marks(const void *owner, std::span<const Position>, std::uint32_t rgb, std::uint8_t alpha);
     static bool Busy(const void *owner);
-    static bool PlayerPosition(Position &);
     static const core::Feature &Feature();
     struct Report {
         unsigned stage = 0, failure = 0, positions = 0, drawn = 0;

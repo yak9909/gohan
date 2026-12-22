@@ -10,6 +10,7 @@ struct Settings {
     style::Choice look;     // -1 の物は本人と同じ
     bool hide_head = false; // 帽子と顔の飾りを外して見せる
     clone_math::Pose pose;
+    clone_math::Light light{};
     unsigned alpha = 255;   // 0 = 描かない
 };
 Result Wire(); // 起動時（ゲームを止めた間）。描き終えた所のフック 1 本
@@ -17,6 +18,8 @@ Result Wire(); // 起動時（ゲームを止めた間）。描き終えた所�
 void Show(); // 作り始める。作れなければ出ないだけ
 void Hide(); // 片付け始める
 void Set(const Settings &);
+struct Condition { unsigned stage = 0; bool wanted = false, failed = false; }; // stage: なし・作成中・表示中・片付け中・作れない
+Condition Now();
 bool Ready(); // 体ができていて、描ける
 void Step();  // 毎フレーム。Hide の後も、借りた枠を返し終えるまで続く
 // 上画面の 2D より手前に描くため、ゲームを「メニューの 3D」にする・戻す。ほかの画面が使っていれば false。

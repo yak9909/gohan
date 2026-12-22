@@ -101,6 +101,18 @@ struct Session::Impl {
 Session::Session() : impl_(new (std::nothrow) Impl) {}
 Session::~Session() { Close(); }
 void Session::Close() { if (impl_) { impl_->update.Close(); impl_->base.Close(); } }
+Failure Session::List(bool update, const char *suffix, Index::Listed visit, void *context) {
+#ifdef __3DS__
+    if (!impl_) return Failure::Open;
+    auto &source = update ? impl_->update : impl_->base;
+    Attempt attempt;
+    const auto failure = source.Open(update ? 5 : 0, attempt);
+    return failure == Failure::None ? source.index.List(suffix, visit, context) : failure;
+#else
+    static_cast<void>(update); static_cast<void>(suffix); static_cast<void>(visit); static_cast<void>(context);
+    return Failure::Open;
+#endif
+}
 Status Session::Visit(const char *path, Consumer consumer, void *context) {
     Status status;
     if (!impl_ || !path || !consumer) return status;

@@ -1,4 +1,5 @@
 #include "game/scene_native.hpp"
+#include "game/cgfx_models.hpp"
 #include "game/scene_build.hpp"
 #include "game/fgobj_ground.hpp"
 #include "game/generated/api.hpp"
@@ -53,7 +54,11 @@ struct Native::State {
     unsigned body_count = 1, current = 0;
     A model = 0;
     std::size_t model_file = 0;
-    bool constructed = false, cursor_animations = false;
+    int model_index = -1;
+    std::uint32_t model_bytes = 0;
+    unsigned model_count = 0;
+    char model_name[64]{};
+    bool constructed = false, cursor_animations = false, cursor_diagonal = true;
     std::array<U, 4> &holder() { return bodies[current].holder; }
 };
 namespace {
@@ -73,7 +78,7 @@ bool BuildBody(Native::State &s, Native::State::Body &b) {
         const A res = s.resources[s.model_file].holder[2];
         const U offsets[] = {0x1148, 0x161C};
         Native::State::Animation *anims[] = {&b.normal, &b.rotate};
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i = 0; i < (s.cursor_diagonal ? 2u : 1u); ++i) {
             if (Contiguous(s.instance_allocator[1]) < 2048 || !Read(res + offsets[i], 8)) return false;
             auto &a = *anims[i];
             Call<void(void *)>(g3d_MaterialAnim_Ctor_addr)(a.words.data());
@@ -109,7 +114,8 @@ bool Native::Create(const Plan &plan, U bytes) {
     state_ = new (std::nothrow) State;
     if (!state_) return false;
     auto &s = *state_;
-    s.model_file = plan.model_file; s.cursor_animations = plan.cursor_animations; s.links = plan.links;
+    s.model_file = plan.model_file; s.model_index = plan.model_index; s.model_bytes = plan.files[plan.model_file].bytes;
+    s.cursor_animations = plan.cursor_animations; s.cursor_diagonal = plan.cursor_diagonal; s.links = plan.links;
     s.body_count = std::clamp(plan.bodies, 1u, MaxBodies);
     s.resources.resize(plan.files.size()); s.paths.reserve(plan.files.size());
     for (const auto &f : plan.files) s.paths.push_back(f.path);
@@ -136,6 +142,12 @@ int Native::Load(std::size_t file) {
 bool Native::Setup(std::size_t file) {
     auto &s = *state_; auto &r = s.resources[file];
     if (!Read(r.holder[2], 4) || !IsCgfx(reinterpret_cast<void *>(r.holder[2]), 4)) return false;
+    if (s.model_index >= 0 && file == s.model_file) {
+        if (!Read(r.holder[2], s.model_bytes)) return false;
+        s.model_count = cgfx::ModelName(reinterpret_cast<const std::uint8_t *>(r.holder[2]), s.model_bytes, unsigned(s.model_index),
+                                        s.model_name, sizeof(s.model_name));
+        if (!s.model_count) return false;
+    }
     auto setup = Call<int(void *, void *, A, int)>(G3dResHolder_Setup_addr);
     setup(r.holder.data(), s.resource_allocator.data(), 0, 1);
     for (auto link : s.links) if (std::max(link.first, link.second) == file)
@@ -145,7 +157,7 @@ bool Native::Setup(std::size_t file) {
 bool Native::Find(const Plan &plan) {
     auto &s = *state_;
     s.model = At(Call<void *(void *, const char *)>(G3dResource_FindModelByName_addr)(
-        s.resources[plan.model_file].holder.data() + 1, plan.model.c_str()));
+        s.resources[plan.model_file].holder.data() + 1, s.model_index >= 0 ? s.model_name : plan.model.c_str()));
     if (!Heap(s.model)) return false;
     const U type = Word(s.model);
     return AcceptsModel(plan.kind, type);
@@ -275,19 +287,8 @@ bool Native::PositionMatrix(const std::array<float, 3> &position, instance::Matr
     if (angle) Call<void(float *, std::uint16_t)>(Matrix3x4_AppendRotationX16_addr)(m.data(), angle);
     return true;
 }
-bool Native::PlayerPosition(std::array<float, 3> &p) {
-    const bool was_paused = CTRPluginFramework::Process::IsPaused();
-    if (!was_paused) Pause();
-    const bool result = [&] {
-    const U index = Call<U()>(vc_A_GETONLINEPLAYERINDEX_addr)();
-    if (index >= 4) return false;
-    const A actor = Word(g_PlayerActorSlots_addr + 4 * index);
-    if (!Heap(actor) || !Read(actor + 20, 12)) return false;
-    std::memcpy(p.data(), reinterpret_cast<void *>(actor + 20), 12); return true;
-    }();
-    if (!was_paused) Resume();
-    return result;
-}
+unsigned Native::ModelCount() const { return state_ ? state_->model_count : 0; }
+const char *Native::ModelName() const { return state_ ? state_->model_name : ""; }
 } // namespace scene
 
 namespace material {

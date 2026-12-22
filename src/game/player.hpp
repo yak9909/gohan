@@ -1,5 +1,6 @@
 #pragma once
 #include "game/generated/api.hpp"
+#include <array>
 #include <cstdint>
 
 namespace gohan::game::player {
@@ -11,6 +12,8 @@ generated::AcnlPlayerSave *LocalSave();
 unsigned LocalIndex();
 bool Digging(void *actor);
 bool WorldGrid(unsigned &x, unsigned &z);
+// 自分の世界座標。部屋の移動中などで取れなければ false。
+bool Position(std::array<float, 3> &out);
 void Translate(void *actor, float x, float z);
 void SetXZ(void *actor, float x, float z);
 } // namespace gohan::game::player
