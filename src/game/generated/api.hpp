@@ -3808,6 +3808,10 @@ inline constexpr std::uintptr_t KeyboardBackspace_addr = 0x005226EC;
 inline constexpr std::uint32_t KeyboardBackspace_len = 4;
 inline constexpr std::uint32_t KeyboardBackspace_crc32 = 0x2F862E7F;
 
+inline constexpr std::uintptr_t KeyboardUpdateButtons_addr = 0x004FD7B0;
+inline constexpr std::uint32_t KeyboardUpdateButtons_len = 4;
+inline constexpr std::uint32_t KeyboardUpdateButtons_crc32 = 0x2B0B52CD;
+
 inline constexpr std::uintptr_t ClosetCtor_addr = 0x001C42D4;
 inline constexpr std::uint32_t ClosetCtor_len = 4;
 inline constexpr std::uint32_t ClosetCtor_crc32 = 0xC31DF273;
@@ -4307,6 +4311,22 @@ inline constexpr std::uint32_t InventoryDrop_crc32 = 0x0C5F5924;
 inline constexpr std::uintptr_t InventoryEat_addr = 0x0019C150;
 inline constexpr std::uint32_t InventoryEat_len = 4;
 inline constexpr std::uint32_t InventoryEat_crc32 = 0xBC997988;
+
+inline constexpr std::uintptr_t ChatDeleteRange_addr = 0x005220D4;
+inline constexpr std::uint32_t ChatDeleteRange_len = 16;
+inline constexpr std::uint32_t ChatDeleteRange_crc32 = 0x7B367081;
+
+inline constexpr std::uintptr_t ChatInsertChar_addr = 0x00521B28;
+inline constexpr std::uint32_t ChatInsertChar_len = 16;
+inline constexpr std::uint32_t ChatInsertChar_crc32 = 0x50C87277;
+
+inline constexpr std::uintptr_t ChatFinishKey_addr = 0x005224B8;
+inline constexpr std::uint32_t ChatFinishKey_len = 16;
+inline constexpr std::uint32_t ChatFinishKey_crc32 = 0x0C1FAA6A;
+
+inline constexpr std::uintptr_t ChatFindPane_addr = 0x007461D0;
+inline constexpr std::uint32_t ChatFindPane_len = 16;
+inline constexpr std::uint32_t ChatFindPane_crc32 = 0x71E27DAC;
 
 inline constexpr std::uintptr_t ChatSetText_addr = 0x00522638;
 inline constexpr std::uint32_t ChatSetText_len = 4;

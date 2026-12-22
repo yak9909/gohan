@@ -10,7 +10,7 @@ namespace {
 // Main の字はゲームの書体（等倍で 0.5625 倍）で描く（2026-12-10 利用者の決定。美咲ゴシックは廃止）。
 // 製品では書体を借りられない間（読み込み前など）は描かない。数字（Font::Numeric）は自前の書体のまま。
 // PC のプレビューと試験はゲームの書体を借りられないので、代役のアトラスの美咲で描く。
-constexpr unsigned MainScale16 = 9;
+constexpr unsigned MainScale = 9 * GameFontScaleUnit / 16; // 0.5625 倍
 
 struct Line {
     char16_t text[core::limits::RendererChars + 1]{};
@@ -35,16 +35,16 @@ Line Prepare(std::string_view text, Font font) {
     return line;
 }
 // ゲームの書体: 字は全部残す（表に無い字はゲームと同じく代わりの字形で描かれ、幅もその字形の幅）。
-Line PrepareGame(std::string_view text, const game::GameFontMetrics &metrics, unsigned scale16) {
+Line PrepareGame(std::string_view text, const game::GameFontMetrics &metrics, unsigned scale) {
     Line line;
     const auto result = core::ToUtf16(text, line.text, std::size(line.text));
     line.valid = result.valid;
     line.truncated = result.truncated;
     line.length = result.written;
-    line.width = game::GameTextWidth(metrics, line.text, line.length, scale16);
+    line.width = game::GameTextWidth(metrics, line.text, line.length, scale);
     return line;
 }
-bool ValidGameScale(unsigned scale16) { return scale16 >= 1 && scale16 <= 4 * GameFontScaleUnit; }
+bool ValidGameScale(unsigned scale) { return scale >= 1 && scale <= 4 * GameFontScaleUnit; }
 // Main をゲームの書体に替える（倍率 n は 0.5625×n）。戻り値は Main から替えたか。
 // 製品では書体を借りられなくても替える（Bound でないので描かず、幅は 0）。
 bool Resolve(Font &font, unsigned &scale, game::GameFontMetrics &metrics) {
@@ -56,7 +56,7 @@ bool Resolve(Font &font, unsigned &scale, game::GameFontMetrics &metrics) {
 #endif
         (void)bound;
         font = Font::Game;
-        scale *= MainScale16;
+        scale *= MainScale;
         return true;
     }
     if (font == Font::Game)
@@ -136,7 +136,7 @@ Result Canvas::Text(int x, int y, std::string_view text, std::uint32_t color,
     command.bounds = bounds;
     command.clip = clip_;
     command.font = font;
-    command.scale = static_cast<std::uint8_t>(scale);
+    command.scale = static_cast<std::uint16_t>(scale);
     command.color = color;
     command.slot = static_cast<std::uint8_t>(slot);
     command.length = static_cast<std::uint8_t>(line.length);

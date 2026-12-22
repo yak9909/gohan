@@ -1,9 +1,13 @@
 #include "game/chat.hpp"
+#include "game/chat_edit.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
+#include "game/lyt/arc_layout.hpp"
 #include "game/memory.hpp"
 #include "core/utf.hpp"
 #include <CTRPluginFramework.hpp>
+#include <algorithm>
+#include <cstring>
 
 namespace gohan::game::chat {
 namespace {
@@ -25,12 +29,34 @@ constexpr unsigned ButtonControl = 920;
 // +4580 は押したボタンの結果（送信 2・取消 1）。
 // +176 は今の段の毎フレームの関数。
 constexpr unsigned KeyboardTabNotice = 4424, KeyboardResult = 4580, KeyboardCalc = 176;
+// +1372 は背景の配置（開閉のアニメはこの中の N_All を動かす）、+4416 は今のキー配列（配列の +0x110 がその配置）。
+// 配置の +72 が根の Pane。
+constexpr unsigned KeyboardBackground = 1372, KeyboardKeyset = 4416, KeysetLayout = 0x110, LayoutRoot = 72;
+// キー配列の背面。どの配列も 320×142、中心は y -27。上端だけを 18 画素上げ、候補欄の行の地にする。
+constexpr float PanelHeight = 142.0f, PanelCenter = -27.0f, PanelGrow = 18.0f;
 // 入力の制限のうち、コマンドの間だけ外す旗（数字の制限）。
 constexpr std::uint32_t NumberLimits = 0x30;
 
 const CommandClient *client = nullptr;
 const KeyboardFilter *filters[2] = {};
 bool wired = false;
+
+// 漢字変換。
+bool ValidAddress(const void *address) { return memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(address)); }
+// 型の無い関数。字の挿入の最後の引数（声の高さ）はスタックで渡す小数なので、0 を整数で渡す。
+void RemoveText(TextManager *tm, int position, int count) {
+    reinterpret_cast<int (*)(TextManager *, int, int)>(ChatDeleteRange_addr)(tm, position, count);
+}
+int InsertText(TextManager *tm, char16_t ch, int position) {
+    return reinterpret_cast<int (*)(TextManager *, int, int, int, std::uint32_t)>(ChatInsertChar_addr)(tm, ch, position, 0, 0);
+}
+void FinishKey(TextManager *tm) { reinterpret_cast<int (*)(TextManager *, int)>(ChatFinishKey_addr)(tm, 1); }
+Conversion conversion({ValidAddress, RemoveText, InsertText, FinishKey});
+bool editing = false, panel_extended = false;
+edit::Request request = edit::Request::None;
+Conversion::Start begin_result = Conversion::Start::NoTarget;
+char16_t apply_text[CandidateLimit];
+std::size_t apply_length = 0;
 
 TextManager *Manager() {
     auto *tm = *reinterpret_cast<TextManager **>(ChatTextManager);
@@ -72,6 +98,44 @@ __attribute__((noinline)) int ReturnWait(void *self) {
     flags = saved;
     return value;
 }
+// 1 フレームに 1 つ、頼まれた書き換えを行う。
+void StepEdit() {
+    using edit::Request;
+    auto *tm = Manager();
+    const auto taken = request;
+    if (taken == Request::Begin) begin_result = conversion.Begin(tm);
+    else if (taken == Request::Apply) conversion.Apply(tm, {apply_text, apply_length});
+    // キーボードの Enter と同じ処理。未確定の字があれば確定し、送信はしない。
+    else if (taken == Request::Enter && conversion.Sane(tm)) CALL(TextManager_InputChar)(tm, u'\n', 0, 0);
+    request = Request::None;
+    conversion.Refresh(tm);
+}
+NwLytPane *FindPane(std::uint8_t *layout, const char *name) {
+    if (!ValidAddress(layout) || !ValidAddress(At<void *>(layout, LayoutRoot))) return nullptr;
+    auto *pane = reinterpret_cast<NwLytPane *(*)(void *, const char *)>(ChatFindPane_addr)(layout, name);
+    return ValidAddress(pane) ? pane : nullptr;
+}
+std::uint8_t *Keyboard() {
+    auto *keyboard = static_cast<std::uint8_t *>(*reinterpret_cast<g_BsSkb_t *>(g_BsSkb_addr));
+    return ValidAddress(keyboard) ? keyboard : nullptr;
+}
+// 配列を切り替えると Pane は作り直され、同じ番地に別の物が来ることもある。番地を覚えず、毎回今の大きさで見分ける。
+void AdjustPanel(bool wanted) {
+    panel_extended = false;
+    auto *keyboard = Keyboard();
+    auto *keyset = keyboard ? At<std::uint8_t *>(keyboard, KeyboardKeyset) : nullptr;
+    auto *pane = ValidAddress(keyset) ? FindPane(At<std::uint8_t *>(keyset, KeysetLayout), "W_ktpShade") : nullptr;
+    if (!pane) return;
+    constexpr float tall = PanelHeight + PanelGrow, raised = PanelCenter + PanelGrow / 2;
+    const bool original = pane->height == PanelHeight && pane->translate[1] == PanelCenter;
+    const bool extended = pane->height == tall && pane->translate[1] == raised;
+    if (!original && !extended) return;
+    if (wanted != extended) {
+        lyt::SetSize(pane, pane->width, wanted ? tall : PanelHeight);
+        lyt::SetPosition(pane, pane->translate[0], wanted ? raised : PanelCenter);
+    }
+    panel_extended = wanted;
+}
 bool Paused() {
     for (const auto *f : filters) if (f && f->paused && f->paused()) return true;
     return false;
@@ -81,7 +145,10 @@ __attribute__((noinline)) int Wait(void *self) {
     bool block = false;
     // 見張りは毎フレーム全部呼ぶ（押した瞬間の判定を見逃さない）。
     for (const auto *f : filters) if (f && f->wait && f->wait()) block = true;
-    if (!block) return hook.OriginalFunction<int>(self);
+    if (!block) {
+        if (editing) StepEdit();
+        return hook.OriginalFunction<int>(self);
+    }
     // ホットキーや重ねた一覧の操作を、背後の送信・取消へ渡さない。
     for (const unsigned offset : KeyboardButtons) {
         auto *button = At<std::uint8_t *>(self, offset);
@@ -95,12 +162,25 @@ __attribute__((noinline)) int Wait(void *self) {
 __attribute__((noinline)) int InputChar(TextManager *tm, std::uint16_t ch, int romaji, int combine) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (Paused()) return 0;
-    return hook.OriginalFunction<int>(tm, ch, romaji, combine);
+    if (!editing) return hook.OriginalFunction<int>(tm, ch, romaji, combine);
+    const auto before = conversion.Before(tm, static_cast<char16_t>(ch));
+    const int result = hook.OriginalFunction<int>(tm, ch, romaji, combine);
+    conversion.After(tm, before);
+    return result;
 }
 __attribute__((noinline)) int Backspace(TextManager *tm, int silent) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (Paused()) return 0;
+    if (editing && conversion.Backspace(tm)) return 1;
     return hook.OriginalFunction<int>(tm, silent);
+}
+// キーボードの毎フレームの処理は「今の段（開閉・入力待ち・配列の切り替え）→ キーの更新」の順。
+// ここで背面を直せば、どの段でも、配列を作り直した同じフレームの描く前に済む。
+__attribute__((noinline)) int UpdateButtons(std::uint32_t flags) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    const int result = hook.OriginalFunction<int>(flags);
+    AdjustPanel(editing && Open());
+    return result;
 }
 
 const HookSpec hooks[] = {
@@ -109,6 +189,7 @@ const HookSpec hooks[] = {
     {{KeyboardWait_addr, KeyboardWait_len, KeyboardWait_crc32}, reinterpret_cast<std::uintptr_t>(Wait), HookKind::Mitm},
     {{KeyboardInputChar_addr, KeyboardInputChar_len, KeyboardInputChar_crc32}, reinterpret_cast<std::uintptr_t>(InputChar), HookKind::Mitm},
     {{KeyboardBackspace_addr, KeyboardBackspace_len, KeyboardBackspace_crc32}, reinterpret_cast<std::uintptr_t>(Backspace), HookKind::Mitm},
+    {{KeyboardUpdateButtons_addr, KeyboardUpdateButtons_len, KeyboardUpdateButtons_crc32}, reinterpret_cast<std::uintptr_t>(UpdateButtons), HookKind::Mitm},
 };
 HookBatch batch(NativeHookBackend(), hooks);
 } // namespace
@@ -126,6 +207,10 @@ Result Wire() {
         {ChatSend_addr + ChatSend_len, 4, WordCrc32(KeyboardGuiStateBase)},
         {ChatSetText_addr, 4, ChatSetText_crc32},
         {ChatResetButtons_addr, 4, ChatResetButtons_crc32},
+        {ChatDeleteRange_addr, ChatDeleteRange_len, ChatDeleteRange_crc32},
+        {ChatInsertChar_addr, ChatInsertChar_len, ChatInsertChar_crc32},
+        {ChatFinishKey_addr, ChatFinishKey_len, ChatFinishKey_crc32},
+        {ChatFindPane_addr, ChatFindPane_len, ChatFindPane_crc32},
     };
     if (!VerifyNative(checks)) return Result::Unsupported;
     const auto result = batch.Wire();
@@ -185,5 +270,43 @@ bool Retired() {
     // 入力欄の結び付きは閉じる途中で外れる。チャットの窓とキーボードが消えるまで待つ。
     return memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(mgr)) && !At<void *>(mgr, MgrChat) && !*reinterpret_cast<g_BsSkb_t *>(g_BsSkb_addr);
 }
+
+namespace edit {
+void Enable(bool on) {
+    if (editing && !on) Cancel();
+    editing = on;
+}
+bool Ready() { return wired; }
+bool Paused() { return chat::Paused(); }
+bool Pending() { return request != Request::None; }
+bool Post(Request next) {
+    if (Pending() || !editing) return false;
+    request = next;
+    return true;
+}
+bool PostApply(std::span<const char16_t> text) {
+    if (text.empty() || text.size() > CandidateLimit || !Post(Request::Apply)) return false;
+    std::copy(text.begin(), text.end(), apply_text);
+    apply_length = text.size();
+    return true;
+}
+void Cancel() {
+    request = Request::None;
+    conversion.End();
+}
+std::uint32_t TargetKey() { return conversion.TargetKey(Manager()); }
+Conversion::State Current() { return conversion.Current(); }
+Conversion::Start BeginResult() { return begin_result; }
+std::span<const char16_t> Reading() { return conversion.Reading(); }
+bool TakeReverted() { return conversion.TakeReverted(); }
+int Shift() {
+    auto *keyboard = Keyboard();
+    const auto *pane = keyboard ? FindPane(At<std::uint8_t *>(keyboard, KeyboardBackground), "N_All") : nullptr;
+    if (!pane || !(pane->translate[1] > -1000.0f && pane->translate[1] < 1000.0f)) return 0;
+    const float down = -pane->translate[1];
+    return static_cast<int>(down + (down < 0 ? -0.5f : 0.5f));
+}
+bool PanelExtended() { return panel_extended; }
+} // namespace edit
 #undef CALL
 } // namespace gohan::game::chat

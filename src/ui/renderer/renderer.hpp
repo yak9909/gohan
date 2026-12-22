@@ -82,7 +82,7 @@ using TopCanvas = BasicCanvas<game::lyt::TopCommands>;
 using BottomCanvas = BasicCanvas<game::lyt::BottomCommands>;
 
 // UTF-8 の先頭から最大 RendererChars 字。非対応の字は幅にも含めない。
-// Font::Game の scale は 16 分の 1 単位（9 で 0.5625 倍）。書体を借りられなければ 0。
+// Font::Game の scale は GameFontScaleUnit 分の 1 単位（225 で 0.5625 倍）。書体を借りられなければ 0。
 int MeasureText(std::string_view text, unsigned scale = 1, Font font = Font::Main);
 int TextHeight(unsigned scale = 1, Font font = Font::Main);
 // Main の字は、ゲームの通常の書体の 0.5625×scale 倍で描く。製品では書体を借りられない間は描かない

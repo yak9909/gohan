@@ -27,6 +27,7 @@ class TouchScroll {
     bool Scrolling() const { return scrolling_; }
     bool Flinging() const { return fling_ != 0.0f; }
     void Stop() { fling_ = 0.0f; }
+    float Position() const { return filtered_; } // 揺れを補正した、触れている所
 
     // 触れた瞬間。慣性で動いている最中だったら true（その触れ方は止めるだけで、タップにしない）。
     bool Press(float position, u32 now) {

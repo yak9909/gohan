@@ -1,0 +1,134 @@
+#include "game/chat_conversion.hpp"
+#include <algorithm>
+#include <cstring>
+
+namespace gohan::game::chat {
+namespace {
+using generated::TextManager;
+// 生成の型に名前の無い欄: 選択の起点・選択中の印・最後に触れた位置（-1 で無し）。
+int Anchor(const TextManager *tm) { int v; std::memcpy(&v, tm->unk_1C, sizeof(v)); return v; }
+void SetAnchor(TextManager *tm, int v) { std::memcpy(tm->unk_1C, &v, sizeof(v)); }
+bool Selecting(const TextManager *tm) { return tm->unk_1C[4] != 0; }
+void ClearSelection(TextManager *tm, int cursor) {
+    const int none = -1;
+    tm->unk_1C[4] = 0;
+    SetAnchor(tm, cursor);
+    std::memcpy(tm->unk_88 + 8, &none, sizeof(none));
+}
+struct Range { int start = 0, length = 0; bool selection = false; };
+Range Target(const TextManager *tm) {
+    if (tm->romaji_pending > 0) return {tm->cursor - tm->romaji_pending, tm->romaji_pending, false};
+    const int anchor = Anchor(tm);
+    if (!Selecting(tm) || anchor == tm->cursor) return {};
+    const int first = std::min(anchor, tm->cursor), last = std::max(anchor, tm->cursor);
+    if (first < 0 || last > tm->length) return {};
+    return {first, last - first, true};
+}
+} // namespace
+
+bool Conversion::Sane(const TextManager *tm) const {
+    return calls_.valid(tm) && calls_.valid(tm->buffer) && tm->max_length > 0 && tm->max_length <= 1024 &&
+           tm->cursor >= 0 && tm->cursor <= tm->length && tm->romaji_pending >= 0 && tm->romaji_pending <= tm->cursor &&
+           tm->length <= tm->max_length + tm->romaji_pending;
+}
+std::uint32_t Conversion::TargetKey(const TextManager *tm) const {
+    if (!Sane(tm)) return 0;
+    const auto range = Target(tm);
+    if (range.length <= 0 || range.length > int(ReadingLimit) || range.start + range.length > tm->length) return 0;
+    std::uint32_t hash = 2166136261u;
+    const auto mix = [&](std::uint32_t value) { hash = (hash ^ value) * 16777619u; };
+    if (range.selection) hash ^= 0x5E1u;
+    mix(static_cast<std::uint32_t>(range.start));
+    mix(static_cast<std::uint32_t>(range.length));
+    for (int i = 0; i < range.length; ++i) mix(tm->buffer[range.start + i]);
+    return hash ? hash : 1;
+}
+bool Conversion::Consistent(const TextManager *tm) const {
+    if (tm != owner_ || !Sane(tm)) return false;
+    const auto range = Target(tm);
+    return range.length > 0 && range.selection == selection_ && range.start == start_ && range.length == length_;
+}
+Conversion::Start Conversion::Begin(TextManager *tm) {
+    if (!Sane(tm)) return Start::NoField;
+    calls_.finish_key(tm);
+    const auto range = Target(tm);
+    if (range.length <= 0 || range.start + range.length > tm->length) return Start::NoTarget;
+    if (range.length > int(ReadingLimit)) return Start::TooLong;
+    for (int i = 0; i < range.length; ++i) reading_[i] = static_cast<char16_t>(tm->buffer[range.start + i]);
+    reading_length_ = std::size_t(range.length);
+    start_ = range.start;
+    length_ = range.length;
+    selection_ = range.selection; // 選択は、候補を入れる時まで変えない
+    owner_ = tm;
+    applied_ = false;
+    state_ = State::Reading;
+    return Start::Ok;
+}
+// ゲーム自身のローマ字の変換と同じ手順（範囲を消し、1 字ずつ入れる）。字ごとの声もゲームと同じ。
+bool Conversion::Replace(TextManager *tm, std::span<const char16_t> text) {
+    calls_.remove(tm, start_, length_);
+    tm->romaji_pending = 0;
+    std::size_t done = 0;
+    while (done < text.size() && calls_.insert(tm, text[done], start_ + int(done))) ++done;
+    tm->romaji_commit_extra = 0;
+    tm->romaji_pending = length_ = int(done);
+    return done == text.size();
+}
+void Conversion::Apply(TextManager *tm, std::span<const char16_t> text) {
+    if (state_ == State::Idle || text.empty() || text.size() > CandidateLimit || !Consistent(tm)) return;
+    if (selection_) {
+        tm->cursor = start_ + length_;
+        ClearSelection(tm, tm->cursor);
+        tm->romaji_commit_extra = 0;
+        tm->romaji_pending = length_;
+        selection_ = false;
+    }
+    applied_ = Replace(tm, text);
+    if (!applied_) Replace(tm, Reading()); // 読みは入っていたので入る
+    state_ = State::Chosen;
+}
+void Conversion::Refresh(const TextManager *tm) {
+    if (state_ != State::Idle && !Consistent(tm)) state_ = State::Idle;
+}
+Conversion::Typed Conversion::Before(TextManager *tm, char16_t ch) {
+    Typed typed;
+    if (!Sane(tm)) return typed;
+    typed.valid = true;
+    typed.length = tm->length;
+    typed.cursor = tm->cursor;
+    typed.pending = tm->romaji_pending;
+    typed.anchor = Anchor(tm);
+    typed.selecting = Selecting(tm);
+    typed.previous = tm->cursor > 0 ? static_cast<char16_t>(tm->buffer[tm->cursor - 1]) : u'\0';
+    // Enter はゲームが確定するので、そのまま通す。
+    typed.session = state_ != State::Idle && tm == owner_ && ch != u'\n';
+    // 候補を入れた後に打った字は、その候補を確定してから入れる。
+    if (typed.session && state_ == State::Chosen && applied_ && Consistent(tm)) tm->romaji_pending = 0;
+    typed.passed = tm->romaji_pending;
+    return typed;
+}
+void Conversion::After(TextManager *tm, const Typed &before) {
+    if (!before.valid || !Sane(tm)) return;
+    const char16_t previous = tm->cursor > 0 ? static_cast<char16_t>(tm->buffer[tm->cursor - 1]) : u'\0';
+    const bool same = tm->length == before.length && tm->cursor == before.cursor && previous == before.previous &&
+                      Selecting(tm) == before.selecting && Anchor(tm) == before.anchor;
+    // 字数の上限などで入らなかった時は、未確定の字と変換を元のまま続ける。
+    // 未確定の字数だけが変わったのは、確定であって「入らなかった」ではない。
+    if (same && tm->romaji_pending == before.passed) {
+        tm->romaji_pending = before.pending;
+        return;
+    }
+    if (before.session) state_ = State::Idle;
+}
+bool Conversion::Backspace(TextManager *tm) {
+    if (state_ == State::Idle || !Consistent(tm)) return false;
+    const bool revert = state_ == State::Chosen && applied_;
+    if (revert) {
+        Replace(tm, Reading());
+        applied_ = false;
+        reverted_ = true;
+    }
+    state_ = State::Idle;
+    return revert;
+}
+} // namespace gohan::game::chat

@@ -3,7 +3,7 @@
 #include <cstddef>
 
 // 普通のチャットの入力欄と、キーボードのフック。
-// 送信の結果を出す関数・戻りの待ち・キーボードの待ち・字の入力・後退の 5 か所に入れ、使う機能が登録した処理を呼ぶ。
+// 送信の結果を出す関数・戻りの待ち・キーボードの待ち・字の入力・後退・キーの更新の 6 か所に入れ、使う機能が登録した処理を呼ぶ。
 // フックの中はゲームのスレッド。登録は Wire より前（起動時）に済ませる。
 namespace gohan::game::chat {
 enum class Take { NotCommand, Taken, Busy };
@@ -17,7 +17,7 @@ struct CommandClient {
     bool (*is_command)(const char *text);
 };
 // キーボードの待ちを見張る。wait が true を返したら、送信・取消などのボタンの押下を消し、元の処理を呼ばない。
-// paused が true の間は、字の入力・後退をしない。漢字変換もここに登録する。
+// paused が true の間は、字の入力・後退をしない。漢字変換の窓口は chat_edit.hpp。
 struct KeyboardFilter {
     bool (*wait)();
     bool (*paused)();
