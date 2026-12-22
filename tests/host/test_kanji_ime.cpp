@@ -175,6 +175,39 @@ int main() {
     assert(field.empty());
     Press(0); Press(button::Left); Frame();
     assert(field == u"感じ");
+    // 両方を押して、後から押した方だけを離しても、残った方は動かず、送りも続かない。
+    Candidates(20);
+    field.clear();
+    Press(button::Right); Press(0); Frame(); // 1 番目
+    assert(field == u"漢字");
+    Press(button::Left); Frame();
+    assert(field == u"感じ");
+    Press(button::Left | button::Right); Frame();
+    assert(field == u"漢字");
+    field.clear();
+    Press(button::Left);
+    for (int i = 0; i < 30; ++i) Frame();
+    assert(field.empty());
+    // 右を押したまま左を足すと、左へ 1 回。
+    Press(0); Press(button::Right); Frame();
+    assert(field == u"感じ");
+    Press(button::Left | button::Right); Frame();
+    assert(field == u"漢字");
+    // 同時に押したら右。
+    Press(0); field.clear();
+    Press(button::Left | button::Right); Frame();
+    assert(field == u"感じ");
+    // メニューの間に離して押し直した向きは、閉じた後の押し直し 1 回目から効く。
+    Press(0); field.clear();
+    Press(button::Left); Frame();
+    assert(field == u"漢字");
+    ui::native_panels::PanelInput().Block(true);
+    Press(button::Left); Press(0);
+    ui::native_panels::PanelInput().Block(false);
+    Frame(); field.clear();
+    Press(button::Left); Frame();
+    assert(field == u"感じ");
+    Press(0);
     // コマンドがキーボードを止めても、候補と入れた物は残る。
     const int before = requests;
     paused = true;

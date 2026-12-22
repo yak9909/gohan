@@ -109,8 +109,10 @@ int Wrap(const Surface &surface, std::string_view text, int max_width, char (*li
     if (max_lines <= 0) return 0;
     int count = 0;
     for (std::size_t start = 0; start < text.size();) {
-        const std::size_t end = start + LineEnd(surface, text.substr(start), max_width);
+        const std::size_t newline = std::min(text.find('\n', start), text.size());
+        std::size_t end = start + LineEnd(surface, text.substr(start, newline - start), max_width);
         Store(lines[count++], kLineBytes, text.substr(start, end - start), "");
+        if (end == newline && end < text.size()) ++end; // 改行の字は描かない
         if (end < text.size() && count >= max_lines) {
             if (truncated) *truncated = true;
             char* const last = lines[count - 1];

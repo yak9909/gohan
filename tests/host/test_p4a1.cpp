@@ -290,6 +290,13 @@ static void TestList() {
     assert(d.Step(DpadRepeat::Right, 2000, 8) == 8);      // 左右は見える行数ぶん
     assert(d.Step(0, 2001, 8) == 0 && d.Step(DpadRepeat::Left, 2002, 6) == -6);
     assert(d.Step(0, 2003, 8) == 0 && d.Step(DpadRepeat::Up, 2004, 8) == -1);
+    // 片方だけ離しても動かない。待ちを数え直してから、残った方が続く。
+    d.Step(0, 3000, 8);
+    assert(d.Step(DpadRepeat::Down, 3001, 8) == 1 && d.Step(DpadRepeat::Down | DpadRepeat::Right, 3101, 8) == 1);
+    assert(d.Step(DpadRepeat::Down, 3201, 8) == 0 && d.Step(DpadRepeat::Down, 3600, 8) == 0);
+    assert(d.Step(DpadRepeat::Down, 3601, 8) == 1);
+    // 大きく遅れても 1 回だけ送る。
+    assert(d.Step(DpadRepeat::Down, 5000, 8) == 1 && d.Step(DpadRepeat::Down, 5099, 8) == 0 && d.Step(DpadRepeat::Down, 5100, 8) == 1);
 }
 
 static void TestTrace() {

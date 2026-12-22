@@ -174,6 +174,10 @@ void TrimRules() {
         assert(original == text);
     }
     char hung[2][kLineBytes];
+    // 改行の字で行を分け、字としては出さない。
+    assert(Wrap(s, "あい\nうえ", 200, hung, 2, &truncated) == 2 && !truncated && !std::strcmp(hung[0], "あい") && !std::strcmp(hung[1], "うえ"));
+    assert(Wrap(s, "あい\n", 200, hung, 2, &truncated) == 1 && !truncated);
+    assert(Wrap(s, "あ\n\nう", 200, hung, 2, &truncated) == 2 && truncated);
     assert(Wrap(s, "あいうえ。", 32, hung, 2, &truncated) == 1 && !truncated);
     assert(std::string(hung[0]) == "あいうえ。");
 }

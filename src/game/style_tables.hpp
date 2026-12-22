@@ -106,6 +106,7 @@ inline constexpr ColorRow DecideColors[] = {
     {ColorRow::Shape, false, 12, {255, 255, 255, 255, 255, 255, 255, 255, 255}},
     {ColorRow::Shape, false, 13, {200, 224, 239, 237, 232, 224, 216, 207, 200}},
     {ColorRow::Shape, false, 14, {135, 174, 198, 195, 186, 174, 161, 147, 135}},
+    {ColorRow::Shape, false, 16, {255, 255, 255, 255, 255, 255, 255, 255, 255}}, // 不透明度
     {ColorRow::Shape, true, 0, {255, 255, 255, 255, 255, 255, 255, 255, 255}},
     {ColorRow::Shape, true, 1, {205, 229, 244, 242, 237, 229, 221, 212, 205}},
     {ColorRow::Shape, true, 2, {95, 134, 158, 155, 146, 134, 121, 107, 95}},

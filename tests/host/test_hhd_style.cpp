@@ -63,6 +63,26 @@ int main() {
     for (int i = 0; i < 60; ++i) p.Idle(now += 33);
     assert(p.Scroll() == HairPager::Width * 2);
 
+    // 顔の画面・メニューの間は止まり、戻った時は止まった所から続く（止まっていた時間で飛ばない）。
+    p.Reset(1);
+    p.RequestStep(1, now);
+    p.Idle(now += 33);
+    const float paused = p.Scroll();
+    for (int i = 0; i < 60; ++i) p.Pause(now += 33);
+    assert(p.Scroll() == paused);
+    p.Idle(now += 33);
+    assert(p.Scroll() > paused && p.Scroll() < HairPager::Width * 2);
+    p.Reset(1);
+    target = p.Press(200, 40, now += 100);
+    for (int x = 192; x > 80; x -= 8) p.Hold(x, 40, now += 16, target);
+    p.Release(now += 16); // 投げる
+    p.Idle(now += 16);
+    const float thrown = p.Scroll();
+    for (int i = 0; i < 60; ++i) p.Pause(now += 16);
+    assert(p.Scroll() == thrown);
+    p.Idle(now += 16);
+    assert(p.Scroll() > thrown && p.Scroll() < thrown + 41);
+
     // 複製は、倒し切って 1 秒に 240 度。遊びの中と、間が空いた時は回らない。
     const auto near = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
     assert(near(Turned(0, 1, 100), 24) && near(Turned(0, -1, 100), 336) && near(Turned(350, 2, 100), 14) && near(Turned(0, 0.5f, 100), 12));

@@ -8,6 +8,7 @@
 #include "game/catalog_layout.hpp"
 #include "game/catalog_content_selection.hpp"
 #include "game/lyt/bclyt_edit.hpp"
+#include <algorithm>
 #include <cstring>
 #include <cmath>
 #include <cassert>
@@ -65,7 +66,8 @@ void Panel() {
 std::vector<game::CatalogRow> catalog_rows;
 std::vector<game::LabelLine> label_lines;
 int selected = 0, picked = -1, extra_calls = 0, label_draws = 0, label_sets = 0, label_retexts = 0;
-bool catalog_shown = false, label_shown = false;
+bool catalog_shown = false, label_shown = false, locked = false;
+int places = 0;
 void Lists() {
     // 実際の選択判定を使い、ゲームの選択更新・音だけを代役にする。
     int current = 0, selections = 0, sounds = 0;
@@ -108,6 +110,7 @@ void Lists() {
     for (unsigned i = 0; i < 8; ++i) list.Step({}, 0, 510 + i, false, 0, 0, false);
     for (unsigned i = 0; i < 3; ++i) list.Step(Hidden(), 0, 520 + i, false, 0, 0, false);
     assert(catalog_rows.size() == 40 && catalog_rows[3].message == 4);
+    assert(selected == 12); // 選んでいた行に戻す
     list.Close();
     list.Step(Hidden(), 0, 599, false, 0, 0, true);
     assert(list.TakeDecision() == -1); // 閉じる途中のAを決定として出さない
@@ -116,6 +119,7 @@ void Lists() {
     assert(list.Show({{"new", 0, "", ""}}));
     for (unsigned i = 0; i < 3; ++i) list.Step(Hidden(), 0, 700 + i, false, 0, 0, false);
     assert(catalog_rows.size() == 1 && catalog_rows[0].text == "new");
+    assert(selected == 0); // 新しい一覧は先頭から
     // 開閉・差し替えを各段で繰り返しても、最後に指定した一覧へ収束する。
     for (unsigned i = 0; i < 12; ++i) {
         list.Close();
@@ -131,6 +135,38 @@ void Lists() {
     list.Stop();
     for (unsigned i = 0; i < 10; ++i) list.Step(Hidden(), 0, 800 + i, false, 0, 0, false);
     assert(list.Drained() && !list.Show({{"after stop", 0, "", ""}}));
+}
+void Preview() {
+    // A で決めない一覧: 十字で動いたら決定も出す。外から合わせた時は決定にしない。
+    held = returned = 0;
+    ui::lists::CatalogList list;
+    std::vector<ui::lists::Row> rows(20, {"x", 0, "", ""});
+    list.Select(9); // 前の一覧へ合わせ損ねた物は持ち越さない
+    assert(list.Show(rows, {}, false, false));
+    list.Step(Hidden(), 0, 0, false, 0, 0, false);
+    list.Step(Hidden(), 0, 1, false, 0, 0, false);
+    assert(selected == 0 && list.TakeDecision() == -1);
+    list.Select(5);
+    list.Step(Hidden(), 0, 2, false, 0, 0, false);
+    assert(selected == 5 && list.TakeDecision() == -1);
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 3, false, 0, 0, false);
+    assert(selected == 6 && list.TakeDecision() == 6);
+    list.Step(Hidden(), 0, 4, false, 0, 0, true);
+    assert(list.TakeDecision() == -1);
+    // 出入りの間に押した分は捨てるが、押し続けの時間は数える（終わった瞬間には動かない）。
+    locked = true;
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 10, false, 0, 0, false);
+    locked = false;
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 30, false, 0, 0, false);
+    assert(selected == 6 && list.TakeDecision() == -1);
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 410, false, 0, 0, false);
+    assert(selected == 7 && list.TakeDecision() == 7);
+    // 端では動かないので決定も出さない。
+    list.Select(19); list.Step(Hidden(), 0, 420, false, 0, 0, false);
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 421, false, 0, 0, false);
+    assert(selected == 19 && list.TakeDecision() == -1);
+    list.Stop();
+    for (unsigned i = 0; i < 10; ++i) list.Step(Hidden(), 0, 500 + i, false, 0, 0, false);
 }
 bool chat_open = true;
 int confirms = 0;
@@ -238,11 +274,12 @@ bool CatalogContent::Finished() const { return !catalog_shown; }
 void CatalogContent::Draw() {}
 void CatalogContent::Detach() {}
 void CatalogContent::Reset() { catalog_rows.clear(); }
-void CatalogContent::Select(int n) { selected = n; }
+void CatalogContent::Select(int n) { selected = std::clamp(n, 0, int(catalog_rows.size()) - 1); }
+void CatalogContent::Place(int n) { selected = n; ++places; }
 int CatalogContent::Selected() const { return selected; }
 int CatalogContent::VisibleRows() const { return 6; }
 int CatalogContent::TakeDecision() { const int n = picked; picked = -1; return n; }
-bool CatalogContent::InputLocked() const { return false; }
+bool CatalogContent::InputLocked() const { return locked; }
 int CatalogContent::Confirm() { ++confirms; front = front_; return selected; }
 bool LabelContent::Set(std::vector<LabelLine> lines, Placement) { label_lines = std::move(lines); ++label_sets; return true; }
 bool LabelContent::Retext(const std::vector<LabelLine> &lines) {
@@ -277,7 +314,7 @@ int main() {
     assert(gate.Filter(pad, true).buttons == 0);
     assert(!gate.Filter(pad).touching);
 
-    Panel(); Lists(); OverChat(); Labels(); Layout();
+    Panel(); Lists(); Preview(); OverChat(); Labels(); Layout();
     int owned, foreign;
     assert(game::OwnedDrag(&owned, &owned, 1, 0, 2));
     assert(!game::OwnedDrag(&foreign, &owned, 1, 0, 2));

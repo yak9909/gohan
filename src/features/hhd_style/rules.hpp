@@ -92,6 +92,10 @@ class HairPager {
         stepping_ = target_ != scroll_.scroll;
         tick_ = now;
     }
+    void Pause(std::uint32_t now) { // 動きを止めておく間、毎フレーム
+        scroll_.Pause(now);
+        tick_ = now;
+    }
     void Idle(std::uint32_t now) { // 触れていない間、毎フレーム
         if (pending_) RequestStep(std::exchange(pending_, 0), now);
         if (!stepping_) return scroll_.Idle(now);
