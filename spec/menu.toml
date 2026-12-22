@@ -573,7 +573,7 @@ dev = true
 [[item.item]]
 id = "dev.kanji"
 label = "漢字変換の時間"
-desc = "用意と短い読み、長い読み、領域の返却を順に試し、時間と候補の数を通知します。"
+desc = "変換にかかる時間と候補の数を通知します。実行するたびに次の文を試し、3回目でメモリを返します。"
 control = "action"
 behavior = "trigger"
 dev = true

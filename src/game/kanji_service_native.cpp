@@ -76,6 +76,8 @@ void Work(void *) {
         last.failure = Convert(View(resident), {reading, readingLength}, Native);
         last.convert_ms = Milliseconds(from);
         last.converted = last.failure == Failure::None;
+        // スタックが溢れたら隣の文脈も壊れているかもしれない。次は用意からやり直す。
+        if (last.failure == Failure::Stack) { std::free(resident); resident = nullptr; }
     }
     finished.Set();
 }
