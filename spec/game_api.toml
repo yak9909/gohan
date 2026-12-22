@@ -1,7 +1,7 @@
 build = "acnl_jpn_v15"
 output = "src/game/generated/api.hpp"
 namespace = "gohan::game::generated"
-vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat", "BsMenuChest", "ChangeStockItem", "BsMenuRoomLightSwitch", "BsCharRoomViewMgr"]
+vtables = ["g3d_FuncNode", "sead_SafeStringBase_char", "BsMenuItem", "script_WordRes", "InstSelect_8", "script_WordPtr", "BsMenuMapVillage", "BsMenuChat", "BsMenuChest", "ChangeStockItem", "BsMenuRoomLightSwitch", "BsCharRoomViewMgr", "nw_gfx_AmbientLight", "nw_gfx_FragmentLight", "nw_gfx_HemiSphereLight"]
 functions = [
     "HeapAllocator_Ctor", "Heap_CreateNamed_0", "HeapAllocator_DestroyHeap", "G3dResHolder_Ctor", "G3dResHolder_RequestLoad", "G3dResHolder_Setup", "G3dResHolder_Dtor", "G3dResource_FindModelByName", "g3d_SkeletalModel_Ctor", "ModelInstance_Create", "ModelInstance_Destroy", "g3d_MaterialAnim_Ctor", "g3d_MaterialAnim_BuildFromRes", "g3d_MaterialAnim_ReleaseBuilt", "ModelInstance_BindAnimSlot", "ModelInstance_EvaluateAndApplyAnims", "Anim_SetRate", "Anim_SetFrame", "g3d_FuncNode_Create", "g3d_FuncNode_SetCallbacks", "SceneNodeHolder_Destroy", "TransformNodeHolder_SetMatrix3x4", "TransformNodeHolder_UpdateWorldAndSkeleton", "fgobj_Object_SetModelView", "gfx_DrawMesh", "Field_GetGroundHeightAtWorld", "FieldPosition_ToRenderSpace", "Matrix3x4_AppendRotationX16", "fgobj_DrawCallbackLayer0", "fgobj_DrawCallbackLayer1", "fgobj_DrawList", "Scene_SubmitNode",
     "SsysMaLayoutNode_FindPicture", "nwlyt_TexMap_UpdateGpuRegs", "vc_LOADICON", "Item_IsEmpty", "Inventory_FindEmptySlot", "Inventory_GetSlot", "ItemName_ResolvePhrase", "script_WordRes_Ctor",
@@ -139,6 +139,12 @@ functions = [
     "AcFtr_FindCurrentAnchor",
     # P8 スタイル変更（見た目をセーブから読み直す）。
     "vc_UPDATE",
+    # P8b プレイヤーの複製（体の作成と片付け・部品の枠の貸し借り・顔の読み直し）と、その描画（カメラ・光・薄め）。
+    "PlayerModel_ctor", "PlayerModel_dtor", "PlayerModel_CreateStep", "PlayerModel_SetMatrix", "PlayerModel_CalcAnim",
+    "PlayerModel_UpdateAnims", "PlayerModel_UpdateWorld", "PlayerModel_UpdateAndQueueParts", "HumanModel_DestroyBody",
+    "BankTable_Acquire", "BankTable_Release", "PlayerFaceSlot_RequestLoad", "PlayerFaceSlot_Unload",
+    "Render_BeginMenuScene", "Render_EndMenuScene", "gfx_RenderContext_BindCamera",
+    "LightState_Reset", "Mem_CopyBytes",
 ]
 # 自前の Layout ノード・Pane 木・フォントの仮想表と、導入前に確かめる大域変数。
 globals = [
@@ -168,6 +174,9 @@ globals = [
     "g_OpeningScreenId", "g_MenuScreenIdTable",
     # P7c 模様替え（音の管理役と、左下の十字キーの案内の持ち主）
     "g_SoundMgr", "g_BsMenuRoomLightSwitch", "g_BsCharRoomViewMgr",
+    # P8b プレイヤーの複製（部品の管理役・空の品物・描く Scene と文脈・描画先の読み書きの許可。Scene の文脈の表と描画の入れ物は型が無いので番地の定数で）
+    "g_BsPlayerMgr", "g_EmptyItem", "g_RenderActiveScene", "g_RenderContext", "g_CurrentSceneCamera",
+    "g_GfxColorWriteAccess", "g_GfxDepthReadAccess", "g_GfxDepthWriteAccess",
 ]
 types = [
     "AcnlItemDragIconNodeF009", "AcnlPlayerInventoryFinanceF010",
@@ -195,6 +204,7 @@ types = [
     "AcnlDragIconGroupF012", "AcnlPartsDragNodeF012", "AcnlButtonNodeSetupF011",
     "AcnlUiRectF005", "AcnlUiPoint3F005", "AcnlUiMtx34F005", "AcnlDragEndpointsF008",
     "AcnlFurnitureLifecyclePrefix_F016", "BsMenuRoomLightSwitch_T022", "SoundMgr", "AcnlFurniturePlacementRecord_F016", "T022_RoomViewSurfacePrefix",
+    "PlayerModel", "PlayerPartBanks", "PlayerFaceSlot", "PlayerHeadSlot", "PlayerLookRecord", "BankTable", "BankHandle", "GfxRenderContext", "GfxCamera",
 ]
 
 # 描画パス中の待機後、追加の毎フレーム処理を呼ぶ位置。
@@ -1561,5 +1571,36 @@ length = 4
 [[checks]]
 name = "RoomCopyCall1"
 function = "FtrActorRef_GetOrInvalidate"
+offset = 0
+length = 4
+
+# P8b プレイヤーの複製。1 つの Scene の命令を流し終えた所（関数の途中の NOP）から描き足す。
+[[hooks]]
+name = "LateDraw"
+function = "Render_DrawSceneIndexed"
+offset = 984
+length = 4
+
+[[checks]]
+name = "PlayerCloneCall0"
+function = "PlayerModel_CreateStep"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PlayerCloneCall1"
+function = "PlayerModel_UpdateAndQueueParts"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PlayerCloneCall2"
+function = "BankTable_Release"
+offset = 0
+length = 4
+
+[[checks]]
+name = "PlayerCloneCall3"
+function = "LightState_Reset"
 offset = 0
 length = 4

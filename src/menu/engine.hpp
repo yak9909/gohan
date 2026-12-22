@@ -87,6 +87,7 @@ class Engine {
     void Frame(u32 now, u16 held); // 互換用: LegacyInput → Update
     // 選択・道筋を差し替えずに項目を操作する。確認・入力中には新しい要求を開かない。
     void Activate(u16 item, u32 now);
+    void OpenMode(u16 item, u32 now); // 画面（mode）を開く。開いていれば、画面でなければ、何もしない
     bool OpenHotkey(u16 item);
     bool OpenActions(u16 item);
     void Press(u16 key, u32 now, bool repeated = false);

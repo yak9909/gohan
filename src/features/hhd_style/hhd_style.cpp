@@ -1,8 +1,12 @@
 #include "features/hhd_style/hhd_style.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
+#include "features/hhd_style/doll.hpp"
 #include "features/hhd_style/rules.hpp"
 #include "game/game_sound.hpp"
+#include "game/hook_batch.hpp"
+#include "game/input_hook.hpp"
+#include "game/player_face.hpp"
 #include "game/player_look.hpp"
 #include "game/style_sound.hpp"
 #include "menu/notice.hpp"
@@ -25,6 +29,7 @@ bool wired = false, open = false, opened_sound = false;
 unsigned wait = 0;
 style::View view;
 HairPager pager;
+Doll doll;
 ui::native_panels::InputGate gate;
 std::uint16_t previous = 0;
 bool touching = false;
@@ -94,12 +99,14 @@ menu::Result Open() {
     pressed = {};
     wait = 0;
     Panel().Open();
+    doll.Open(view.choice);
     open = true;
     Publish();
     return menu::Result::Ok;
 }
 void Close() {
     open = false;
+    doll.Close();
     Panel().Close();
 }
 const char *Text(style::Screen::Failure failure) {
@@ -135,6 +142,8 @@ bool StepOpen() {
     }
     if (!Screen().Live() || blocked) CancelTouch(now); // 出てくるまで受け付けない
     else {
+        if (down & button::Y) sound::Play(doll.ToggleHead() ? SoundHeadOff : SoundHeadOn);
+        doll.Turn(game::ReadInputSnapshot().slide_x, now);
         if (view.hair_mode && (down & (button::L | button::R))) Decide({down & button::L ? Target::PreviousPage : Target::NextPage});
         if (const auto target = StepTouch(pad, now); target.kind) {
             Decide(target);
@@ -149,6 +158,7 @@ bool StepOpen() {
     }
     if (!pager.Touching()) pager.Idle(now);
     Publish();
+    doll.Step(view.choice, Screen().Live());
     return true;
 }
 bool Step() { // false を返すと、メニューは閉じた扱いにする（close は呼ばれない）
@@ -156,23 +166,31 @@ bool Step() { // false を返すと、メニューは閉じた扱いにする（
     Close();
     return false;
 }
-// 退場して片付くまで、ゲームの入力を全部止めておく。
-void StepBlock() {
+// 毎フレーム。退場して片付くまで、ゲームの入力を全部止めておく。複製と顔の読み直しは、閉じた後も借りた物を返し終えるまで進める。
+void StepFrame() {
+    game::player_clone::Step();
+    game::player_face::Step();
     block::Global().Set(input_owner, {open || !Panel().Drained() ? block::group::Everything : 0, 0});
 }
 
 bool Wire() {
     if (wired) return true;
     if (block::Global().Acquire("hhd style", input_owner) != block::Result::Ok) return false;
-    const auto result = core::frame::Global().Add(StepBlock, 56).result;
+    const auto result = core::frame::Global().Add(StepFrame, 56).result;
     wired = result == core::frame::Result::Queued || result == core::frame::Result::Unchanged;
     if (!wired) block::Global().Release(input_owner);
+    else game::player_clone::Wire(); // 使えなければ、複製が出ないだけ
     return wired;
 }
 void Shutdown() {
     if (!wired) return;
-    if (open) Close();
-    core::frame::Global().Remove(StepBlock);
+    if (open) Panel().Close(); // 複製は下でまとめて止める。パネルの排他は、ゲームを止める前に取る
+    open = false;
+    core::frame::Global().Remove(StepFrame);
+    {
+        game::PausedGame pause;
+        game::player_clone::Shutdown();
+    }
     block::Global().Release(input_owner);
     wired = false;
 }

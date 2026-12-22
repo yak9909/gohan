@@ -12,6 +12,7 @@
 #include "features/menu_screen/persist_policy.hpp"
 #include "game/input_hook.hpp"
 #include "menu/engine.hpp"
+#include "menu/open_request.hpp"
 #include "menu/persist.hpp"
 #include "menu/persist_status.hpp"
 #include "menu/sample_items.hpp"
@@ -210,6 +211,7 @@ void FrameStep() {
     if (desktop_used) shell.IgnoreHeld(pad.buttons);
     // デスクトップの間は、確認と入力の枠をデスクトップの入力の窓が出す（一覧の枠はボタンの割り当てだけ）。
     shell.SetDeferUi(desktop.Active());
+    if (menu::u16 item; menu::open_request.TryTake(item)) engine.OpenMode(item, now);
     shell.Step(now, in, toggle);
     // 閉じるフレームもメニューに譲る。押されたままの入力は一覧側で離すまで使わない。
     // デスクトップの間も同じ（カーソルのタッチとクリックのボタンが、下のエディターに効かないように）。

@@ -251,6 +251,9 @@ void Engine::ToggleMode(u16 item, u32 now) {
     NoticeFailed(notice, defs_[item].label, result);
     Emit(notice);
 }
+void Engine::OpenMode(u16 item, u32 now) {
+    if (item < count_ && defs_[item].behavior == Behavior::Mode && !state_[item].mode_active) ToggleMode(item, now);
+}
 
 void Engine::OpenDialog(DialogKind kind, u16 item) {
     dialog_ = kind;
