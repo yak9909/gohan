@@ -53,13 +53,9 @@ bool WireHidden() {
 }
 Result SetHidden(HiddenMode value) {
     if (!hiddenReady || (value == HiddenMode::Custom && !NamesHookReady())) return Result::Unsupported;
-    const auto icons = SetHiddenIcons(value == HiddenMode::Custom);
-    if (icons != Result::Ok) return icons;
     const auto result = hidden.Set(value != HiddenMode::Hide);
-    if (result != Result::Ok) {
-        SetHiddenIcons(mode == HiddenMode::Custom);
-        return result;
-    }
+    if (result != Result::Ok) return result;
+    SetHiddenIcons(value == HiddenMode::Custom); // 使えなくても、名前は自前の物を出す
     const bool changed = mode != value;
     mode = value;
     SharedNames().SetCustom(value == HiddenMode::Custom);
