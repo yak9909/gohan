@@ -16,6 +16,7 @@ class CatalogList {
     // 誰かが出している（出す途中・片付け途中を含む）。
     bool InUse();
     void Select(int row); // 選択を外から合わせる（表示中なら次のフレームで反映）。音は鳴らさず、決めた行にもしない
+    std::uint32_t Generation(); // 今の一覧の番号。差し替えると変わる。出した側が覚えておけば、ほかの機能に替えられた事が分かる
     void Close();
     void Stop();
     bool Drained();

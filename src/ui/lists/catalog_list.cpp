@@ -12,7 +12,8 @@ bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bo
     return true;
 }
 bool CatalogList::InUse() { core::LockGuard lock(mutex_); return wanted_ || !panel_.Drained(); }
-void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; }
+void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; decision_ = -1; }
+std::uint32_t CatalogList::Generation() { core::LockGuard lock(mutex_); return model_.Generation(); }
 void CatalogList::Close() { core::LockGuard lock(mutex_); wanted_ = false; }
 void CatalogList::Stop() { core::LockGuard lock(mutex_); wanted_ = false; stopping_ = true; panel_.Stop(); }
 bool CatalogList::Drained() { core::LockGuard lock(mutex_); return panel_.Drained(); }
@@ -40,11 +41,16 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
     if (!input_enabled) touch_ = {};
     touch_.Step(x, y, input_enabled && touching && wanted_ && !changed && !stopping_);
     content_.Input(touch_);
-    if (panel_.Visible() && wanted_ && !changed && select_ >= 0) { content_.Place(select_); select_ = -1; }
+    if (panel_.Visible() && wanted_ && !changed && select_ >= 0) {
+        content_.Place(select_); select_ = -1;
+        content_.TakeDecision(); // 合わせる前に触れて決まった行は捨てる
+    }
     // 出入りのアニメの途中は、十字も A も受けない（触れるのはゲームの側で止める）。その間に押した分は捨てるが、
     // 押し続けの時間は数える（受け始めた瞬間に動かない）。
     const int move = repeat_.Step(input_enabled && wanted_ ? dirs : 0, now, content_.VisibleRows());
     if (input_enabled && panel_.Visible() && wanted_ && !changed && !stopping_ && !content_.InputLocked()) {
+        // 前のフレームに触れて決まった行を先に取る（この後の十字・A が勝つ）。
+        const int touched = content_.TakeDecision(); if (touched >= 0) decision_ = touched;
         if (move) {
             const int before = content_.Selected();
             content_.Select(std::max(0, before) + move);
@@ -55,7 +61,6 @@ void CatalogList::Step(const LeaseStatus &lease, unsigned dirs, unsigned now, bo
             if (panel_.Top()) { const int picked = content_.Confirm(); if (picked >= 0) decision_ = picked; }
             else decision_ = content_.Selected();
         }
-        const int picked = content_.TakeDecision(); if (picked >= 0) decision_ = picked;
     }
     confirm_ = confirm;
     if (panel_.Visible() && wanted_ && !changed && select_ < 0) selected_ = std::max(0, content_.Selected());

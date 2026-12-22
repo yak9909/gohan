@@ -4,6 +4,7 @@
 #include "menu_ids.hpp"
 #include "menu_rig.hpp"
 #include <cstdio>
+#include <cstring>
 #include <algorithm>
 using namespace menu_test;
 namespace {

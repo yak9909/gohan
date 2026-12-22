@@ -161,6 +161,18 @@ void Preview() {
     assert(selected == 6 && list.TakeDecision() == -1);
     list.Step(Hidden(), ui::lists::DpadRepeat::Down, 410, false, 0, 0, false);
     assert(selected == 7 && list.TakeDecision() == 7);
+    // 触れて決まった直後に十字で動いたら、動いた先が勝つ。外から合わせたら、決まった行は捨てる。
+    list.Step(Hidden(), 0, 411, false, 0, 0, false);
+    picked = 7;
+    list.Step(Hidden(), ui::lists::DpadRepeat::Down, 412, false, 0, 0, false);
+    assert(selected == 8 && list.TakeDecision() == 8);
+    picked = 8; list.Select(3);
+    list.Step(Hidden(), 0, 413, false, 0, 0, false);
+    assert(selected == 3 && list.TakeDecision() == -1);
+    // 差し替えると番号が変わる。
+    const auto generation = list.Generation();
+    assert(list.Show(rows, {}, false, false) && list.Generation() != generation);
+    for (unsigned i = 0; i < 9; ++i) list.Step(Hidden(), 0, 414, false, 0, 0, false);
     // 端では動かないので決定も出さない。
     list.Select(19); list.Step(Hidden(), 0, 420, false, 0, 0, false);
     list.Step(Hidden(), ui::lists::DpadRepeat::Down, 421, false, 0, 0, false);

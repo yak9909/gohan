@@ -10,13 +10,17 @@
 namespace gohan::features::menu_screen::dev_panels {
 namespace {
 bool shown = false; // 開発用の一覧を出している（決定はこの間だけ受け取る）
+std::uint32_t shown_list = 0;
+void Yield() { if (shown && ui::native_panels::Catalog().Generation() != shown_list) shown = false; } // ほかの機能が差し替えた
 menu::Result ToggleCatalog() {
+    Yield();
     if (shown) ui::native_panels::Catalog().Close();
     else {
         std::vector<ui::lists::Row> rows;
         for (unsigned i = 0; i < 40; ++i)
             rows.push_back({"試しの行 " + std::to_string(i), 0, std::to_string(i), " 番"});
         if (!ui::native_panels::Catalog().Show(std::move(rows))) return menu::Result::Busy;
+        shown_list = ui::native_panels::Catalog().Generation();
     }
     shown = !shown;
     return menu::Result::Ok;
@@ -51,6 +55,7 @@ const menu::Bound bindings[] = {
 } // namespace
 void PollCatalogDecision() {
     // 一覧はほかの機能（公共事業・チャットコマンド）も使う。自分が出している間だけ決定を取る。
+    Yield();
     if (!shown) return;
     const int n = ui::native_panels::Catalog().TakeDecision();
     if (n >= 0) menu::PostText("選んだ行", std::to_string(n).c_str());
