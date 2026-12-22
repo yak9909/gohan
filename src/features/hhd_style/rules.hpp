@@ -3,6 +3,7 @@
 #include "menu/touch_scroll.hpp"
 #include <cmath>
 #include <initializer_list>
+#include <utility>
 
 // スタイル変更の画面の、ゲームに触れない規則: 触れた的と、髪のページの送り。
 namespace gohan::features::hhd_style {
@@ -34,6 +35,7 @@ class HairPager {
         scroll_.max = Width * float(HairPages - 1);
         scroll_.scroll = Width * float(page);
         stepping_ = touching_ = false;
+        pending_ = 0;
     }
     float Scroll() const { return scroll_.scroll; }
     int Page() const { // 中央に最も近いページ
@@ -70,7 +72,11 @@ class HairPager {
         scroll_.Release(now);
         touching_ = false;
     }
-    void RequestStep(int direction, std::uint32_t now) {
+    void RequestStep(int direction, std::uint32_t now) { // 触れている間は覚えておき、離してから、離した所を元に滑る
+        if (touching_) {
+            pending_ = direction;
+            return;
+        }
         int next = Page() + direction;
         next = next < 0 ? 0 : next >= HairPages ? HairPages - 1 : next;
         scroll_.Stop();
@@ -79,6 +85,7 @@ class HairPager {
         tick_ = now;
     }
     void Idle(std::uint32_t now) { // 触れていない間、毎フレーム
+        if (pending_) RequestStep(std::exchange(pending_, 0), now);
         if (!stepping_) return scroll_.Idle(now);
         const float frames = float(now - tick_) / 1000.0f * FrameRate;
         tick_ = now;
@@ -96,6 +103,7 @@ class HairPager {
     static constexpr float FrameRate = 30.0f, Approach = 0.2f, LeastStep = 0.5f, MostStep = 25.0f; // 1 フレームあたり
     menu::TouchScroll scroll_;
     bool stepping_ = false, touching_ = false;
+    int pending_ = 0;
     float target_ = 0;
     std::uint32_t tick_ = 0;
 };

@@ -50,6 +50,19 @@ int main() {
     p.Idle(now += 33);
     assert(p.Scroll() == rest);
 
+    // 触れている間の L/R は覚えておき、離してから今の位置を元に滑る（押し続けた時間で飛ばない）。
+    p.Reset(1);
+    p.Press(200, 40, now += 100);
+    p.RequestStep(1, now);
+    now += 1000;
+    p.Release(now);
+    p.Idle(now);
+    assert(p.Scroll() == HairPager::Width);
+    p.Idle(now += 33);
+    assert(p.Scroll() > HairPager::Width && p.Scroll() < HairPager::Width * 1.5f);
+    for (int i = 0; i < 60; ++i) p.Idle(now += 33);
+    assert(p.Scroll() == HairPager::Width * 2);
+
     // 押した形から始まり、元の形で終わる。
     using namespace tables;
     for (const auto *press : {&CellPress, &SwatchPress, &ButtonPress})

@@ -212,7 +212,8 @@ void FrameStep() {
     shell.SetDeferUi(desktop.Active());
     shell.Step(now, in, toggle);
     // 閉じるフレームもメニューに譲る。押されたままの入力は一覧側で離すまで使わない。
-    ui::native_panels::PanelInput().Block(ctrpf_resumed || menu_was_active || engine.Visible() || shell.Modal());
+    // デスクトップの間も同じ（カーソルのタッチとクリックのボタンが、下のエディターに効かないように）。
+    ui::native_panels::PanelInput().Block(ctrpf_resumed || menu_was_active || engine.Visible() || shell.Modal() || desktop_used || desktop.Active());
 #ifdef GOHAN_DEV
     dev_panels::PollCatalogDecision();
 #endif

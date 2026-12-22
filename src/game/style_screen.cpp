@@ -86,11 +86,13 @@ PanelBuild Screen::Build() {
         return PanelBuild::Failed;
     }
     const auto bytes = std::uint32_t(file_.Data().size) + ResourceSpare;
-    if (!heap::LayoutRoom() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
+    if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
         !heap::Measure(heap::Kind::Command, 0x80).Allows(CommandBytes + CommandSpare, CommandContiguous))
         failure_ = Failure::Memory;
     else if (!arc_.Copy(file_.Data().data.get(), file_.Data().size)) failure_ = Failure::File;
-    else if (!BuildParts() || !FindPanes()) failure_ = Failure::Layout;
+    else if (!BuildParts() || !FindPanes()) {
+        if (failure_ == Failure::None) failure_ = Failure::Layout;
+    }
     file_.Drop(); // ゲームのヒープへ写したので、プラグインの控えは返す
     if (failure_ != Failure::None) return PanelBuild::Failed;
     applied_valid_ = false;
@@ -110,6 +112,10 @@ bool Screen::BuildParts() {
         if (!part.layout.Build(arc_, name, spec.commands, Priority) || !load(part.in, "in") || !load(part.out, "out") ||
             !load(part.loop, "loop") || !part.loop.Bind(part.layout, "G_Loop"))
             return false;
+        if (!heap::LayoutReserveLeft()) { // 1 枚ごとに測る。組めても、ゲームの使う空きを食い切る画面は出さない
+            failure_ = Failure::Memory;
+            return false;
+        }
     }
     return true;
 }
@@ -152,7 +158,7 @@ bool Screen::FindPanes() {
 }
 
 void Screen::Show(bool shown) {
-    const Layer middle = applied_valid_ && applied_.hair_mode ? Hair : Eye;
+    const Layer middle = applied_.hair_mode ? Hair : Eye; // 今描いている方
     if (shown && phase_ == Phase::None) {
         // 地の出る動きは 1 コマしか無いので使わず、地と上画面を少しずつ濃くする。
         for (const Layer layer : {Face, Eye, Top}) parts_[layer].in.Bind(parts_[layer].layout, Specs[layer].group);
@@ -210,6 +216,7 @@ void Screen::Reset() {
     arc_.Reset();
     file_.Drop();
     panes_ = {};
+    applied_ = {};
     applied_valid_ = false;
     phase_ = Phase::None;
 }
@@ -356,12 +363,12 @@ void Screen::Pose(bool deciding, float frame) {
             WritePose(pressing_.pose[i].pane, track.target, deciding ? Evaluate(track.decide, track.count, frame) : track.touched);
     }
 }
-// 形を元へ戻す。決めた後は、色見本の枠は選んだ物に合わせて塗り直し、ボタンの色は最後のコマのまま残す。
+// 形を元へ戻す。決めた後（動きの途中で打ち切る時も）は、色見本の枠は選んだ物に合わせて塗り直す。最後まで動いたら、ボタンの色は最後のコマのまま残す。
 void Screen::EndPress(bool decided) {
     auto &p = pressing_;
     for (const auto &pose : p.pose) {
         if (!pose.pane) continue;
-        if (decided && pose.target == Track::Shown) applied_valid_ = false;
+        if ((decided || p.deciding) && pose.target == Track::Shown) applied_valid_ = false;
         else WritePose(pose.pane, pose.target, pose.base);
     }
     if (!decided)

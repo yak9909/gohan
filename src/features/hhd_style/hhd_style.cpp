@@ -34,7 +34,8 @@ ui::StylePanel &Panel() { return ui::native_panels::Style(); }
 style::Screen &Screen() { return Panel().Content(); }
 
 void Decide(Target target) {
-    Screen().Decide(target);
+    const bool page = target.kind == Target::PreviousPage || target.kind == Target::NextPage;
+    if (!page) Screen().Decide(target); // ページ送りには押した形が無い。流れている動きを打ち切らない
     switch (target.kind) {
     case Target::None: case Target::Decide: return;
     case Target::Mode:

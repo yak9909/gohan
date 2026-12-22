@@ -12,7 +12,6 @@ constexpr float KindFrame = 4.0f;            // 大きさのアニメで焼く 8
 constexpr unsigned BoardBytes = 24576, ChipBytes = 1280, GroupBytes = 4096;
 constexpr float GroupPad = 10.0f;            // 枠の大きさ = |差| + 10
 constexpr unsigned BuildsPerFrame = 8;       // 1 フレームで組むコマ
-constexpr std::uint32_t LytReserve = 192 * 1024; // nw::lyt のヒープに残す（ほかの UI の分）
 constexpr int MarkRing = 2;                  // 中心から 5×5 の輪郭
 // 方眼（128×128 の鏡映し、線はテクセル 7.5 + 20k）。部屋の左端の画素をテクセル 48 に、1 画素 = 1 テクセル。
 // 大きさのアニメのフレーム 4 のテクスチャの倍率 1.25・平行移動 0.5 はそのまま、テクスチャ座標を解く。
@@ -50,7 +49,7 @@ void Paint(NwLytMaterial *m, const std::uint8_t (&black)[4], const std::uint8_t 
     std::memcpy(&m->colors[1], white, 4);
     m->flags &= ~4u;
 }
-bool LytRoom() { return heap::Measure(heap::Kind::Layout).free_bytes >= LytReserve; }
+bool LytRoom() { return heap::LayoutReserveLeft(); }
 int RoomId() { return CALL(Room_GetCurrentId)(); }
 constexpr unsigned NameLayoutOffset = 624; // 窓の中の Layout
 using NameShowFn = void (*)(void *window, void *word, NwLytPane *anchor, const float *offset);

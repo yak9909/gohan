@@ -39,7 +39,8 @@ bool ApplyLook(const Choice &choice) {
     if (choice.hair_color >= 0) r.hair_color = std::uint8_t(choice.hair_color);
     if (choice.eye_shape >= 0) r.face = std::uint8_t(choice.eye_shape);
     if (choice.eye_color >= 0) r.eye_color = std::uint8_t(choice.eye_color);
-    if (choice.skin >= 0 && memory::Readable(reinterpret_cast<std::uintptr_t>(actor), ActorTan + 4)) {
+    // 画面の肌は日焼けの 2 段ずつ。同じ肌のままなら、端数を落とさないよう書かない。
+    if (choice.skin >= 0 && choice.skin != r.tan / 2 && memory::Readable(reinterpret_cast<std::uintptr_t>(actor), ActorTan + 4)) {
         r.tan = std::uint8_t(choice.skin * 2);
         *reinterpret_cast<std::uint32_t *>(actor + ActorTan) = std::uint32_t(choice.skin);
     }

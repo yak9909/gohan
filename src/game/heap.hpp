@@ -12,6 +12,8 @@ struct Room {
 Room Measure(Kind kind, int alignment = 4);
 // 自前の Layout を組む前に要る、部品用のヒープの空き（合計 64 KiB・連続 8 KiB）があるか。
 bool LayoutRoom();
+// 大きな画面を 1 枚ずつ組む間、毎回確かめる: ほかの UI の分（192 KiB）が残っているか。
+bool LayoutReserveLeft();
 
 // ヒープの末尾の側から借りた塊。すぐ返す大きな物を、ゲームが頭の側から取る小さな物と混ぜないため。
 class TailBlock {
