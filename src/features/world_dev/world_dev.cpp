@@ -75,7 +75,10 @@ Result CursorStatus() {
 void StepMove() {
     const bool active = cursor_on && move_on;
     block::Global().Set(input_owner, {active ? block::group::DPad : 0, 0});
-    gate.Block(!active || ui::native_panels::PanelInput().Blocked());
+    // 一覧やほかの画面が十字を使っている間は、カーソルを動かさない。
+    block::Mask others = 0;
+    block::Global().ReadOthers(input_owner, others);
+    gate.Block(!active || ui::native_panels::PanelInput().Blocked() || ui::native_panels::Catalog().InUse() || (others & block::group::DPad));
     const auto pad = gate.Filter(ui::input::Read());
     const std::uint16_t held = gate.Blocked() ? 0 : pad.buttons & (button::Up | button::Down | button::Left | button::Right);
     if (!repeat.Step(held, ui::input::NowMs())) return;
@@ -119,6 +122,7 @@ Result BuildList() {
 Result Pick() {
     if (picking) { ui::native_panels::Catalog().Close(); picking = false; return Result::Ok; }
     if (!models) { menu::PostText(ListTitle, "先に一覧を作ってください", true); return Result::NotReady; }
+    if (ui::native_panels::Catalog().InUse()) return Result::Busy; // ほかの機能の一覧を差し替えない
     std::vector<ui::lists::Row> lines;
     for (unsigned i = first; i < models->Count() && lines.size() < core::limits::CatalogRows; ++i) lines.push_back({.text = models->Path(i), .prefix = {}, .extra = {}});
     if (lines.empty()) { menu::PostText(ListTitle, "この位置にはありません", true); return Result::Failed; }

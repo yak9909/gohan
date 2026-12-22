@@ -32,7 +32,8 @@ void Done(void *context) {
     std::vector<ui::lists::Row> rows;
     for (std::size_t at = 0, end; (end = job->log.find('\n', at)) != std::string::npos; at = end + 1)
         rows.push_back({.text = job->log.substr(at, end - at), .prefix = {}, .extra = {}});
-    listed = ui::native_panels::Catalog().Show(std::move(rows), {}, false);
+    // ほかの機能の一覧は差し替えない。その時は SD の記録だけ。
+    listed = !ui::native_panels::Catalog().InUse() && ui::native_panels::Catalog().Show(std::move(rows), {}, false);
     menu::PostText(Title, saved ? "結果を SD の gohan/common/memory_test.txt に書きました" : "結果を SD に書けませんでした", !saved);
 }
 menu::Result Start(bool allocators) {
