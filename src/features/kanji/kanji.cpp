@@ -58,6 +58,7 @@ menu::Result Run() {
 #endif
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::GameKeyboardKanji, menu::Hold{.step_with = ime::Seen}),
+    GOHAN_ITEM(menu::MenuId::GameKeyboardComposition, menu::Hold{.step_with = ime::SeenComposition}),
 #ifdef GOHAN_DEV
     GOHAN_ITEM(menu::MenuId::DevKanji, menu::Trigger{.run = Run}),
 #endif

@@ -1056,6 +1056,37 @@ function = "TextManager_FinishCellPhonePending"
 offset = 0
 length = 16
 
+# P9c コンポジション: かなの配列が字を入れる 3 か所の呼び出し（字・字・濁点）と、キーの離すアニメが済んだかの判定。
+[[checks]]
+name = "ChatKanaKey"
+function = "gui_KanaKeySet_OnKey"
+offset = 232
+length = 4
+
+[[checks]]
+name = "ChatKanaKeyAlt"
+function = "gui_KanaKeySet_OnKey"
+offset = 312
+length = 4
+
+[[checks]]
+name = "ChatKanaMark"
+function = "gui_KanaKeySet_OnKey"
+offset = 568
+length = 4
+
+[[checks]]
+name = "KeyboardAnimsDone"
+function = "gui_Button_AnimsDone"
+offset = 0
+length = 16
+
+[[checks]]
+name = "ChatSetCursor"
+function = "TextManager_SetCursor"
+offset = 0
+length = 16
+
 [[checks]]
 name = "ChatFindPane"
 function = "lyt_Object_FindPane"

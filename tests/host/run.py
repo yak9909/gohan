@@ -106,8 +106,10 @@ def main() -> int:
     run(['tests/host/test_romfs.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp'], 'test_romfs')
     run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
     run(['tests/host/test_chat_conversion.cpp', 'src/game/chat_conversion.cpp'], 'test_chat_conversion')
+    run(['tests/host/test_keyboard_keys.cpp'], 'test_keyboard_keys')
+    run(['tests/host/test_key_pictures.cpp', 'src/game/lyt/key_pictures.cpp', 'src/ui/candidate_bar_keys.cpp'], 'test_key_pictures')
     run(['tests/host/test_kanji_bar.cpp', 'src/features/kanji/bar.cpp'], 'test_kanji_bar')
-    run(['tests/host/test_kanji_ime.cpp', 'src/features/kanji/ime.cpp', 'src/features/kanji/bar.cpp', 'src/core/input_block.cpp',
+    run(['tests/host/test_kanji_ime.cpp', 'src/features/kanji/ime.cpp', 'src/features/kanji/bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/input_block.cpp',
          'src/core/frame.cpp', 'src/core/format.cpp'], 'test_kanji_ime', ('src', 'build/gen'))
     item_sources = ['tests/host/test_p3_items.cpp', 'src/game/item_names_parse.cpp', 'src/game/pocket_items.cpp',
                     'src/core/files.cpp', 'src/core/jobs.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', 'src/game/romfs.cpp']
@@ -180,14 +182,16 @@ def main() -> int:
         ('tests/host/romfs_fakes', 'src'), ('-D__3DS__',))
     run(['tests/host/test_renderer.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_renderer', ('src', 'build/gen'))
-    run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
+    run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
-           'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/game_font.cpp']
+           'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',
+           'src/game/game_font.cpp']
     run(['tests/host/test_lyt_renderer.cpp', 'src/game/lyt/renderer.cpp', 'src/game/lyt/verification.cpp', *lyt],
         'test_lyt_renderer', ('tests/host/lyt_fakes', 'tests/host', 'src'))
-    run(['tests/host/test_lyt_resources.cpp', 'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp'],
+    run(['tests/host/test_lyt_resources.cpp', 'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp',
+         'src/game/lyt/key_pictures.cpp'],
         'test_lyt_resources', ('tests/host', 'src'))
     run(['tests/host/test_lyt_engine.cpp', *lyt], 'test_lyt_engine', ('tests/host', 'src'))
     run(['tests/host/test_lyt_selection.cpp', *lyt], 'test_lyt_selection', ('tests/host', 'src'))
@@ -256,7 +260,8 @@ def main() -> int:
     run(['tests/host/test_menu_save.cpp', 'src/features/menu_screen/persist_policy.cpp',
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
-    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/input/buttons.cpp',
+    game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
+                 'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'src/menu/sample_items.cpp', *renderer,
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',

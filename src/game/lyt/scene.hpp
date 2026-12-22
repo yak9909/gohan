@@ -96,6 +96,10 @@ class Scene {
     Aligned<SharedVariable> shared_;
     Aligned<generated::NwLytMaterial> imageMaterials_[static_cast<unsigned>(Texture::Count)];
     Aligned<SharedVariable> imageShared_[static_cast<unsigned>(Texture::Count)];
+    // ゲームのキーの絵（通常・押下）。
+    Aligned<generated::NwLytMaterial> keyMaterials_[2];
+    Aligned<SharedVariable> keyShared_[2];
+    generated::NwLytPicture *KeyPicture(ScreenObjects &screen, Screen which, unsigned index, const Command &command);
 #ifdef __3DS__
     generated::NwLytPaneVtable streamingPictureTable_;
     generated::NwLytPaneVtable scissorTable_;

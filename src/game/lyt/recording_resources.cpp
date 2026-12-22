@@ -1,5 +1,6 @@
 #include "game/lyt/recording_resources.hpp"
 #include "game/lyt/icon_cache.hpp"
+#include "game/lyt/key_pictures.hpp"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -45,7 +46,7 @@ bool RecordingResources::Acquire(const FontResource &font) {
         for (std::size_t i = 0; i < required; ++i)
             if (font.textures[i].gpuResident) total += (std::uint64_t(font.textures[i].bytes) + 127) / 128 * 128;
     }
-    total = (total + 127) / 128 * 128 + core::limits::RendererIconCacheBytes;
+    total = (total + 127) / 128 * 128 + core::limits::RendererKeyPictureBytes + core::limits::RendererIconCacheBytes;
     if (total + core::limits::RendererGameAllocationSlack > core::limits::RendererResidentHeapLimit) {
         backgroundStatus_.result = BackgroundResult::BudgetExceeded;
         return false;
@@ -138,6 +139,11 @@ bool RecordingResources::Acquire(const FontResource &font) {
         backgroundStatus_.result = BackgroundResult::AllocateFailed;
         return false;
     }
+    // キーの絵は飾りなので、使えなくても導入は続ける。
+    if (created && core::limits::RendererKeyPictureBytes)
+        SharedKeyPictures().Bind(static_cast<unsigned char *>(atlas_) + bytes - core::limits::RendererIconCacheBytes -
+                                     core::limits::RendererKeyPictureBytes,
+                                 core::limits::RendererKeyPictureBytes, api_.flush, api_.physical);
     return created;
 }
 
@@ -156,6 +162,7 @@ bool RecordingResources::ReleaseIdle() {
     }
     if (atlas_) {
         SharedIconCache().Unbind();
+        SharedKeyPictures().Unbind();
         api_.free(allocator_, atlas_);
         atlas_ = nullptr;
     }

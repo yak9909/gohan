@@ -42,6 +42,17 @@ Result Canvas::AddImage(Rect bounds, Rect source, Texture texture, unsigned scal
     return Result::Added;
 }
 
+Result Canvas::KeyPicture(Rect bounds, bool pressed, std::uint32_t top, std::uint32_t bottom) {
+    const Rect colors{static_cast<std::int16_t>(bottom), static_cast<std::int16_t>(bottom >> 16), 0, 0};
+    const auto result = AddImage(bounds, colors, Texture::Ui, pressed ? 2 : 1, top, false);
+    if (result == Result::Added) {
+        auto &command = commands_[header_->count - 1];
+        command.kind = game::lyt::Kind::Key;
+        command.scale = pressed;
+    }
+    return result;
+}
+
 Result Canvas::Image(int x, int y, Rect source, unsigned scale, std::uint32_t color, Texture texture) {
     if (!ValidSource(source, texture) || scale < 1 || scale > 8)
         return Result::Invalid;

@@ -4324,6 +4324,26 @@ inline constexpr std::uintptr_t ChatFinishKey_addr = 0x005224B8;
 inline constexpr std::uint32_t ChatFinishKey_len = 16;
 inline constexpr std::uint32_t ChatFinishKey_crc32 = 0x0C1FAA6A;
 
+inline constexpr std::uintptr_t ChatKanaKey_addr = 0x004F5654;
+inline constexpr std::uint32_t ChatKanaKey_len = 4;
+inline constexpr std::uint32_t ChatKanaKey_crc32 = 0xB6449D2D;
+
+inline constexpr std::uintptr_t ChatKanaKeyAlt_addr = 0x004F56A4;
+inline constexpr std::uint32_t ChatKanaKeyAlt_len = 4;
+inline constexpr std::uint32_t ChatKanaKeyAlt_crc32 = 0x0CB9DA34;
+
+inline constexpr std::uintptr_t ChatKanaMark_addr = 0x004F57A4;
+inline constexpr std::uint32_t ChatKanaMark_len = 4;
+inline constexpr std::uint32_t ChatKanaMark_crc32 = 0x6D8ED07F;
+
+inline constexpr std::uintptr_t KeyboardAnimsDone_addr = 0x004FD9C8;
+inline constexpr std::uint32_t KeyboardAnimsDone_len = 16;
+inline constexpr std::uint32_t KeyboardAnimsDone_crc32 = 0x6D3BC7DB;
+
+inline constexpr std::uintptr_t ChatSetCursor_addr = 0x00522020;
+inline constexpr std::uint32_t ChatSetCursor_len = 16;
+inline constexpr std::uint32_t ChatSetCursor_crc32 = 0x9ED7FDB8;
+
 inline constexpr std::uintptr_t ChatFindPane_addr = 0x007461D0;
 inline constexpr std::uint32_t ChatFindPane_len = 16;
 inline constexpr std::uint32_t ChatFindPane_crc32 = 0x71E27DAC;

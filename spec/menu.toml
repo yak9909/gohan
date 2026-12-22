@@ -421,6 +421,14 @@ desc = "チャットで漢字変換が出来るようになります。候補は
 control = "toggle"
 behavior = "hold"
 
+# 漢字変換が有効な間だけ効く。
+[[item.item.item]]
+id = "game.keyboard.composition"
+label = "コンポジション"
+desc = "かな入力に未確定の文字列を付けます。漢字変換はこの未確定の文字列を変換します。"
+control = "toggle"
+behavior = "hold"
+
 # 有効の間、普通のチャットで打った文字をコマンドとして実行する（ホットキーか送信）。押した判定はキーボードの待ちの中で行う。
 [[item.item.item]]
 id = "game.keyboard.chat_commands"

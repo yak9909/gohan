@@ -14,6 +14,8 @@ inline constexpr std::uint32_t Invalid = 0x0100039A;    // 置けない（押せ
 inline constexpr std::uint32_t CarryStep = 0x01000405;  // 行き先が変わった（持ち物の枠を移る音、音程つき）
 // 漢字変換の候補を選んだ・決めた。
 inline constexpr std::uint32_t CandidateFocus = 0x010003B0, CandidateConfirm = 0x0100038E;
+// 漢字変換の自前のキー: 全選択・解除（キー配列の切り替えの音）、左右（後退の音）。
+inline constexpr std::uint32_t KeySelectAll = 0x010003E0, KeyMove = 0x010003DA;
 void Play(std::uint32_t id);
 // 新しく鳴らす効果音を止める（鳴っている音は続く）。false で止める前の状態へ戻す。
 void Suspend(bool on);
