@@ -117,9 +117,10 @@ constexpr int StayMinutes = 60;
 constexpr unsigned DoorWaitLimit = 300; // 扉の順番が空くのを待つフレーム数
 
 // 通信。住民は 1 人ずつ担当のゲーム機が決まっていて、担当の側が始めた動作だけが相手へ伝わる。
+constexpr std::uintptr_t RoomLeader = 0x00619D70; // 今いる場所の「主」か。普段の住民は、主の側だけが動かす
 constexpr std::uintptr_t Authority = 0x00751B64, SendHeld = 0x007D070C, SendPacket = 0x00623F80;
 constexpr std::uint32_t Shared = 0xAA0, SharedState = 5, Number = 0x1030; // Shared は送る領域。その +5 の上位 2 ビットが 0 でない間は、会話などで貸し出し中
-constexpr CodeCheck NetChecks[] = {{Authority, 32, 0x9DC275F4}, {SendHeld, 32, 0xB03321B0}, {SendPacket, 32, 0x40031BBE},
+constexpr CodeCheck NetChecks[] = {{RoomLeader, 32, 0x8B254055}, {Authority, 32, 0x9DC275F4}, {SendHeld, 32, 0xB03321B0}, {SendPacket, 32, 0x40031BBE},
                                    {vc_A_GETONLINEPLAYERINDEX_addr, 32, 0xFA9AE976}, {Net_IsMultiplayer_addr, 32, 0xA9BCCFFA}};
 constexpr int PacketPlace = 58, PacketErase = 0x47;
 constexpr unsigned Everyone = 4;
@@ -359,6 +360,7 @@ std::uint16_t Angle(const float *from, const float *to) {
 // 仕事ごとに持っている歩きのうち、今使っている物。
 const Walk &WalkOf(const Unit &u) { return u.chop.Busy() ? u.chop.Walking() : u.dig.Busy() ? u.dig.Walking() : u.drop.Busy() ? u.drop.Walking() : u.walk; }
 extern const WalkPort port;
+Finder finder; // 道探しは全員で 1 つ
 const WalkPort port{
     [] { return At<const std::uint8_t>(self->actor, ActionKind) != 0; },
     [] { reinterpret_cast<int (*)(std::uintptr_t, unsigned)>(StopAction)(self->actor + Action, 0); },
@@ -415,6 +417,7 @@ const WalkPort port{
         return std::hypot(position[0] - at[0], position[2] - at[2]);
     },
     [] { return 15 + 10 * unsigned(self - units); },
+    &finder,
 };
 
 bool Finished(std::uint8_t kind) { return At<const std::uint8_t>(self->actor, ActionKind) == kind && At<const std::uint8_t>(self->actor, ActionDone); }
@@ -587,6 +590,7 @@ const ChopPort chop_port{
         if (dig_wired && result != Strike::Missed) Chips(cell, bamboo); // 粒の関数は、掘る方の照合で確かめている
         return result;
     },
+    [] { return near_from == NearFrom::Player; },
 };
 bool IsBuried(const ItemWord &item) { return (item.flags & BuriedFlag) != 0; }
 bool Buried(Cell cell) { const auto *item = ItemAt(cell); return item && IsBuried(*item); }
@@ -707,6 +711,7 @@ const DigPort dig_port{
     DigUp, CarryFound, ShowFound,
     [] { Play(ScoopStow); },
     StowFound,
+    [] { return near_from == NearFrom::Player; },
 };
 const Job &CurrentJob() { return self->jobs[self->first]; }
 int PlaceMode(const Job &job) { return job.kind == PlacePlant || job.growth.known; } // 0 = 置ける地面か、1 = 植えられる地面か
@@ -1175,6 +1180,7 @@ Result Wire() {
     grow_wired = drop_wired && dig_wired && VerifyNative(GrowChecks);
     return wired ? Result::Ok : Result::Unsupported;
 }
+bool OtherSideLeads() { return wired && !clock::Offline() && !reinterpret_cast<int (*)()>(RoomLeader)(); }
 void SetNearFrom(NearFrom value) { near_from = value; }
 void SetTarget(Target value) {
     target = value;

@@ -27,6 +27,8 @@ struct Note { Event event = Event::None; unsigned count = 0; };
 enum class Target { Near, All }; // 一番近い 1 人 / 外にいる全員
 enum class NearFrom { Villager, Player }; // 木や掘る物を、誰に近い順で探すか
 Result Wire(); // 起動時に、使う関数を照合する
+// 通信中で、住民を動かす役が相手の側にあるか。同じ場所にいる 1 台だけがその役で、その人が場所を移ると、残った人へ移って戻らない。
+bool OtherSideLeads();
 void SetTarget(Target value); // 下の Hold・ChopTree・KeepChopping・DropForPlayer の対象
 void SetNearFrom(NearFrom value); // ChopTree・KeepChopping・DigNearby の探し方。次に探す時から効く
 // 住民を預かって立ち止まらせる / 普段の動きへ戻す。

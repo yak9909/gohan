@@ -120,7 +120,7 @@ int main() {
     w = {}; chop.Begin();
     assert(!chop.Claims({8, 5}));
     Run(chop, 6);
-    assert(chop.Claims({8, 5}) && !chop.Claims({5, 9}) && chop.Claims({8, 6}));
+    assert(chop.Claims({8, 5}) && !chop.Claims({5, 9}) && chop.Claims({7, 5}));
     Run(chop, 1000);
     assert(!chop.Claims({8, 5}));
     std::puts("villager chop: ok");

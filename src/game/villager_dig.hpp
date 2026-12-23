@@ -1,5 +1,5 @@
 #pragma once
-#include "game/villager_plan.hpp"
+#include "game/villager_places.hpp"
 
 // 住民 1 人に、スコップへ持ち替え、近くの掘れる物まで歩き、掘り起こさせる手順。埋まっていた品は、見せてからしまう。
 // ゲームの呼び出しは差し替えられるので PC で試験する。
@@ -26,11 +26,12 @@ struct DigPort {
     void (*show)();               // 掘り出した品を手に出す。毎フレーム
     void (*stow)();               // 品をしまう
     void (*stowing)(unsigned frame); // しまう間、毎フレーム
+    bool (*in_order)() = nullptr; // targets の順を守る
 };
 class Dig {
   public:
-    enum class State { Idle, Equip, Walk, Face, Swing, Dig, Show, Stow, Rest, PutAway, Done, NoTarget, NoPath, Failed };
-    static constexpr unsigned MaxTargets = 8, ShowFrames = 90, WaitLimit = 300; // 見せるのは 3 秒
+    enum class State { Idle, Equip, Choose, Walk, Face, Swing, Dig, Show, Stow, Rest, PutAway, Done, NoTarget, NoPath, Failed };
+    static constexpr unsigned ShowFrames = 90, WaitLimit = 300; // 見せるのは 3 秒
     static constexpr unsigned RestFrames = 30; // 済んだ後、スコップを持ったまま立っている間
 
     void Begin() { *this = {}; state_ = State::Equip; }
@@ -40,7 +41,7 @@ class Dig {
     bool Busy() const { return state_ != State::Idle && state_ < State::Done; }
     // ほかの住民に使わせないマス（掘る所と、立つ所）。
     bool Claims(Cell cell) const {
-        return Busy() && state_ < State::Show && count_ && target_ < count_ && (cell == Target() || (state_ != State::Equip && cell == stand_));
+        return Busy() && state_ < State::Show && places_.Chosen() && (cell == Target() || cell == places_.Stand());
     }
 
     // 住民の更新の中で毎フレーム 1 回。
@@ -50,17 +51,24 @@ class Dig {
         switch (state_) {
         case State::Equip:
             if (!asked_) {
-                count_ = port.targets(targets_, MaxTargets);
-                if (!count_) return state_ = State::NoTarget; // まだ持ち替えていない
+                places_.count = port.targets(places_.targets, Places::Max);
+                if (!places_.count) return state_ = State::NoTarget; // まだ持ち替えていない
                 port.hold(true);
                 asked_ = true;
-            } else if (port.held()) NextPlace(port);
+            } else if (port.held()) Go(State::Choose);
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
+        case State::Choose: {
+            const auto found = places_.Step(port.walk, port.in_order && port.in_order(), port.diggable, port.can_stand);
+            if (found == Places::Result::None) Finish(port, State::NoPath);
+            else if (found == Places::Result::Found) { walk_.Begin(places_.Stand()); Go(State::Walk); }
+            else if (wait_ > WaitLimit) Finish(port, State::Failed);
+            break;
+        }
         case State::Walk: // 長さの上限は Walk の側にある
             walk_.Step(port.walk);
             if (walk_.Busy()) break;
-            if (walk_.Get() != Walk::State::Arrived || !port.diggable(Target())) { NextPlace(port); break; }
+            if (walk_.Get() != Walk::State::Arrived || !port.diggable(Target())) { Go(State::Choose); break; }
             port.face(Target());
             Go(State::Face);
             break;
@@ -110,23 +118,8 @@ class Dig {
     }
 
   private:
-    Cell Target() const { return targets_[target_]; }
+    Cell Target() const { return places_.Target(); }
     void Go(State state) { state_ = state; wait_ = 0; }
-    // 掘る所の上下左右を順に、だめなら次の物へ。
-    void NextPlace(const DigPort &port) {
-        constexpr Cell sides[] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
-        for (; target_ < count_; ++target_, side_ = 0) {
-            while (side_ < 4) {
-                const auto side = sides[side_++];
-                const Cell stand{Target().x + side.x, Target().y + side.y};
-                if (!port.diggable(Target()) || !port.can_stand(stand, Target())) continue;
-                stand_ = stand;
-                walk_.Begin(stand);
-                return Go(State::Walk);
-            }
-        }
-        Finish(port, State::NoPath);
-    }
     void Finish(const DigPort &port, State result) {
         port.hold(false);
         result_ = result;
@@ -134,8 +127,8 @@ class Dig {
     }
     State state_ = State::Idle, result_ = State::Idle;
     Walk walk_;
-    Cell targets_[MaxTargets]{}, stand_;
-    unsigned count_ = 0, target_ = 0, side_ = 0, wait_ = 0;
+    Places places_;
+    unsigned wait_ = 0;
     bool asked_ = false, struck_ = false, buried_ = false, lifted_ = false;
     Dug dug_ = Dug::Missed;
 };

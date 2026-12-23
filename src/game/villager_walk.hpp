@@ -1,13 +1,10 @@
 #pragma once
+#include "game/villager_finder.hpp"
 #include <cstdint>
 
 // 住民を 1 人、決めたマスまで歩かせる手順。ゲームの呼び出しは差し替えられるので PC で試験する。
 // ゲームの長い経路は地形しか見ないので、人を避ける短い回り道と、押し合いになった時の譲り方はここで決める。
 namespace gohan::game::villager {
-struct Cell {
-    int x = 0, y = 0;
-    bool operator==(const Cell &) const = default;
-};
 struct WalkPort {
     bool (*moving)();      // 立ち止まる以外の動作をしている
     void (*stop)();        // 立ち止まらせる
@@ -23,6 +20,7 @@ struct WalkPort {
     bool (*wanted)(Cell cell); // ほかの住民がこれから通る
     float (*distance)(Cell cell); // 今の位置からマスの中心まで
     unsigned (*patience)();    // 進めない時に待つフレーム数。住民ごとに変え、向かい合った 2 人が同じ動きをくり返さないようにする
+    Finder *finder = nullptr;  // 広い範囲の道を自分で探す。無ければ、ゲームの長い経路だけを使う
 };
 class Walk {
   public:
@@ -41,7 +39,7 @@ class Walk {
     bool Wants(Cell cell) const {
         if (!Busy()) return false;
         if (cell == heading_) return true;
-        for (unsigned i = 0; i < count_; ++i) if (ahead_[i] == cell) return true;
+        for (unsigned i = 0; i < count_; ++i) if (Cell(ahead_[i]) == cell) return true;
         return false;
     }
 
@@ -80,7 +78,13 @@ class Walk {
 
   private:
     static constexpr int Side = 2 * Reach + 1, Cells = Side * Side;
-    static constexpr unsigned Capacity = 32;
+    static constexpr unsigned Capacity = 64;
+    struct Spot { // 村のマスは 0〜127。人数分持つので小さくする
+        std::int8_t x = 0, y = 0;
+        Spot() = default;
+        Spot(Cell cell) : x(std::int8_t(cell.x)), y(std::int8_t(cell.y)) {}
+        operator Cell() const { return {x, y}; }
+    };
     State Finish(const WalkPort &port, State state) {
         port.stop();
         count_ = 0;
@@ -104,6 +108,16 @@ class Walk {
         const int dx = to_.x - here.x, dy = to_.y - here.y;
         const bool near = dx >= -Reach && dx <= Reach && dy >= -Reach && dy <= Reach;
         if (!near || !Search(port, [&](Cell cell) { return cell == to_ ? 0 : -1; })) {
+            if (port.finder && Finder::InReach(here, to_)) {
+                // 人は見ない。人は動くので、そこへ行った時にその場でよける。
+                const auto found = port.finder->Step(this, here, port.open, [&](Cell cell) { return cell == to_; });
+                if (found == Finder::Result::Busy) return state_;
+                if (found == Finder::Result::Found) {
+                    count_ = port.finder->Path(ahead_, Capacity);
+                    state_ = State::Walking;
+                    return Advance(port);
+                }
+            }
             if (port.path_busy()) return state_; // 順番待ち。道が無いのとは分ける
             if (!port.path(to_)) return Finish(port, State::NoPath);
             route_ = true;
@@ -122,7 +136,7 @@ class Walk {
         if (!Beside(here, ahead_[0]) || !Passable(port, ahead_[0])) {
             // 先のマスのうち、一番近くへ戻れる所まで回り込む。
             if (!Search(port, [&](Cell cell) {
-                    for (unsigned i = count_; i-- > 0;) if (ahead_[i] == cell) return int(i);
+                    for (unsigned i = count_; i-- > 0;) if (Cell(ahead_[i]) == cell) return int(i);
                     return -1;
                 })) return Retry(port);
         }
@@ -189,13 +203,13 @@ class Walk {
         return false;
     }
     template <class At> bool Splice(int at, const std::uint8_t *from, const Cell *offsets, At cell_at, unsigned index) {
-        Cell path[Capacity];
+        Spot path[Capacity];
         unsigned length = 0;
         for (int i = at; i != Reach * Side + Reach; i -= offsets[from[i]].y * Side + offsets[from[i]].x) {
             if (length == Capacity) return false;
             path[length++] = cell_at(i);
         }
-        Cell rest[Capacity];
+        Spot rest[Capacity];
         unsigned kept = 0;
         for (unsigned i = index + 1; i < count_; ++i) rest[kept++] = ahead_[i];
         if (length + kept > Capacity) { kept = 0; route_ = false; } // 続きは、着いてから引き直す
@@ -206,7 +220,7 @@ class Walk {
     }
     State state_ = State::Idle;
     Cell to_, heading_{-1, -1}, avoid_;
-    Cell ahead_[Capacity]{};
+    Spot ahead_[Capacity]{};
     unsigned count_ = 0;
     bool route_ = false;    // ゲームの長い経路に、まだ続きがある
     bool yielding_ = false; // 脇へどいている
