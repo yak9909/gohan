@@ -658,7 +658,7 @@ bool TakeDrop(unsigned slot) {
     auto *player = CurrentPlayer();
     if (!player) return false;
     alignas(4) ItemWord item;
-    std::memcpy(&item, &player->pocket[slot], sizeof(item));
+    std::memcpy(static_cast<void *>(&item), &player->pocket[slot], sizeof(item));
     if ((item.id & 0x7FFF) == ItemWord{}.id) return false;
     Job job;
     job.item = job.show = item;
@@ -730,7 +730,18 @@ Result Wire() {
     if (drop_wired) pocket_trash::SetGroundDrop(GroundDrop);
     return wired ? Result::Ok : Result::Unsupported;
 }
-void SetTarget(Target value) { target = value; }
+void SetTarget(Target value) {
+    target = value;
+    if (value == Target::All || !keep_chopping) return;
+    // 切り続けているのが何人もいれば、1 人だけ残す。止めている住民、近い住民の順に選ぶ。
+    Candidate list[MaxUnits];
+    const unsigned count = Collect(list, MaxUnits);
+    Unit *stay = nullptr;
+    for (const bool kept_only : {true, false})
+        for (unsigned i = 0; i < count && !stay; ++i)
+            if (auto *u = list[i].unit; u && u->keeping && (u->kept || !kept_only)) stay = u;
+    for (auto &u : units) if (u.keeping && &u != stay) u.chop.Stop();
+}
 bool Holding() {
     for (const auto &u : units) if (u.kept && !u.releasing) return true;
     return false;
