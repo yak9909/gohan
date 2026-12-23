@@ -8,6 +8,7 @@
 #include "game/pocket_screen.hpp"
 #include "game/pocket_trash.hpp"
 #include "game/villager_chop.hpp"
+#include "game/villager_dig.hpp"
 #include "game/villager_drop.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
@@ -27,7 +28,7 @@ constexpr std::uint32_t ActorId = 0x04, ActorDestroying = 0x0F, ActorPosition = 
 // 住民: 下位の動作、立ち止まる以外の動作の番号、止まらずに続ける印、今の動作が済んだ印、上位の制御。
 constexpr std::uint32_t Action = 0x78, ActionKind = 0xA8, ActionContinue = 0x9F, ActionDone = 0x554, Control = 0x1334;
 constexpr std::uint32_t Route = 0x2CDC, RouteActive = 0x4650, Purpose = 0x4651, GoalX = 0x4652, GoalY = 0x4653;
-constexpr std::uint32_t RouteFirst = 0x04, RouteEnd = 0x08, RouteWide = 0x1978; // Route の中
+constexpr std::uint32_t RouteFirst = 0x04, RouteEnd = 0x08, RouteLeft = 0x94, RouteStep = 0x1964, RouteWide = 0x1978; // Route の中。RouteLeft: 長い経路の、今の区切りの残り
 constexpr std::uint8_t PurposeNone = 5;
 // 制御: 住民、ふるまいの表、その番号。
 constexpr std::uint32_t ControlActor = 0x1960, ControlRow = 0x1970, ControlKind = 0x1975;
@@ -41,7 +42,7 @@ constexpr int PlantAfter = 30; // 植えた後の待ち
 constexpr std::uint32_t HomePosition = 0x407D0; // その住民の家の扉の位置。後ろの引数が 1 なら、手前のマス
 struct Word { std::uint32_t offset, value; };
 constexpr Word ModuleWords[] = {{ChangeKind, 0xE3510033}, {MakeRoute, 0xE92D45F0}, {PeekRoute, 0xE59F10F4}, {TakeRoute, 0xE59F2094},
-                                {NormalStep, 0xE92D4FF0}, {HomePosition, 0xE92D4070}, {PlantBegin, 0xE92D40F0}, {PlantThink, 0xE2801A01}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
+                                {NormalStep, 0xE92D4FF0}, {HomePosition, 0xE92D4070}, {0x41330, 0xE92D41F0}, {0x41030, 0xE92D4010}, {PlantBegin, 0xE92D40F0}, {PlantThink, 0xE2801A01}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
 // 本体の側。歩く速さと、向きの指定なし（0 の語）はゲームの普段の歩きと同じ物。
 constexpr std::uintptr_t StopAction = 0x006E8F48, WalkAction = 0x006E8FA0, CanStand = 0x0051BA60, PlayerOnCell = 0x0051C968, ClearRouteBusy = 0x006A11E0;
 constexpr std::uintptr_t RouteBusy = 0x0094A14C, WalkOption = 0x0094D7D4;
@@ -63,7 +64,7 @@ constexpr std::uint8_t KindTurn = 4, KindAnim = 13, KindHold = 18;
 // 品を書き換えずに、指す先だけを預かっている間オノへ向ける。
 constexpr std::uint32_t HeldSource = 0x5A4, Model = 0x68, Voice = 0x9B4;
 constexpr std::uint32_t ModelAnims = 0x70, ModelSlots = 0xE0, ModelSlotStride = 24; // Model の中
-alignas(4) constexpr std::uint16_t Axe[2] = {0x334D, 0};
+alignas(4) constexpr std::uint16_t Axe[2] = {0x334D, 0}, Scoop[2] = {0x3359, 0};
 constexpr int AxeSwing = 0x5D, AxeHit = 0x5F, ChopRange = 16, MapCells = 128;
 constexpr float AxeHitFrame = 9.0f, AnimBlend = 6.0f; // 当たるコマは、プレイヤーのオノと同じ
 constexpr std::uint32_t AxeHitSound = 0x010005C3;
@@ -74,14 +75,32 @@ constexpr std::uint32_t MoveSlot = 0xB8, MoveTo = 0x792CC, DoorWait = 0x19A4, Sa
 constexpr std::uint8_t KindAway = 1, KindHome = 4, PlaceHome = 2, PlaceHomeLate = 23, PlaceComeOut = 4;
 constexpr unsigned MaxOutside = 5, ComeOutWait = 900;
 
+// 掘り起こす。動き・コマ・音は、プレイヤーがスコップで掘る時と同じ。
+constexpr std::uintptr_t ItemKind = 0x002FCCD4, GroundKind = 0x006C4D0C, Particle = 0x00207AD0, ParticleScale = 0x00ADF870;
+constexpr std::uintptr_t HandPosition = 0x00709F84, ShowItem = 0x00599ED0, Unbury = 0x006B8FDC;
+constexpr CodeCheck DigChecks[] = {{ItemKind, 32, 0x5B0668C2}, {GroundKind, 32, 0x34D6B201}, {Particle, 32, 0x6032E693}, {Field_TileToWorld_addr, 32, 0xC72B4A52},
+                                   {HandPosition, 32, 0x1D390419}, {ShowItem, 32, 0xA3CE77AB}, {Unbury, 32, 0xBE0FB6D7}};
+constexpr int KindUnbury = 0x14, KindUproot = 0x1B; // マスの記録の種別: 埋まった品を掘り出す / 木や低木を根ごと掘り起こす
+constexpr std::uint16_t HoleItem = 0x009E, BuriedFlag = 0x8000;
+constexpr int ScoopSwing = 0x47, ScoopUproot = 0x4C, ScoopLift = 0x4D, ScoopStow = 0x4E;
+constexpr float UprootFrame = 30.0f, UnburyFrame = 15.0f, LiftFrame = 35.0f, DigInFrame = 7.0f, UnburyDirtFrame = 5.0f, RootFrame = 16.0f, UprootDirtFrame = 25.0f;
+constexpr std::uint32_t SwingSound = 0x010005C7, DigInSound = 0x01000619, DigOutSound = 0x0100061A, DigItemSound = 0x0100061B, ShowSound = 0x0100055A, StowSound = 0x01000557;
+constexpr int Sand = 22;                  // 地面の種類: 砂。土とは散る粒が違う
+constexpr std::uint32_t HandBone = 0xA4;  // Model の中: 手の骨の番号
+constexpr std::uint32_t Rotation = 0x2E, RotationTarget = 0x3A;
+
 // 家に帰す。普段の帰り方と同じで、家の前で扉の順番を頼み、「家に入る」ふるまいへ移す。
 constexpr std::uintptr_t SetPlace = 0x00113A14, AddTime = 0x0030A544, ToStamp = 0x00312778, HouseLight = 0x00697530, TellPlace = 0x007D0930;
-constexpr std::uintptr_t NearHouse = 0x006DD6B4, AskDoor = 0x00577E90, HousesStep = 0x0094A6BC, Houses = 0x0094A6C0;
+constexpr std::uintptr_t TidyHome = 0x005B761C, NearHouse = 0x006DD6B4, AskDoor = 0x00577E90, HousesStep = 0x0094A6BC, Houses = 0x0094A6C0;
+// TidyHome: もらった家具などを部屋の家具と入れ替える。家を出る時にゲームが行う（親機の時だけ働く）。
 constexpr std::uintptr_t Thumb = 1;         // SetPlace は Thumb の関数なので、呼ぶ時に足す
 constexpr std::uint32_t HomeUntil = 0x08BE; // 住民のセーブの中: この時刻までは、昼でも家から出ない
 constexpr CodeCheck HomeChecks[] = {{SetPlace, 32, 0x213D282D}, {AddTime, 32, 0xF7057518}, {ToStamp, 32, 0x19B270D9}, {HouseLight, 32, 0xA59AB203},
-                                    {TellPlace, 32, 0x4BCED8B5}, {NearHouse, 32, 0x68FABC21}, {AskDoor, 32, 0xE0DFECA9}};
-constexpr std::uint8_t KindEnter = 3, HousesReady = 255, NoticeHome = 1;
+                                    {TellPlace, 32, 0x4BCED8B5}, {TidyHome, 32, 0xFB1AB279}, {NearHouse, 32, 0x68FABC21}, {AskDoor, 32, 0xE0DFECA9}};
+constexpr std::uint32_t GoalData = 0x4640; // 住民の中: 行き先の欄の始まり
+constexpr std::uint8_t PurposeEmpty = 6;   // 行き先の欄を作り直した時の値
+constexpr std::uint8_t KindEnter = 3, HousesReady = 255, NoticeHome = 1, NoticeOut = 2;
+constexpr std::uint32_t PlanNext = 0x41330, StopTalk = 0x41030; // 屋外のモジュールの中: 次のふるまいを選ぶ / 話しかけを片付ける
 constexpr int StayMinutes = 60;
 constexpr unsigned DoorWaitLimit = 300; // 扉の順番が空くのを待つフレーム数
 
@@ -128,11 +147,15 @@ struct Unit {
     bool kept = false;                                         // 「止める」で預かった。仕事が無くても放さない
     bool walking = false, chopping = false, keeping = false;   // 頼まれた歩き・木 1 本・切り続ける、の結果待ち
     bool dropping = false, throwing = false, settled = false, releasing = false; // settled: 置くと頼めた
+    bool digging = false;          // 掘り起こす、の結果待ち
+    const std::uint16_t *tool = Axe; // 持ち替える道具
+    ItemWord found;                // 掘り出した品
     bool homing = false, away = false; // 家に帰している。away: 遠くにいて、見えない簡単な動きをしている
     unsigned door_wait = 0;
     unsigned release_frames = 0;
     Walk walk;
     Chop chop;
+    Dig dig;
     Drop drop;
     std::uint32_t held_source = 0; // 差し替える前に HeldSource が指していた所。0 なら差し替えていない
     unsigned told = NoNumber;      // オノを持ったと相手へ知らせた住民の番号
@@ -148,7 +171,7 @@ struct Body { std::uintptr_t object = 0; Cell at; bool standing = false; };
 constexpr unsigned MaxBodies = 16;
 Body bodies[MaxBodies];
 unsigned body_count = 0;
-bool wired = false, chop_wired = false, share_wired = false, drop_wired = false, home_wired = false;
+bool wired = false, chop_wired = false, share_wired = false, drop_wired = false, home_wired = false, dig_wired = false;
 bool keep_chopping = false, drop_on = false;
 Target target = Target::Near;
 unsigned scan_frames = 0;
@@ -157,7 +180,7 @@ struct Rest { std::uint32_t id = 0; unsigned frames = 0; };
 Rest rests[MaxUnits];
 // 何人かに頼んだ仕事の結果は、全員が終わってから 1 つにまとめて知らせる。
 struct Tally { unsigned running = 0, good = 0; Event last = Event::None; };
-Tally chops, walks;
+Tally chops, walks, digs;
 Note notes[8];
 unsigned note_count = 0;
 // 返事待ちのまま住民を放した枠。返さないと 4 つの枠が詰まり、プレイヤーのオノも効かなくなる。
@@ -223,12 +246,12 @@ void TellHeld(unsigned number, ItemWord item) {
 }
 // 相手の側の持ち物も、歩き出すたびに相手の持つ住民のデータの品へ戻る。持ち替えが済んだ後に、そこをオノにしてもらう。
 // 先に知らせても、持ち替えの始めにゲームが元の品を知らせるので、上書きされる。
-void TellAxe(Unit &u) {
+void TellTool(Unit &u) {
     const auto number = At<const std::uint32_t>(u.actor, Number);
     if (u.told != NoNumber || !u.held_source || number >= MaxUnits) return;
     u.told = number;
     u.own_item = At<const ItemWord>(u.held_source, 0);
-    TellHeld(number, {Axe[0], 0});
+    TellHeld(number, {u.tool[0], 0});
 }
 void TellOwnItem(Unit &u) {
     if (u.told != NoNumber) TellHeld(u.told, u.own_item);
@@ -258,8 +281,9 @@ void DropWork(Unit &u, Event why) {
     Leave(u.slot, false, {});
     if (u.chopping) Finish(chops, u.chop.Count(), Event::Felled, why);
     if (u.walking) Finish(walks, 0, Event::Arrived, why);
-    u.walk.Cancel(); u.chop.Cancel(); u.drop.Cancel();
-    u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.homing = false;
+    if (u.digging) Finish(digs, u.dig.Get() == Dig::State::Done, Event::Dug, why);
+    u.walk.Cancel(); u.chop.Cancel(); u.dig.Cancel(); u.drop.Cancel();
+    u.digging = u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.homing = false;
     u.first = u.count = 0;
     u.slot = -1;
 }
@@ -302,7 +326,7 @@ bool Free(Cell cell) {
 bool Claimed(Cell cell) {
     for (const auto &u : units)
         if (u.actor && &u != self &&
-            (u.chop.Claims(cell) || u.drop.Claims(cell) || (u.walk.Busy() && u.walk.Target() == cell))) return true;
+            (u.chop.Claims(cell) || u.dig.Claims(cell) || u.drop.Claims(cell) || (u.walk.Busy() && u.walk.Target() == cell))) return true;
     return false;
 }
 std::uint16_t Angle(const float *from, const float *to) {
@@ -310,7 +334,7 @@ std::uint16_t Angle(const float *from, const float *to) {
 }
 
 // 仕事ごとに持っている歩きのうち、今使っている物。
-const Walk &WalkOf(const Unit &u) { return u.chop.Busy() ? u.chop.Walking() : u.drop.Busy() ? u.drop.Walking() : u.walk; }
+const Walk &WalkOf(const Unit &u) { return u.chop.Busy() ? u.chop.Walking() : u.dig.Busy() ? u.dig.Walking() : u.drop.Busy() ? u.drop.Walking() : u.walk; }
 extern const WalkPort port;
 const WalkPort port{
     [] { return At<const std::uint8_t>(self->actor, ActionKind) != 0; },
@@ -406,20 +430,35 @@ bool Choppable(Cell tree) {
     alignas(4) ItemWord plain;
     return share_wired && !Bearing(item, plain);
 }
-unsigned NearTrees(Cell *out, unsigned max) {
+// good に合うマスを、近い順に。
+template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
     const Cell here = port.here();
     const auto distance = [&](Cell cell) { return (cell.x - here.x) * (cell.x - here.x) + (cell.y - here.y) * (cell.y - here.y); };
     unsigned count = 0;
     for (int dy = -ChopRange; dy <= ChopRange; ++dy) for (int dx = -ChopRange; dx <= ChopRange; ++dx) {
         const Cell tree{here.x + dx, here.y + dy};
-        if ((count == max && distance(tree) >= distance(out[count - 1])) || !Choppable(tree)) continue;
+        if ((count == max && distance(tree) >= distance(out[count - 1])) || !good(tree)) continue;
         unsigned at = count < max ? count++ : count - 1;
         for (; at && distance(out[at - 1]) > distance(tree); --at) out[at] = out[at - 1];
         out[at] = tree;
     }
     return count;
 }
+unsigned NearTrees(Cell *out, unsigned max) { return Nearest(out, max, Choppable); }
 void HitSound() { reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(PlaySound)(self->actor + Voice, AxeHitSound); }
+// マスの記録に空きがあるか。無い時に頼むと、ゲームの関数は表の外へ書く。
+bool RecordLeft() {
+    for (unsigned i = 0; i < RecordCount; ++i) if (!At<const std::uint8_t>(Records + RecordStride * i, RecordState)) return true;
+    return false;
+}
+// 「前の品を消して、後の品を置く」を相手へ知らせる。置く知らせだけだと、前の品の絵が残る。
+void TellReplaced(ItemWord before, ItemWord after, unsigned player, std::uint8_t room, Cell cell) {
+    const auto send = reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket);
+    alignas(4) const EraseNotice erase = MakeErase(before, room, cell);
+    alignas(4) const PlaceNotice place = MakePlace(after, player, room, cell);
+    send(PacketErase, Everyone, &erase, sizeof(erase));
+    send(PacketPlace, Everyone, &place, sizeof(place));
+}
 // 多人数の時の 1 打。プレイヤーの頼み方だと、相手の側に「プレイヤーが当てるのを待つ記録」が残り、その木を誰も切れなくなる。
 // 揺れと倒れる動きは自分の側だけで行い、倒れる 1 打の時だけ、木を消して切り株を置くと知らせる。
 Strike StrikeShared(Cell tree) {
@@ -431,12 +470,10 @@ Strike StrikeShared(Cell tree) {
         reinterpret_cast<int (*)(int, int, int)>(CancelRecord)(tree.x, tree.y, Room());
         reinterpret_cast<void (*)(int, int, int, int)>(Field_MarkDirty_addr)(tree.x, tree.y, 1, 0);
     }
-    bool room_left = false; // 空きが無いと、ゲームの関数は表の外へ書く
-    for (unsigned i = 0; i < RecordCount; ++i) room_left = room_left || !At<const std::uint8_t>(Records + RecordStride * i, RecordState);
     const auto definition = static_cast<std::uintptr_t>(reinterpret_cast<int (*)(const ItemWord *)>(Item_GetFieldObjDef_addr)(item));
     alignas(4) const ItemWord before = *item;
     alignas(4) ItemWord after = before;
-    if (!room_left || !definition || Bearing(item, after)) return Strike::Missed;
+    if (!RecordLeft() || !definition || Bearing(item, after)) return Strike::Missed;
     const unsigned hits = At<const std::uint32_t>(g_TreeHitCounts_addr, at.word * 4) >> at.shift & 3;
     const bool felled = FellsNext(At<const std::int8_t>(definition, 13), hits);
     if (felled) reinterpret_cast<int (*)(ItemWord *)>(ToStump)(&after);
@@ -450,11 +487,7 @@ Strike StrikeShared(Cell tree) {
     if (!reinterpret_cast<int (*)(int, int, int)>(AxeApply)(0, tree.x, tree.y)) return Strike::Missed;
     HitSound();
     if (!felled) return Strike::Hit;
-    const auto send = reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket);
-    alignas(4) const EraseNotice erase = MakeErase(before, room, tree);
-    alignas(4) const PlaceNotice place = MakePlace(after, unsigned(player), room, tree);
-    send(PacketErase, Everyone, &erase, sizeof(erase));
-    send(PacketPlace, Everyone, &place, sizeof(place));
+    TellReplaced(before, after, unsigned(player), room, tree);
     return Strike::Felled;
 }
 Strike StrikeTree(Cell tree) {
@@ -486,24 +519,28 @@ bool AnimAt(int id, float frame) {
     const auto anim = CurrentAnim();
     return anim.id == id && reinterpret_cast<int (*)(std::uintptr_t, float)>(AnimCrossed)(anim.slot, frame);
 }
+// 道具へ持ち替える。0 なら元の物へ戻す。
+void Hold(const std::uint16_t *tool) {
+    auto &source = At<std::uint32_t>(self->actor, HeldSource);
+    if (tool && !self->held_source) {
+        self->held_source = source;
+        self->tool = tool;
+        source = reinterpret_cast<std::uintptr_t>(tool);
+    } else if (!tool) {
+        RestoreHeld(*self);
+        TellOwnItem(*self);
+    }
+    reinterpret_cast<int (*)(std::uintptr_t, unsigned, std::uintptr_t)>(HoldAction)(self->actor + Action, 0, source);
+}
+bool Held() {
+    if (!Finished(KindHold)) return false;
+    TellTool(*self);
+    return true;
+}
 const ChopPort chop_port{
     port, NearTrees, Choppable, StandFor,
-    [](bool axe) {
-        auto &source = At<std::uint32_t>(self->actor, HeldSource);
-        if (axe && !self->held_source) {
-            self->held_source = source;
-            source = reinterpret_cast<std::uintptr_t>(Axe);
-        } else if (!axe) {
-            RestoreHeld(*self);
-            TellOwnItem(*self);
-        }
-        reinterpret_cast<int (*)(std::uintptr_t, unsigned, std::uintptr_t)>(HoldAction)(self->actor + Action, 0, source);
-    },
-    [] {
-        if (!Finished(KindHold)) return false;
-        TellAxe(*self);
-        return true;
-    },
+    [](bool axe) { Hold(axe ? Axe : nullptr); },
+    Held,
     FaceCell,
     [] { return Finished(KindTurn); },
     [] { Play(AxeSwing); },
@@ -511,6 +548,86 @@ const ChopPort chop_port{
     [] { return Finished(KindAnim); },
     [] { return AnimAt(AxeHit, AxeHitFrame); },
     StrikeTree,
+};
+void Sound(std::uint32_t id) { reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(PlaySound)(self->actor + Voice, id); }
+bool IsBuried(const ItemWord &item) { return (item.flags & BuriedFlag) != 0; }
+bool Buried(Cell cell) { const auto *item = ItemAt(cell); return item && IsBuried(*item); }
+// 掘り起こせる物: 埋まっている品と、枯れ木 1・切り株 2・苗 3 5 7 22 26・低木 23。岩は掘れず、花と雑草は掘ると消えるだけなので入れない。
+bool Diggable(Cell cell) {
+    const auto *item = ItemAt(cell);
+    if (!item || (item->id & 0x7FFF) == ItemWord{}.id || Claimed(cell) || RecordAt(cell)) return false;
+    if (IsBuried(*item)) return true;
+    const unsigned kind = reinterpret_cast<unsigned (*)(const ItemWord *)>(ItemKind)(item);
+    constexpr std::uint32_t kinds = 1u << 1 | 1u << 2 | 1u << 3 | 1u << 5 | 1u << 7 | 1u << 22 | 1u << 23 | 1u << 26;
+    return kind < 32 && (kinds >> kind & 1u);
+}
+// 土の粒。砂の上では砂の粒。
+void Dirt(Cell cell, int soil, int sand) {
+    alignas(4) float at[3];
+    reinterpret_cast<void (*)(float *, int, int)>(Field_TileToWorld_addr)(at, cell.x, cell.y);
+    const bool on_sand = reinterpret_cast<int (*)(const float *, int)>(GroundKind)(at, 0) == Sand;
+    alignas(4) const std::int16_t angle[4] = {0, At<const std::int16_t>(self->actor, Rotation), 0, 0};
+    reinterpret_cast<int (*)(int, const float *, const void *, const void *, int, int)>(Particle)(on_sand ? sand : soil, at, angle, reinterpret_cast<const void *>(ParticleScale), 1, 0);
+}
+void DigEffects(Cell cell, bool buried) {
+    if (AnimAt(buried ? ScoopLift : ScoopUproot, DigInFrame)) Sound(DigInSound);
+    if (buried) {
+        if (AnimAt(ScoopLift, UnburyDirtFrame)) Dirt(cell, 354, 353);
+        return;
+    }
+    if (AnimAt(ScoopUproot, RootFrame)) Dirt(cell, 409, 408);
+    if (AnimAt(ScoopUproot, UprootDirtFrame)) Dirt(cell, 351, 352);
+}
+// 1 人の時も多人数の時も、マスの記録を自分の側で作って確定させる。プレイヤーの頼み方だと、持ち物の空きを見る種別に分かれ、相手の側には記録が残る。
+Dug DigUp(Cell cell) {
+    const auto *item = ItemAt(cell);
+    if (!item || !Diggable(cell) || reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1 || !RecordLeft()) return Dug::Missed;
+    alignas(4) const ItemWord before = *item, empty, hole{HoleItem, 0};
+    const bool buried = IsBuried(before);
+    const int player = reinterpret_cast<vc_A_GETONLINEPLAYERINDEX_t>(vc_A_GETONLINEPLAYERINDEX_addr)();
+    const auto room = std::uint8_t(Room());
+    reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
+        buried ? KindUnbury : KindUproot, player, &before, &hole, &empty, cell.x, cell.y, room, 0, nullptr);
+    ApplyAxe(cell);
+    if (item = ItemAt(cell); !item || (item->id == before.id && item->flags == before.flags)) return Dug::Missed; // 演出の枠が無かった
+    if (Multiplayer()) TellReplaced(before, hole, unsigned(player), room, cell);
+    Sound(buried ? DigItemSound : DigOutSound);
+    if (!buried) return Dug::Gone;
+    alignas(4) ItemWord found = before;
+    reinterpret_cast<void (*)(ItemWord *)>(Unbury)(&found);
+    self->found = found;
+    return Dug::Found;
+}
+// 掘り出した品を手の先に描き、カメラの方を向く。描くのは 1 フレーム分なので、毎フレーム呼ぶ。
+void ShowFound(bool first) {
+    if (first) Sound(ShowSound);
+    auto &angle = At<std::int16_t>(self->actor, Rotation);
+    angle = std::int16_t(angle > 2048 ? angle - 2048 : angle < -2048 ? angle + 2048 : 0);
+    At<std::int16_t>(self->actor, RotationTarget) = angle;
+    const auto model = At<const std::uintptr_t>(self->actor, Model);
+    alignas(4) float at[3];
+    if (!reinterpret_cast<int (*)(std::uintptr_t, float *, int, int)>(HandPosition)(model, at, At<const int>(model, HandBone), 1)) return;
+    at[1] -= 2.0f; at[2] += 6.0f; // 手のひらの分。プレイヤーが見せる時と同じ
+    alignas(4) const ItemWord item = self->found;
+    constexpr float scale[3] = {1, 1, 1};
+    // 同じ持ち主と品で続けて呼ぶ間は、同じ絵を動かす。
+    reinterpret_cast<int (*)(const ItemWord *, const float *, const float *, std::uintptr_t, int, int, int, int, float)>(ShowItem)(&item, at, scale, self->actor, 1, 0, 0, 0, 8.0f);
+}
+const DigPort dig_port{
+    port,
+    [](Cell *out, unsigned max) { return Nearest(out, max, Diggable); },
+    Diggable, Buried, StandFor,
+    [](bool scoop) { Hold(scoop ? Scoop : nullptr); },
+    Held, FaceCell,
+    [] { return Finished(KindTurn); },
+    [] { Play(ScoopSwing); Sound(SwingSound); },
+    [](bool buried) { Play(buried ? ScoopLift : ScoopUproot); },
+    DigEffects,
+    [] { return Finished(KindAnim); },
+    [](bool buried) { return buried ? AnimAt(ScoopLift, UnburyFrame) : AnimAt(ScoopUproot, UprootFrame); },
+    [] { return AnimAt(ScoopLift, LiftFrame); },
+    DigUp, ShowFound,
+    [] { Play(ScoopStow); Sound(StowSound); },
 };
 const Job &CurrentJob() { return self->jobs[self->first]; }
 int PlaceMode(const Job &job) { return job.kind == PlacePlant; } // 0 = 置ける地面か、1 = 植えられる地面か
@@ -606,6 +723,7 @@ void Drive(std::uintptr_t control) {
     if (!Owned(object)) return; // 次の Step で放す
     self = unit;
     if (unit->chop.Busy()) unit->chop.Step(chop_port);
+    else if (unit->dig.Busy()) unit->dig.Step(dig_port);
     else if (unit->drop.Busy()) unit->drop.Step(drop_port);
     else if (unit->homing) StepHome(*unit);
     else if (unit->walk.Busy()) unit->walk.Step(port);
@@ -677,7 +795,7 @@ void CollectBodies() {
         return body_count == MaxBodies;
     });
 }
-bool Working(const Unit &u) { return u.chop.Busy() || u.drop.Busy() || u.dropping || u.count || u.homing; }
+bool Working(const Unit &u) { return u.chop.Busy() || u.dig.Busy() || u.drop.Busy() || u.dropping || u.count || u.homing; }
 bool Idle(const Candidate &c) { return !c.unit || !Working(*c.unit); }
 bool Resting(std::uint32_t id) {
     for (const auto &rest : rests) if (rest.frames && rest.id == id) return true;
@@ -732,6 +850,13 @@ void StepUnit(Unit &u) {
         u.chopping = u.keeping = false;
         u.chop.Cancel();
     }
+    if (u.digging && !u.dig.Busy()) {
+        const auto state = u.dig.Get();
+        Finish(digs, state == Dig::State::Done, Event::Dug,
+               state == Dig::State::NoTarget ? Event::NoTarget : state == Dig::State::NoPath ? Event::TargetNoPath : Event::DigFailed);
+        u.digging = false;
+        u.dig.Cancel();
+    }
     if (u.walking && !u.walk.Busy()) {
         Finish(walks, u.walk.Get() == Walk::State::Arrived, Event::Arrived,
                u.walk.Get() == Walk::State::NoPath ? Event::NoPath : Event::Stuck);
@@ -748,7 +873,7 @@ void StepUnit(Unit &u) {
     }
     if (u.count && !u.dropping) {
         if (u.keeping) u.chop.Stop(); // 切るのをやめて、先に置きに行く。済んだらまた切る
-        if (!u.chop.Busy() && !u.walk.Busy()) {
+        if (!u.chop.Busy() && !u.dig.Busy() && !u.walk.Busy()) {
             u.drop.Begin(u.jobs[u.first].want);
             u.dropping = true;
         }
@@ -851,6 +976,7 @@ Result Wire() {
     drop_wired = chop_wired && VerifyNative(DropChecks) && batch.Wire() == Result::Ok;
     if (drop_wired) pocket_trash::SetGroundDrop(GroundDrop);
     home_wired = wired && VerifyNative(HomeChecks);
+    dig_wired = chop_wired && VerifyNative(DigChecks);
     return wired ? Result::Ok : Result::Unsupported;
 }
 void SetTarget(Target value) {
@@ -908,6 +1034,17 @@ Result ChopTree() {
         u.chop.Begin();
     });
     return count || chops.running ? Result::Ok : Result::NotReady;
+}
+Result DigNearby() {
+    if (!dig_wired) return Result::Unsupported;
+    const unsigned count = Assign(Idle, [](Unit &u) {
+        if (u.walking) { Finish(walks, 0, Event::Arrived, Event::Stuck); u.walking = false; }
+        u.walk.Cancel();
+        u.digging = true;
+        ++digs.running;
+        u.dig.Begin();
+    });
+    return count || digs.running ? Result::Ok : Result::NotReady;
 }
 Result KeepChopping(bool on) {
     if (on && !chop_wired) return Result::Unsupported;
@@ -968,6 +1105,36 @@ Result Gather(unsigned &count) {
     });
     return Result::Ok;
 }
+// 扉の動きなしで、家の前へ出す。家の前が誰の画面にも入っていない時に、ゲームが行う事と同じ。そこに誰かが立っていれば出さない。
+bool ComeOutNow(std::uintptr_t object, std::uintptr_t module, std::uintptr_t data) {
+    const auto control = object + Control, route = object + Route;
+    alignas(4) float front[3];
+    reinterpret_cast<int (*)(float *, std::uintptr_t, int)>(module + HomePosition)(front, object, 1);
+    if (const Cell cell = ToCell(front); reinterpret_cast<int (*)(int, int)>(PlayerOnCell)(cell.x, cell.y)) return false;
+    // 前の経路と行き先を空にする。値と順は、ゲームが家から出す時と同じ。
+    At<std::uint32_t>(route, RouteEnd) = At<const std::uint32_t>(route, RouteFirst);
+    if (At<const std::uint8_t>(route, RouteWide)) At<std::uint32_t>(route, RouteLeft) = 0;
+    At<std::uint32_t>(route, RouteStep) = 0;
+    const std::uint32_t goal[4] = {std::uint32_t(object), 0, 0xFFFFFFFF, 0xFFFFFFFF};
+    std::memcpy(reinterpret_cast<void *>(object + GoalData), goal, sizeof(goal));
+    At<std::uint8_t>(object, RouteActive) = 0;
+    At<std::uint8_t>(object, Purpose) = PurposeEmpty;
+    At<std::uint8_t>(object, GoalX) = At<std::uint8_t>(object, GoalY) = 0xFF;
+    At<std::uint8_t>(object, GoalY + 1) = 0;
+    reinterpret_cast<int (*)(std::uintptr_t, int)>(TidyHome)(data, 1);
+    const std::uint32_t none[2] = {0xFFFFFFFF, 0x7FFFFFFF}; // 「この時刻までは出ない」を無しにする
+    std::memcpy(reinterpret_cast<void *>(data + HomeUntil), none, sizeof(none));
+    const auto number = At<const std::uint32_t>(object, Number);
+    reinterpret_cast<int (*)(std::uintptr_t, int)>(SetPlace + Thumb)(data, 0);
+    reinterpret_cast<int (*)(int, int, int)>(HouseLight)(int(number), 1, 0);
+    alignas(4) const std::uint8_t notice[4] = {std::uint8_t(number), NoticeOut};
+    reinterpret_cast<int (*)(unsigned, const void *)>(TellPlace)(Everyone, notice);
+    reinterpret_cast<int (*)(std::uintptr_t, int, const float *, unsigned)>(At<const std::uint32_t>(At<const std::uint32_t>(object, 0), MoveSlot))(object, 8, front, 0);
+    reinterpret_cast<void (*)(std::uintptr_t, int)>(module + PlanNext)(control, 0);
+    reinterpret_cast<void (*)(std::uintptr_t, unsigned)>(module + ChangeKind)(control, KindAway); // 見えていれば、次の更新で普段の動きになる
+    reinterpret_cast<void (*)(std::uintptr_t)>(module + StopTalk)(object);
+    return true;
+}
 Result SendOut(unsigned &count) {
     count = 0;
     if (!wired) return Result::Unsupported;
@@ -979,6 +1146,10 @@ Result SendOut(unsigned &count) {
         if (!data || !memory::Readable(data + Place, 1)) return false;
         auto &place = At<std::uint8_t>(data, Place);
         if (place != PlaceHome && place != PlaceHomeLate) return false; // 店などにいる
+        if (home_wired && !clock::Offline()) { // 通信中は、家の前が誰かの画面に入っていると、ゲームは扉を開けずに待ち続ける
+            count += ComeOutNow(object, ModuleOf(object), data);
+            return false;
+        }
         for (auto &entry : coming) if (!entry.place) {
             entry = {&place, object, At<const std::uint32_t>(object, ActorId), place, 0};
             place = PlaceComeOut; // 家の中のふるまいが、時刻などの条件を見ずに外へ出す
@@ -1050,7 +1221,7 @@ void Shutdown() {
     WatchComingOut(true);
     SettleLefts();
     note_count = 0;
-    wired = chop_wired = share_wired = drop_wired = home_wired = false;
+    wired = chop_wired = share_wired = drop_wired = home_wired = dig_wired = false;
 }
 } // namespace gohan::game::villager
 #endif

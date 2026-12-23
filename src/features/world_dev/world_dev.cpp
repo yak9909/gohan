@@ -201,6 +201,7 @@ Result WalkVillager() {
     return Tell(game::villager::WalkTo(target), "先に「住民を止める」をONにしてください");
 }
 Result ChopTree() { return Tell(game::villager::ChopTree(), NoVillager); }
+Result DigNearby() { return Tell(game::villager::DigNearby(), NoVillager); }
 Result KeepChopping(bool on) { return Tell(game::villager::KeepChopping(on), NoVillager); }
 Result DropForPlayer(bool on) { return Tell(game::villager::DropForPlayer(on), NoVillager); }
 void Count(unsigned count, const char *text) { menu::PostText(VillagerTitle, (std::to_string(count) + text).c_str()); }
@@ -230,6 +231,10 @@ void StepVillager() {
         case Event::NoTree: fail("近くに切れる木がありません"); break;
         case Event::TreeNoPath: fail("木のとなりまで行けません"); break;
         case Event::ChopFailed: fail("木を切れませんでした"); break;
+        case Event::Dug: Count(note.count, "個掘り起こしました"); break;
+        case Event::NoTarget: fail("近くに掘り起こせる物がありません"); break;
+        case Event::TargetNoPath: fail("掘る物のとなりまで行けません"); break;
+        case Event::DigFailed: fail("掘り起こせませんでした"); break;
         case Event::NoPlace: fail("近くに置ける場所がありません"); break;
         case Event::NoVillager: fail("置きに行ける住民がいません"); break;
         }
@@ -253,6 +258,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
     GOHAN_ITEM(menu::MenuId::DevVillagerKeep, menu::Patch{.set = KeepChopping, .is_active = game::villager::KeepingChopping}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerDig, menu::Trigger{.run = DigNearby}),
     GOHAN_ITEM(menu::MenuId::DevVillagerDrop, menu::Patch{.set = DropForPlayer, .is_active = game::villager::DroppingForPlayer}),
     GOHAN_ITEM(menu::MenuId::DevVillagerGather, menu::Trigger{.run = GatherVillagers}),
     GOHAN_ITEM(menu::MenuId::DevVillagerOut, menu::Trigger{.run = SendVillagersOut}),

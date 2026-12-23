@@ -233,6 +233,7 @@ class Engine {
     // engine_action.cpp
     Result SetEffect(u16 item, bool on);
     void Deactivate(u16 item, u32 now);
+    void TurnedOff(u16 item);
     void DeactivateGroup(u16 item, u32 now);
     void RunTrigger(u16 item, u32 input, u32 now);
     void ToggleMode(u16 item, u32 now);

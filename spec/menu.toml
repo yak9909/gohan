@@ -649,6 +649,14 @@ persist = false
 dev = true
 
 [[item.item.item]]
+id = "dev.villager.dig"
+label = "近くの物を掘り起こさせる"
+desc = "対象の住民がスコップに持ち替えて、近くの切り株・低木・苗・埋まっている物を1人1つずつ掘り起こします。埋まっていた物は3秒見せてからしまいます。花と雑草は掘りません。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
 id = "dev.villager.drop"
 label = "代わりに落とさせる"
 desc = "ONの間、持ち物から地面に置こうとしたアイテムを、対象の住民が代わりに置きに行きます。持ち物のアイテムは減りません。場所が空いていなければ、近くに置きます。"
