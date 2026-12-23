@@ -14,11 +14,7 @@ void Bar::Set(std::span<const float> text_widths) {
     scroll_.scroll = 0;
     scroll_.max = cells_.empty() ? 0 : std::max(0.0f, x - Gap - float(Right - Left));
     // 前の候補の上で触れていた指で、新しい候補を決めない。
-    selected_ = pressed_ = pulsed_ = -1;
-}
-float Bar::Pulse(int index, std::uint32_t now) const {
-    const auto age = now - pulse_at_;
-    return index == pulsed_ && age < PulseMs ? float(PulseMs - age) / float(PulseMs) : 0.0f;
+    selected_ = pressed_ = -1;
 }
 void Bar::Reveal(int index) {
     const float view = float(Right - Left);
@@ -32,7 +28,6 @@ void Bar::Move(int direction) {
     if (cells_.empty()) return;
     const int count = Count();
     selected_ = selected_ < 0 ? (direction < 0 ? count - 1 : 0) : (selected_ + direction + count) % count;
-    pulsed_ = -1;
     Reveal(selected_);
 }
 int Bar::Hit(float x) const {
@@ -62,9 +57,8 @@ Bar::Tap Bar::Touch(const ui::input::Snapshot &pad, int shift, std::uint32_t now
         return tap;
     }
     if (!scroll_.Scrolling() && pressed_ >= 0 && pressed_ < Count() && Hit(float(int(scroll_.Position() + 0.5f))) == pressed_) {
-        tap = selected_ == pressed_ ? Tap::Confirm : Tap::Focus;
-        selected_ = pulsed_ = pressed_;
-        pulse_at_ = now;
+        tap = Tap::Confirm;
+        selected_ = pressed_;
     }
     scroll_.Release(now);
     if (tap != Tap::None) Reveal(selected_);

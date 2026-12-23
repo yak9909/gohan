@@ -92,7 +92,7 @@ void Handle(interior::Ask ask) {
     case interior::Ask::Backup: return Write(0);
     case interior::Ask::Confirm: {
         char text[core::limits::MenuText];
-        std::snprintf(text, sizeof(text), "部屋のサイズが違います。\n範囲外の家具%u個を削って配置しますか？", interior::Clipped());
+        std::snprintf(text, sizeof(text), "部屋のサイズが違います。\n部屋からはみ出す家具%u個を削って配置しますか？", interior::Clipped());
         if (!menu::Ask({text, "配置", interior::Answer})) interior::Answer(false);
         return;
     }

@@ -10,6 +10,7 @@ struct Report {
     Failure failure = Failure::None;
     std::uint32_t prepare_ms = 0, convert_ms = 0; // 今回の仕事でかかった時間（用意をしなければ 0）
     bool converted = false;                       // 用意だけの仕事では false
+    std::uint32_t free_kib = 0, largest_kib = 0;  // 開発版で領域を取れなかった時の、空きの合計と最大の塊
 };
 // 専用のスレッドを作る。プラグインのスレッドから 1 回だけ呼ぶ。
 bool Wire();

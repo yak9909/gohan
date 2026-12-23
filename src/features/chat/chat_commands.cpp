@@ -32,7 +32,7 @@ using ui::native_panels::Catalog;
 constexpr const char *Title = "チャットコマンド";
 constexpr const char *BusyText = "前のコマンドを処理中です。";
 constexpr const char *ScreenText = "画面が変わったか、操作できない状態です。";
-constexpr const char *RangeText = "日時が範囲外か、通信中のため変更できません。日付は2012年から2050年です。";
+constexpr const char *RangeText = "日時が期間の外か、通信中のため変更できません。日付は2012年から2050年です。";
 constexpr const char *FormatText = "コマンドの書式が違います。listで一覧を開けます。";
 constexpr const char *OtherListText = "別のリストを使用中です。";
 constexpr std::uint32_t ScreenOwner = 1u << 4; // 時刻の窓の間の下画面の持ち主

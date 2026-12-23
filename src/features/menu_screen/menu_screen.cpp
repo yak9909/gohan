@@ -15,7 +15,6 @@
 #include "menu/open_request.hpp"
 #include "menu/persist.hpp"
 #include "menu/persist_status.hpp"
-#include "menu/sample_items.hpp"
 #include "menu/shell.hpp"
 #include "menu_ids.hpp"
 #include "ui/input/buttons.hpp"
@@ -298,7 +297,6 @@ bool Wire() {
                          static_cast<menu::u16>(menu::MenuId::SettingsKeepErase),
                          static_cast<menu::u16>(menu::MenuId::SettingsKeepToggles),
                          static_cast<menu::u16>(menu::MenuId::SettingsPressThrough)});
-    if (!engine.BindAll(menu::sample::kBindings, menu::sample::kBindingCount)) return false;
     // 次の起動に持ち越した物を戻す（7.4）。毎フレームの処理を登録する前に、結び付けの後で 1 回だけ。
     GohanData::SetHandlers(WriteSection, ReadSection);
     GohanData::Load();

@@ -439,7 +439,7 @@ def validate(items: list[Item], shared_hotkeys: object = ()) -> None:
     size = persist_size(items)
     if size > PERSIST_BYTES:
         raise SpecError(f'次の起動に残す物の大きさの最大が {size} バイトで、上限 {PERSIST_BYTES} バイトを超えます')
-    # 見本とゲームの既定値を共存させる時だけ、共有する組を spec に明記する。
+    # 既定のキーが重なってよい時だけ、共有する組を spec に明記する。
     shared: set[frozenset[str]] = set()
     if not isinstance(shared_hotkeys, (list, tuple)):
         raise SpecError('shared_hotkeys は ID 2 個の組の配列にしてください')
@@ -468,9 +468,13 @@ def validate(items: list[Item], shared_hotkeys: object = ()) -> None:
             others.append(item)
 
 
-def load(path: Path) -> list[Item]:
+def load(path: Path, extra: Path | None = None) -> list[Item]:
+    """extra は前に足す別の定義（試験とプレビューの見本の項目）。"""
     try:
-        data = tomllib.loads(path.read_text(encoding='utf-8'))
+        text = path.read_text(encoding='utf-8')
+        if extra is not None:
+            text = extra.read_text(encoding='utf-8') + '\n' + text
+        data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise SpecError(f'{path}: TOML として読めません: {error}') from None
     unknown = sorted(set(data) - {'item', 'settings', 'shared_hotkeys'})
@@ -710,8 +714,8 @@ def outputs(items: list[Item]) -> dict[str, str]:
     return {'menu_ids.hpp': render_ids(items), 'menu_table.cpp': render_table(items), 'menu.md': render_docs(items)}
 
 
-def generate(spec: Path, out_dir: Path, docs: Path | None) -> None:
-    result = outputs(load(spec))
+def generate(spec: Path, out_dir: Path, docs: Path | None, extra: Path | None = None) -> None:
+    result = outputs(load(spec, extra))
     write_if_changed(out_dir / 'menu_ids.hpp', result['menu_ids.hpp'])
     write_if_changed(out_dir / 'menu_table.cpp', result['menu_table.cpp'])
     if docs is not None:
@@ -729,6 +733,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--spec', type=Path, default=Path('spec/menu.toml'))
     parser.add_argument('--out', type=Path, default=Path('build/gen'))
     parser.add_argument('--docs', type=Path, default=None, help='docs/menu.md の出力先（省略時は書かない）')
+    parser.add_argument('--extra', type=Path, default=None, help='前に足す別の定義（試験とプレビュー用）')
     parser.add_argument('--check', action='store_true', help='--docs の内容が spec と一致するかだけを調べる')
     args = parser.parse_args(argv)
     try:
@@ -739,7 +744,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f'{args.docs}: {args.spec} から作った内容と違います。make で作り直してください。', file=sys.stderr)
                 return 1
             return 0
-        generate(args.spec, args.out, args.docs)
+        generate(args.spec, args.out, args.docs, args.extra)
     except SpecError as error:
         print(f'menu.toml の誤り: {error}', file=sys.stderr)
         return 1

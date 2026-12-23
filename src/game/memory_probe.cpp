@@ -86,7 +86,7 @@ void Run(std::string &log, Save save) {
             save(log);
         }
     }
-    Line(log, "[空いた番地へ貼る]");
+    Line(log, "[空いた番地へ置く]");
     constexpr u32 Size = 0x40000;
     // 番地は必ず渡す。0 を渡すと番地 0 へ貼ってしまう。
     if (const u32 at = FreeAddress(0x100000); !at) Line(log, "空いた番地がありません");

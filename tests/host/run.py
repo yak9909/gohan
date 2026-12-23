@@ -38,7 +38,7 @@ class BuildPlan:
 
     def executable(self, sources, output, includes=('src',), defines=()):
         objects = []
-        options = [self.compiler, *self.flags, *defines, *(f'-I{i}' for i in includes), '-Ibuild/gen']
+        options = [self.compiler, *self.flags, *defines, *(f'-I{i}' for i in includes), '-Ibuild/gen', '-Itests/host']
         for source in sources:
             # 区切り文字が違う同じソースも共有する。include は順序ごと区別する。
             source = str((self.root / source).resolve())
@@ -197,7 +197,7 @@ def main() -> int:
     run(['tests/host/test_lyt_engine.cpp', *lyt], 'test_lyt_engine', ('tests/host', 'src'))
     run(['tests/host/test_lyt_selection.cpp', *lyt], 'test_lyt_selection', ('tests/host', 'src'))
 
-    # メニュー: 試験用の spec と、収録している見本の spec から、それぞれ表を生成して試験する。
+    # メニュー: 試験用の spec と、製品の spec に見本の項目を足した物から、それぞれ表を生成して試験する。
     codegen = root / 'tools/gohan_tools/codegen/menu.py'
     engine = ['src/menu/engine_core.cpp', 'src/menu/engine_edit.cpp', 'src/menu/engine_action.cpp',
               'src/menu/engine_input.cpp', 'src/menu/engine_view.cpp', 'src/menu/engine_settings.cpp', 'src/menu/engine_persist.cpp',
@@ -207,18 +207,18 @@ def main() -> int:
     screen = ['src/menu/surface.cpp', 'src/menu/notices.cpp', 'src/menu/panel.cpp', 'src/menu/modal.cpp',
               'src/menu/action_list.cpp', 'src/menu/reorder.cpp', 'src/menu/shell.cpp']
     for name, spec, tests in (
-            ('test', 'tests/host/fixtures/menu_test.toml',
+            ('test', ['tests/host/fixtures/menu_test.toml'],
              (('tests/host/test_menu.cpp', ['src/menu/desktop_dialog.cpp', 'src/menu/surface.cpp']),
               ('tests/host/test_menu_entry.cpp', screen))),
-            ('sample', 'spec/menu.toml',
-             (('tests/host/test_menu_sample.cpp', ['src/menu/sample_items.cpp']),
-              ('tests/host/test_menu_shell.cpp', ['src/menu/sample_items.cpp', *screen]),
-              ('tests/host/test_menu_actions.cpp', ['src/menu/sample_items.cpp', *screen]),
-              ('tests/host/test_menu_reorder.cpp', ['src/menu/sample_items.cpp', *screen]),
-              ('tests/host/test_menu_settings.cpp', ['src/menu/sample_items.cpp', *screen]),
-              ('tests/host/test_menu_persist.cpp', ['src/menu/sample_items.cpp'])))):
+            ('sample', ['spec/menu.toml', '--extra', 'tests/host/fixtures/menu_sample.toml'],
+             (('tests/host/test_menu_sample.cpp', ['tests/host/menu/sample_items.cpp']),
+              ('tests/host/test_menu_shell.cpp', ['tests/host/menu/sample_items.cpp', *screen]),
+              ('tests/host/test_menu_actions.cpp', ['tests/host/menu/sample_items.cpp', *screen]),
+              ('tests/host/test_menu_reorder.cpp', ['tests/host/menu/sample_items.cpp', *screen]),
+              ('tests/host/test_menu_settings.cpp', ['tests/host/menu/sample_items.cpp', *screen]),
+              ('tests/host/test_menu_persist.cpp', ['tests/host/menu/sample_items.cpp'])))):
         gen = build / f'gen-{name}'
-        subprocess.run([sys.executable, str(codegen), '--spec', spec, '--out', str(gen)], cwd=root, check=True)
+        subprocess.run([sys.executable, str(codegen), '--spec', *spec, '--out', str(gen)], cwd=root, check=True)
         for test, extra in tests:
             run([test, *engine, *extra, str(gen.relative_to(root) / 'menu_table.cpp')],
                 Path(test).stem, ('src', 'tests/host', str(gen.relative_to(root))))
@@ -226,7 +226,7 @@ def main() -> int:
     cheat_features = ['src/features/player/player.cpp', 'src/features/field/field.cpp',
                       'src/features/town/town.cpp', 'src/features/gameplay/gameplay.cpp',
                       'src/features/resources/resources.cpp']
-    run(['tests/host/test_cheat_features.cpp', *cheat_features, *engine, 'src/menu/sample_items.cpp',
+    run(['tests/host/test_cheat_features.cpp', *cheat_features, *engine, 'tests/host/menu/sample_items.cpp',
          'build/host/gen-sample/menu_table.cpp'], 'test_cheat_features',
         ('src', 'build/host/gen-sample'))
 
@@ -266,24 +266,24 @@ def main() -> int:
     game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
                  'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
-                 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'src/menu/sample_items.cpp', *renderer,
+                 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'tests/host/menu/sample_items.cpp', *renderer,
                  'build/host/gen-sample/menu_table.cpp', 'src/features/menu_screen/persist_image.cpp',
                  'src/features/menu_screen/persist_policy.cpp', 'src/menu/persist_status.cpp',
                  'src/features/menu_screen/desktop_session.cpp', 'src/menu/desktop_state.cpp', 'src/menu/pointer.cpp',
                  'src/menu/desktop_paint.cpp', 'src/menu/desktop_layout.cpp', 'src/menu/desktop_context.cpp',
                  'src/ui/sfx/sfx.cpp', 'src/menu/desktop_dialog.cpp']
     run(['tests/host/test_menu_screen.cpp', *game_menu],
-        'test_menu_screen', ('tests/host/fakes', 'src', 'build/gen', 'build/host/gen-sample'))
+        'test_menu_screen', ('tests/host/fakes', 'src', 'build/host/gen-sample', 'build/gen'))
     # 次の起動の戻しと保存の時機: 起動の状態（空・壊れた欄・正しい欄）と、保存の流れを、別の起動で試す。
     persist_exe = build_exe(['tests/host/test_menu_screen_persist.cpp', *game_menu], 'test_menu_screen_persist',
-                            ('tests/host/fakes', 'src', 'build/gen', 'build/host/gen-sample'))
+                            ('tests/host/fakes', 'src', 'build/host/gen-sample', 'build/gen'))
     for scenario in ('empty', 'broken', 'valid', 'save', 'shutdown-gate', 'shutdown-task',
                      'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire'):
         executions.append([str(persist_exe), scenario])
     # 描く文字がすべて字形の表にあるか（無い文字は実機で何も出ない）。
     run(['tests/host/test_menu_glyphs.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen,
-         'src/menu/sample_items.cpp', *renderer, 'build/host/gen-sample/menu_table.cpp'],
-        'test_menu_glyphs', ('src', 'tests/host', 'build/gen', 'build/host/gen-sample'))
+         'tests/host/menu/sample_items.cpp', *renderer, 'build/host/gen-sample/menu_table.cpp'],
+        'test_menu_glyphs', ('src', 'tests/host', 'build/host/gen-sample', 'build/gen'))
     print(f'PC 試験 生成・計画: {time.perf_counter() - started:.2f} 秒', flush=True)
     plan.build(args.jobs)
     stage = time.perf_counter()

@@ -11,10 +11,10 @@ sys.modules[SPEC.name] = check
 SPEC.loader.exec_module(check)
 
 
-def rules(path, content=b'', allow=()):
+def rules(path, content=b'', allow=(), glyphs=None):
     if isinstance(content, str):
         content = content.encode()
-    return {p.rule for p in check.scan(path, content, allow)}
+    return {p.rule for p in check.scan(path, content, allow, glyphs)}
 
 
 @pytest.mark.parametrize('suffix', sorted(check.FORMATS))
@@ -206,3 +206,40 @@ def test_git_error_is_operational_error(tmp_path, monkeypatch):
 
     monkeypatch.setattr(check, 'git_bytes', fail)
     assert check.main(['--all', '--root', str(tmp_path)]) == 2
+
+
+@pytest.mark.parametrize('literal', [
+    '"没"', 'u8"没"', "u'没'", "u'\\u6CA1'", 'u"\\u6ca1"', 'R"x(没)x"', '"\\xE6\\xB2\\xA1"', '"a\\"没"', '"//没"',
+])
+def test_glyph_in_every_literal_form(literal):
+    assert rules('src/game/a.cpp', f'auto x = {literal};', glyphs=frozenset('家具')) == {'glyph'}
+    assert not rules('src/game/a.cpp', f'auto x = {literal};', glyphs=frozenset('没'))
+
+
+def test_glyph_ignores_comments_and_ascii():
+    text = '// "没"\n/* "没" */ auto x = "abc~\\n"; // 引用符 " の後の没\nauto y = "家具";'
+    assert not rules('src/ui/a.cpp', text, glyphs=frozenset('家具'))
+    assert not rules('docs/a.md', '没', glyphs=frozenset())
+
+
+def test_glyph_in_specs_and_names():
+    glyphs = frozenset('家具')
+    menu = '# 没\n[[item]]\nlabel = "家具"\ndesc = "家具\\n没"\noptions = ["崖"]\n'
+    found = [p.message for p in check.scan('spec/menu.toml', menu.encode(), (), glyphs)]
+    assert len(found) == 2 and '没' in found[0] and '崖' in found[1]
+    assert not rules('spec/ui.toml', '"ca2.trim.line_start_forbidden" = "〗"\n', glyphs=glyphs)
+    assert rules('spec/hidden_items.tsv', '# 没\n0x1\t0\t家\t没\n', glyphs=glyphs) == {'glyph'}
+    assert not rules('spec/hidden_items.tsv', '# 没\n0x1\t0\t家\t具\n', glyphs=glyphs)
+
+
+def test_glyph_list_is_read_by_main(tmp_path):
+    for name, text in {'src/ui/a.cpp': 'auto x = "没";', check.GLYPHS: '# 見出し\n家具\n'}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding='utf-8')
+    assert check.main(['--all', '--root', str(tmp_path), 'src/ui/a.cpp']) == 1
+    (tmp_path / check.GLYPHS).write_text('没\n', encoding='utf-8')
+    assert check.main(['--all', '--root', str(tmp_path), 'src/ui/a.cpp']) == 0
+
+
+def test_repository_has_glyph_list():
+    assert len(check.load_glyphs((Path(__file__).resolve().parents[2] / check.GLYPHS).read_bytes())) > 100

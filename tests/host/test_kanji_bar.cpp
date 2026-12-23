@@ -26,15 +26,15 @@ int main() {
     bar.Move(-1); assert(bar.Selected() == 2);
     bar.Move(1); assert(bar.Selected() == 0);
     bar.Set(narrow); bar.Move(-1); assert(bar.Selected() == 2);
-    // タップ: 1 回目は選ぶだけ、2 回目で決める。
+    // タップ: 1 回で決める。十字キーで選んである候補も同じ。
     bar.Set(narrow);
-    assert(Tap(bar, 50, now) == Bar::Tap::Focus && bar.Selected() == 1 && bar.Pulse(1, now) == 1 && bar.Pulse(1, now + 160) == 0);
+    assert(Tap(bar, 50, now) == Bar::Tap::Confirm && bar.Selected() == 1);
     assert(Tap(bar, 50, now) == Bar::Tap::Confirm);
-    assert(Tap(bar, 10, now) == Bar::Tap::Focus && bar.Selected() == 0);
+    assert(Tap(bar, 10, now) == Bar::Tap::Confirm && bar.Selected() == 0);
     assert(Tap(bar, 200, now) == Bar::Tap::None && bar.Selected() == 0); // 候補の無い所
     // 欄の外で始めた指・キーボードが開く途中のずれ。
     assert(Tap(bar, 50, now, 80) == Bar::Tap::None && !bar.Capturing());
-    assert(Tap(bar, 50, now, 58, 60) == Bar::Tap::None && Tap(bar, 50, now, 118, 60) == Bar::Tap::Focus);
+    assert(Tap(bar, 50, now, 58, 60) == Bar::Tap::None && Tap(bar, 50, now, 118, 60) == Bar::Tap::Confirm);
     // 押している候補を光らせ、離すまで指を持つ。候補が入れ替わったら、その指では決めない。
     bar.Set(narrow);
     bar.Touch(At(50), 0, now += 16);

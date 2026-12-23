@@ -335,7 +335,7 @@ void Dispatch() {
     assert(ReadStatus() == Status::Ready && stub::installs == 2);
     const std::string background = TitleBackgroundStatusText();
     assert(background.find("常駐画像を確保できる空きがない") != std::string::npos);
-    assert(background.find("合計 401184 / 最大の塊 399000 バイト") != std::string::npos);
+    assert(background.find("合計 401184 / 最大の続き 399000 バイト") != std::string::npos);
     const std::string memory = MemoryStatusText();
     assert(memory.find("確保直前: 合計 738876 / 最大 603712") != std::string::npos);
     assert(memory.find("確保直後: 合計 640060 / 最大 504896") != std::string::npos);
@@ -345,7 +345,7 @@ void Dispatch() {
     assert(memory.find("記録列等 427016") != std::string::npos);
     assert(memory.find("150コマ（常駐）150150") != std::string::npos);
     assert(memory.find("150 コマ・プラグイン") != std::string::npos);
-    assert(memory.find("ゲーム・コピー＋排出") != std::string::npos);
+    assert(memory.find("ゲーム・コピー＋書き出し") != std::string::npos);
     assert(memory.find("現在値は約30フレームごとに更新") != std::string::npos);
     stub::busyLeft = 2;
     assert(SetEnabled(false));
@@ -426,7 +426,7 @@ RendererMemory ReadRendererMemory() {
 }
 InstallResult InstallRenderer(const FontResource &font, BackgroundAllocation *background) {
     if (background) *background = {BackgroundResult::InsufficientSpace, 401184, 399000, true};
-    assert(font.atlasBytes == 32768 && font.glyphs == 715);
+    assert(font.atlasBytes == 32768 && font.glyphs == 716);
     ++stub::installs;
     stub::installed = stub::installResult == InstallResult::Ready;
     return stub::installResult;

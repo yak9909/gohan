@@ -25,13 +25,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for tool, extra in [('ui', ['--out', str(tree / 'build/gen')]),
                         ('font_atlas', ['--output', str(tree / 'build/gen/font_atlas.hpp')]),
-                        ('menu', ['--spec', 'spec/menu.toml', '--out', str(out / 'gen')])]:
+                        ('menu', ['--spec', 'spec/menu.toml', '--extra', str(root / 'tests/host/fixtures/menu_sample.toml'),
+                                  '--out', str(out / 'gen')])]:
         subprocess.run([sys.executable, f'tools/gohan_tools/codegen/{tool}.py', *extra], cwd=tree, check=True)
     engine = [f'src/menu/{name}.cpp' for name in (
         'engine_core', 'engine_edit', 'engine_action', 'engine_input', 'engine_view', 'engine_settings', 'engine_persist',
         'persist', 'hotkey', 'notice', 'value_text', 'surface', 'notices', 'panel', 'modal', 'action_list', 'reorder',
-        'shell', 'sample_items')]
-    sources = [root / 'tests/host/bench_notice.cpp',
+        'shell')]
+    sources = [root / 'tests/host/bench_notice.cpp', root / 'tests/host/menu/sample_items.cpp',
                *[tree / f'src/core/{name}.cpp' for name in ('frame', 'feature', 'utf', 'format')],
                *[tree / name for name in engine],
                *sorted((tree / 'src/ui/renderer').glob('*.cpp')),
@@ -41,7 +42,7 @@ def main():
                out / 'gen/menu_table.cpp']
     executable = out / ('bench_notice.exe' if os.name == 'nt' else 'bench_notice')
     flags = ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-fno-rtti', '-fno-exceptions', '-pthread']
-    includes = [root / 'tests/host', tree / 'src', tree / 'build/gen', out / 'gen']
+    includes = [root / 'tests/host', tree / 'src', out / 'gen', tree / 'build/gen']
     subprocess.run([args.cxx, *flags, *(f'-I{x}' for x in includes), *map(str, sources), '-o', str(executable)],
                    cwd=tree, check=True)
     subprocess.run([str(executable), str(args.repeats), *args.scenarios], check=True)

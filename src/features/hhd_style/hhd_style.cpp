@@ -27,7 +27,7 @@ constexpr unsigned WaitLimit = 180; // 下画面が空くのを待つ上限（6 
 using namespace game::style_sound;
 
 block::Owner input_owner;
-bool wired = false, open = false, opened_sound = false;
+bool wired = false, open = false, opened_sound = false, clone_ready = false;
 unsigned wait = 0;
 style::View view;
 HairPager pager;
@@ -107,6 +107,7 @@ menu::Result Open() {
     doll.Open(view.choice);
     open = true;
     Publish();
+    if (!clone_ready) menu::PostText(Title, "プレイヤーのモデルを出せません。", true);
     return menu::Result::Ok;
 }
 void Close() {
@@ -192,7 +193,7 @@ bool Wire() {
     const auto result = core::frame::Global().Add(StepFrame, 56).result;
     wired = result == core::frame::Result::Queued || result == core::frame::Result::Unchanged;
     if (!wired) block::Global().Release(input_owner);
-    else game::player_clone::Wire(); // 使えなければ、複製が出ないだけ
+    else clone_ready = game::player_clone::Wire() == game::Result::Ok; // 使えなくても画面は開ける。開いた時に知らせる
     return wired;
 }
 void Shutdown() {

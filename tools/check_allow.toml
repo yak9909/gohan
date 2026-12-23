@@ -4,3 +4,8 @@
 # rule = "game-format"
 # reason = "試験用に自作した最小の見本。ゲームから抽出した物ではない。"
 # line = 1  # 内容の検査だけ、必要なら行番号も限定できる。
+
+[[allow]]
+path = "src/menu/binding.hpp"
+rule = "glyph"
+reason = "コンパイルの時に出す static_assert の文だけで、画面には出ない。"

@@ -11,7 +11,7 @@
 namespace gohan::features::inventory_options {
 namespace {
 namespace game_options = game::inventory_options;
-constexpr const char *Title = "持ち物の選択肢を増やす";
+constexpr const char *Title = "持ち物の選べる項目を増やす";
 core::Request<menu::s32> pending;
 core::Signal ready;
 void Tell(const char *message) { menu::PostText(Title, message, true); }
@@ -26,7 +26,7 @@ void Step() {
     menu::s32 value;
     if (!pending.TryTake(value)) return;
     const auto result = game_options::SetMask(static_cast<unsigned>(value));
-    if (result == game::Result::Failed) Tell("持ち物の選択肢パッチが競合しています。");
+    if (result == game::Result::Failed) Tell("持ち物の項目のパッチが競合しています。");
     else if (result != game::Result::Ok) {
         menu::Notice notice;
         menu::NoticeFailed(notice, Title, menu::FromGame(result));
