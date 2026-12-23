@@ -22,6 +22,7 @@ enum class Event {
     DigFailed,  // 途中で掘れなくなった
     NoPlace,    // 品を置けるマスが近くに無い
     NoVillager, // 品を置きに行ける住民がいない
+    PlansLost,  // PlaceFor で預かった品を置き切る前に、村の屋外を離れた（count 個）
 };
 struct Note { Event event = Event::None; unsigned count = 0; };
 enum class Target { Near, All }; // 一番近い 1 人 / 外にいる全員
@@ -37,6 +38,7 @@ void Release();
 bool Holding();
 // 止めている住民を、この位置のマスへ歩かせる。2 人目からは近くの別のマスへ。いなければ NotReady。
 Result WalkTo(const std::array<float, 3> &position);
+// 仕事中の住民には、済んだ後の順番待ちとして頼む（WalkTo・ChopTree・DigNearby）。遠くにいて見えない住民にも頼める。
 // オノで近くの木を 1 人 1 本ずつ切り倒させる。同じ木へは行かせない。止めていない住民は、済んだら放す。
 Result ChopTree();
 // スコップで、近くの切り株・低木・苗・埋まっている品を 1 人 1 つずつ掘り起こさせる。埋まっていた品は、3 秒見せてからしまう（消える）。
@@ -47,6 +49,10 @@ bool KeepingChopping();
 // ON の間、持ち物の画面から地面へ置こうとした品を、プレイヤーの代わりに住民が置きに行く。持ち物の品は減らない。
 Result DropForPlayer(bool on);
 bool DroppingForPlayer();
+// DropForPlayer が ON の間、このマスへ置く仕事を預かる。預かれば true。住民が置けないマスは、最後に直接置く。
+bool PlaceFor(int x, int y, std::uint16_t item);
+bool Planned(int x, int y, std::uint32_t &value); // 預かっていてまだ置いていないマスか
+bool Unplan(int x, int y);                        // 取りやめる
 // 村の外にいる住民を自分の周りへ移す / 家の中にいる住民を外へ出す。count は対象にした人数。
 Result Gather(unsigned &count);
 Result SendOut(unsigned &count);

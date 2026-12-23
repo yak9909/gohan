@@ -240,6 +240,7 @@ void StepVillager() {
         case Event::TargetNoPath: fail("掘る物のとなりまで行けません"); break;
         case Event::DigFailed: fail("掘り起こせませんでした"); break;
         case Event::NoPlace: fail("近くに置ける場所がありません"); break;
+        case Event::PlansLost: Count(note.count, "個は、置く前に外を離れたので置いていません"); break;
         case Event::NoVillager: fail(Reason("置きに行ける住民がいません")); break;
         }
     }

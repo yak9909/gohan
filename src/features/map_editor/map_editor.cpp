@@ -9,6 +9,7 @@
 #include "game/generated/api.hpp"
 #include "game/item_names.hpp"
 #include "game/town_buildings.hpp"
+#include "game/villager_control.hpp"
 #include "menu/engine.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
@@ -92,28 +93,40 @@ bool NameOf(std::uint16_t id, char *out, std::size_t capacity) {
     return false;
 }
 
+// 住民が代わりに置く分（開発版だけ）。まだ置いていなくても、エディターの中では置いた物として扱う。
+#ifdef GOHAN_DEV
+bool Planned(int x, int y, std::uint32_t &value) { return game::villager::Planned(x, y, value); }
+bool PlaceByVillager(int x, int y, std::uint16_t id) { return game::villager::PlaceFor(x, y, id); }
+void Unplan(int x, int y) { game::villager::Unplan(x, y); }
+#else
+bool Planned(int, int, std::uint32_t &) { return false; }
+bool PlaceByVillager(int, int, std::uint16_t) { return false; }
+void Unplan(int, int) {}
+#endif
+bool ReadCell(int x, int y, std::uint32_t &value) { return Planned(x, y, value) || items::Read(x, y, value); }
+
 // ゲームに触る所（タッチと A の流れが使う）。
 class EditorWorld final : public World {
   public:
-    bool Item(int x, int y, std::uint32_t &value) override { return items::Read(x, y, value); }
+    bool Item(int x, int y, std::uint32_t &value) override { return ReadCell(x, y, value); }
     void BeginStroke() override { no_item_told = false; }
     // 配置: 空きのマスにだけ置く。
     void Place(int x, int y) override {
         std::uint32_t value;
-        if (!items::Read(x, y, value) || !rules::IsEmpty(value)) return;
+        if (!ReadCell(x, y, value) || !rules::IsEmpty(value)) return;
         std::uint16_t id;
         if (!PlaceItem(id)) {
             if (!no_item_told) { no_item_told = true; Notify("配置するアイテムをメニューかスポイトで選んでください", true); }
             return;
         }
-        items::Place(x, y, id);
+        if (!PlaceByVillager(x, y, id)) items::Place(x, y, id);
     }
-    void Erase(int x, int y) override { items::Erase(x, y); }
+    void Erase(int x, int y) override { Unplan(x, y); items::Erase(x, y); }
     void Put(int x, int y, std::uint32_t value) override { items::Put(x, y, value); }
     // スポイト: そのマスの物を配置するアイテムにして、配置モードへ。
     void Pick(int x, int y) override {
         std::uint32_t value;
-        if (!items::Read(x, y, value) || rules::IsEmpty(value)) return;
+        if (!ReadCell(x, y, value) || rules::IsEmpty(value)) return;
         const auto id = rules::PickValue(value);
         if (!menu::WriteSetting(DropItem, id)) { Notify("配置するアイテムを変えられません（メニューの「ドロップアイテム」を確かめてください）", true); return; }
         mode = Mode::Place;
@@ -124,12 +137,12 @@ class EditorWorld final : public World {
     }
     void ShowNameAtPoint(int x, int y, int px, int py) override {
         std::uint32_t value;
-        if (!items::Read(x, y, value)) { Board().HideName(); return; }
+        if (!ReadCell(x, y, value)) { Board().HideName(); return; }
         Board().ShowNameAtPoint(x, y, value, px, py);
     }
     void ShowName(int x, int y) override {
         std::uint32_t value;
-        if (!items::Read(x, y, value)) { Board().HideName(); return; }
+        if (!ReadCell(x, y, value)) { Board().HideName(); return; }
         Board().ShowName(x, y, value);
     }
     void HideName() override { Board().HideName(); }
@@ -270,7 +283,7 @@ void CollectChips() {
         for (int i = 0; i < View; ++i) {
             const int x = vx + i, y = vy + j;
             std::uint32_t value;
-            if (!items::Read(x, y, value) || rules::IsEmpty(value) || CarriedFrom(x, y)) continue;
+            if (!ReadCell(x, y, value) || rules::IsEmpty(value) || CarriedFrom(x, y)) continue;
             const unsigned category = items::Category(value);
             const auto kind = rules::Classify(value, category, items::IsFlower(category));
             const auto look = selecting ? BoardLook(touch.ItemLook(x, y)) : game::MapBoard::Plain;

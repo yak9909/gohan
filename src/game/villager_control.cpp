@@ -1,6 +1,7 @@
 #include "game/villager_control.hpp"
 #ifdef GOHAN_DEV
 #include "game/clock.hpp"
+#include "game/field_items.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
@@ -151,7 +152,13 @@ static_assert(sizeof(Row) == 24);
 void Drive(std::uintptr_t control);
 const Row own_row{{}, Drive, 0};
 
-struct Job { ItemWord item, show; std::uint8_t kind = 0; Cell want; Growth growth; };
+// planned: PlaceFor で預かった品。unwanted: 置いている途中で取りやめになった。
+struct Job { ItemWord item, show; std::uint8_t kind = 0; Cell want; Growth growth; bool planned = false, unwanted = false; };
+// 順番待ちの仕事。x・z は、木や掘る物を探す時の「プレイヤーの所」。頼んだ時の場所を使う。
+enum class Work : std::uint8_t { Walk, Chop, Dig };
+struct Spot { bool known = false; float x = 0, z = 0; };
+struct Order { Work work = Work::Walk; Cell to; Spot spot; };
+constexpr unsigned MaxOrders = 16;
 constexpr unsigned MaxUnits = 10, MaxJobs = 8, NoNumber = 0xFF;
 // 預かっている住民 1 人。
 struct Unit {
@@ -177,6 +184,10 @@ struct Unit {
     ItemWord own_item;             // その前の持ち物
     Job jobs[MaxJobs];
     unsigned first = 0, count = 0;
+    Order orders[MaxOrders];
+    unsigned order_first = 0, order_count = 0;
+    Spot spot;           // 今の仕事の「プレイヤーの所」
+    bool asleep = false; // 遠くにいて見えない時の動きのまま。普段の動きに起こしてから使う
     int slot = -1; // 置くと頼んだ枠
 };
 Unit units[MaxUnits];
@@ -194,6 +205,11 @@ unsigned scan_frames = 0;
 constexpr unsigned ScanEvery = 30, RestFrames = 600; // 切れる木が無かった住民は、しばらく普段の動きに戻す
 struct Rest { std::uint32_t id = 0; unsigned frames = 0; };
 Rest rests[MaxUnits];
+// 預かった「このマスへ置く」。誰が受け持っているかは、住民の側の仕事を見る。
+struct Plan { Cell cell; ItemWord item; std::uint8_t tries = 0, wait = 0; bool placed = false; }; // placed: 置いた。演出が済んでマスに物が入るのを待つ
+constexpr unsigned MaxPlans = 512, PlanTries = 3, PlanWait = 60, PlanSettle = 180, PlanAlone = 300; // PlanAlone: 受け持つ住民がいないまま待つフレーム数
+Plan plans[MaxPlans];
+unsigned plan_count = 0, plan_alone = 0, scan_plans = 0;
 // 何人かに頼んだ仕事の結果は、全員が終わってから 1 つにまとめて知らせる。
 struct Tally { unsigned running = 0, good = 0; Event last = Event::None; };
 Tally chops, walks, digs;
@@ -306,6 +322,10 @@ void DropWork(Unit &u, Event why) {
     if (u.chopping) Finish(chops, u.chop.Count(), Event::Felled, why);
     if (u.walking) Finish(walks, 0, Event::Arrived, why);
     if (u.digging) Finish(digs, u.dig.Get() == Dig::State::Done, Event::Dug, why);
+    for (; u.order_count; --u.order_count, u.order_first = (u.order_first + 1) % MaxOrders) {
+        const auto work = u.orders[u.order_first].work;
+        Finish(work == Work::Walk ? walks : work == Work::Chop ? chops : digs, 0, work == Work::Walk ? Event::Arrived : work == Work::Chop ? Event::Felled : Event::Dug, why);
+    }
     u.walk.Cancel(); u.chop.Cancel(); u.dig.Cancel(); u.drop.Cancel();
     u.digging = u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.planting = u.homing = false;
     u.first = u.count = 0;
@@ -457,10 +477,25 @@ bool Choppable(Cell tree) {
     return share_wired && !Bearing(item, plain);
 }
 // good に合うマスを、基準（住民かプレイヤー）に近い順に。
+// プレイヤーの所。正面の物を先に選ぶように、半マス前へずらす。
+Spot PlayerSpot() {
+    const auto actor = reinterpret_cast<std::uintptr_t>(player::LocalActor());
+    if (!actor) return {};
+    const float angle = float(At<const std::int16_t>(actor, 0x2E)) * (3.14159265f / 32768.0f);
+    const float *at = &At<const float>(actor, ActorPosition);
+    return {true, at[0] + 16.0f * std::sin(angle), at[2] + 16.0f * std::cos(angle)};
+}
 template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
-    Cell here = port.here();
-    if (std::array<float, 3> own; near_from == NearFrom::Player && player::Position(own)) here = ToCell(own.data());
-    const auto distance = [&](Cell cell) { return (cell.x - here.x) * (cell.x - here.x) + (cell.y - here.y) * (cell.y - here.y); };
+    const float *own = &At<const float>(self->actor, ActorPosition);
+    Spot from{true, own[0], own[2]};
+    if (near_from == NearFrom::Player)
+        if (const Spot spot = self->spot.known ? self->spot : PlayerSpot(); spot.known) from = spot;
+    const float position[3] = {from.x, 0, from.z};
+    const Cell here = ToCell(position);
+    const auto distance = [&](Cell cell) { // マスの数でなく、実際の位置から測る
+        const float x = 32.0f * float(cell.x) + 16.0f - from.x, z = 32.0f * float(cell.y) + 16.0f - from.z;
+        return x * x + z * z;
+    };
     unsigned count = 0;
     for (int dy = -ChopRange; dy <= ChopRange; ++dy) for (int dx = -ChopRange; dx <= ChopRange; ++dx) {
         const Cell tree{here.x + dx, here.y + dy};
@@ -908,6 +943,13 @@ void Drive(std::uintptr_t control) {
         return;
     }
     if (!Owned(object)) return; // 次の Step で放す
+    if (unit->asleep && !unit->homing) { // 近くへ来た時にゲームが行う切り替えと同じ。終わりに表が書き直されるので、もう一度向ける
+        unit->asleep = false;
+        reinterpret_cast<void (*)(std::uintptr_t, unsigned)>(unit->module + ChangeKind)(control, 0);
+        ClearRoute(object);
+        RowOf(object) = reinterpret_cast<std::uintptr_t>(&own_row);
+        return;
+    }
     self = unit;
     if (unit->chop.Busy()) unit->chop.Step(chop_port);
     else if (unit->dig.Busy()) unit->dig.Step(dig_port);
@@ -920,8 +962,8 @@ void Drive(std::uintptr_t control) {
 
 // 預かれる住民と預かっている住民を、自分に近い順に並べる。
 struct Candidate { std::uintptr_t object, module; Unit *unit; float distance; };
-// away: 遠くにいて見えない簡単な動きをしている住民も入れる。
-unsigned Collect(Candidate *out, unsigned max, bool away = false) {
+// 遠くにいて、見えない時の簡単な動きをしている住民も入れる。
+unsigned Collect(Candidate *out, unsigned max) {
     std::array<float, 3> own;
     if (!player::Position(own)) return 0;
     unsigned count = 0;
@@ -931,7 +973,7 @@ unsigned Collect(Candidate *out, unsigned max, bool away = false) {
         const auto control = object + Control;
         auto *unit = UnitOf(object);
         const auto kind = At<const std::uint8_t>(control, ControlKind);
-        if (unit ? unit->releasing : (At<const std::uintptr_t>(control, ControlActor) != object || (kind != 0 && !(away && kind == KindAway)) ||
+        if (unit ? unit->releasing : (At<const std::uintptr_t>(control, ControlActor) != object || (kind != 0 && kind != KindAway) ||
                                       RowOf(object) != base + NormalRow + sizeof(Row) * kind)) return false; // 普段のふるまいの住民だけ。会話や行事の途中は預からない
         if (!Owned(object)) return false;
         const float x = At<const float>(object, ActorPosition) - own[0], z = At<const float>(object, ActorPosition + 8) - own[2];
@@ -948,6 +990,7 @@ Unit *Borrow(const Candidate &from) {
         u.actor = from.object;
         u.module = from.module;
         u.id = At<const std::uint32_t>(from.object, ActorId);
+        u.asleep = At<const std::uint8_t>(from.object + Control, ControlKind) == KindAway;
         ClearRoute(u.actor); // 前の目的を残すと、途中で手放した時に、こちらの経路をその目的のまま続けてしまう
         RowOf(u.actor) = reinterpret_cast<std::uintptr_t>(&own_row);
         return &u;
@@ -955,9 +998,9 @@ Unit *Borrow(const Candidate &from) {
     return nullptr;
 }
 // 対象の住民へ順に頼む。「近く」は 1 人だけで、止めている住民がいればその中から選ぶ。頼んだ人数を返す。
-template <class Ready, class Start> unsigned Assign(Ready ready, Start start, bool away = false) {
+template <class Ready, class Start> unsigned Assign(Ready ready, Start start) {
     Candidate list[MaxUnits];
-    const unsigned count = Collect(list, MaxUnits, away);
+    const unsigned count = Collect(list, MaxUnits);
     unsigned done = 0;
     for (const bool kept_only : {true, false}) {
         if (target == Target::All && kept_only) continue;
@@ -982,8 +1025,49 @@ void CollectBodies() {
         return body_count == MaxBodies;
     });
 }
-bool Working(const Unit &u) { return u.chop.Busy() || u.dig.Busy() || u.drop.Busy() || u.dropping || u.count || u.homing; }
+bool Working(const Unit &u) { return u.chop.Busy() || u.dig.Busy() || u.drop.Busy() || u.dropping || u.count || u.order_count || u.homing; }
 bool Idle(const Candidate &c) { return !c.unit || !Working(*c.unit); }
+bool Far(const Candidate &c) { return !c.unit && At<const std::uint8_t>(c.object + Control, ControlKind) == KindAway; }
+void Begin(Unit &u, const Order &order) {
+    if (u.walking) Finish(walks, 0, Event::Arrived, Event::None);
+    u.walk.Cancel();
+    u.walking = order.work == Work::Walk;
+    u.spot = order.spot;
+    switch (order.work) {
+    case Work::Walk: u.walk.Begin(order.to); break;
+    case Work::Chop: u.chopping = true; u.chop.Begin(); break;
+    case Work::Dig: u.digging = true; u.dig.Begin(); break;
+    }
+}
+// 手が空いていればすぐ始め、仕事中なら順番待ちに入れる。
+void Give(Unit &u, const Order &order) {
+    ++(order.work == Work::Walk ? walks : order.work == Work::Chop ? chops : digs).running;
+    if (!Working(u)) return Begin(u, order);
+    u.orders[(u.order_first + u.order_count++) % MaxOrders] = order;
+}
+// 「近く」は 1 人だけ: 止めている住民、見えている住民、遠くの住民の順。その中では、待っている仕事の少ない人、近い人の順。
+bool GiveNear(Work work) {
+    Candidate list[MaxUnits];
+    const unsigned count = Collect(list, MaxUnits);
+    const Order order{work, {}, PlayerSpot()};
+    int best = -1;
+    unsigned best_rank = 0;
+    bool any = false;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto *u = list[i].unit;
+        if (u && u->homing) continue;
+        any = true;
+        if (u && u->order_count == MaxOrders) continue;
+        if (target == Target::All) {
+            if (auto *unit = Borrow(list[i])) Give(*unit, order);
+            continue;
+        }
+        const unsigned rank = (u && u->kept ? 0 : 4096) + (Far(list[i]) ? 2048 : 0) + (u && Working(*u) ? 1 + u->order_count + u->count : 0) * MaxUnits + i;
+        if (best < 0 || rank < best_rank) { best = int(i); best_rank = rank; }
+    }
+    if (best >= 0) if (auto *unit = Borrow(list[best])) Give(*unit, order);
+    return any;
+}
 bool Resting(std::uint32_t id) {
     for (const auto &rest : rests) if (rest.frames && rest.id == id) return true;
     return false;
@@ -999,8 +1083,9 @@ void StepKeep() {
     scan_frames = 0;
     if (target == Target::Near) for (const auto &u : units) if (u.keeping) return;
     Assign([](const Candidate &c) { return Idle(c) && !Resting(At<const std::uint32_t>(c.object, ActorId)); }, [](Unit &u) {
-        if (u.walking) { Finish(walks, 0, Event::Arrived, Event::Stuck); u.walking = false; }
+        if (u.walking) { Finish(walks, 0, Event::Arrived, Event::None); u.walking = false; }
         u.walk.Cancel();
+        u.spot = {};
         u.keeping = true;
         u.chop.Begin(true);
     });
@@ -1011,6 +1096,87 @@ Event ChopEvent(Chop::State state) {
     case Chop::State::NoPath: return Event::TreeNoPath;
     default: return Event::ChopFailed;
     }
+}
+// ---- 預かった「このマスへ置く」 ----
+Growth GrowthFor(ItemWord item) {
+    return GrowthOf(item, [](unsigned id) {
+        alignas(4) const ItemWord word{std::uint16_t(id), 0};
+        const auto row = static_cast<std::uintptr_t>(reinterpret_cast<int (*)(const ItemWord *)>(Item_GetFieldObjDef_addr)(&word));
+        return row ? Species{At<const std::uint16_t>(row, 6), At<const std::uint16_t>(row, 8), At<const std::uint8_t>(row, 10)} : Species{};
+    });
+}
+bool Outdoors() { return reinterpret_cast<int (*)(unsigned, int)>(Room_HasFlags_addr)(OutdoorRoom, Room()) != 0; }
+Plan *PlanAt(Cell cell) {
+    for (unsigned i = 0; i < plan_count; ++i) if (plans[i].cell == cell) return &plans[i];
+    return nullptr;
+}
+void RemovePlan(Plan &plan) { plan = plans[--plan_count]; }
+Unit *Planner(Cell cell) {
+    for (auto &u : units) if (u.actor && u.count && u.jobs[u.first].planned && u.jobs[u.first].want == cell) return &u;
+    return nullptr;
+}
+bool AnyPlanner() {
+    for (const auto &u : units) if (u.actor && u.count && u.jobs[u.first].planned) return true;
+    return false;
+}
+bool Open(const Plan &plan) { return !plan.wait && !plan.placed && !Planner(plan.cell); }
+bool AnyOpenPlan() {
+    for (unsigned i = 0; i < plan_count; ++i) if (Open(plans[i])) return true;
+    return false;
+}
+// 今頼める物のうち、住民に一番近い物を渡す。渡す相手は、置く仕事を持っていない住民だけ。
+bool GivePlan(Unit &u) {
+    if (!plan_count || u.count || u.homing || (target == Target::Near && AnyPlanner())) return false;
+    const Cell here = ToCell(&At<const float>(u.actor, ActorPosition));
+    const Plan *best = nullptr;
+    for (unsigned i = 0; i < plan_count; ++i)
+        if ((!best || Distance(plans[i].cell, here) < Distance(best->cell, here)) && Open(plans[i])) best = &plans[i];
+    if (!best) return false;
+    Job job;
+    job.item = job.show = best->item;
+    job.kind = PlaceGrow;
+    job.want = best->cell;
+    job.planned = true;
+    if (grow_wired) job.growth = GrowthFor(job.item);
+    u.jobs[(u.first + u.count++) % MaxJobs] = job;
+    return true;
+}
+void PlaceNow(Plan &plan) {
+    // 途中でやめた時に残った穴や苗は、置き換える。ほかの人が置いた物は残す。
+    const auto *left = ItemAt(plan.cell);
+    const auto id = left ? left->id & 0x7FFF : 0;
+    if (left && (id == HoleItem || (grow_wired && GrowthFor(plan.item).known && id == GrowthFor(plan.item).first.id))) field_items::Put(plan.cell.x, plan.cell.y, plan.item.id);
+    else field_items::Place(plan.cell.x, plan.cell.y, plan.item.id);
+    RemovePlan(plan);
+}
+void SettlePlan(const Job &job, bool placed) {
+    if (job.unwanted) { field_items::Erase(job.want.x, job.want.y); return; }
+    auto *plan = PlanAt(job.want);
+    if (!plan) return;
+    if (placed) { plan->placed = true; plan->wait = PlanSettle; }
+    else if (++plan->tries >= PlanTries) PlaceNow(*plan); // 水の上や囲まれた所など。置いた物として見せているので、直接置く
+    else plan->wait = PlanWait;
+}
+void StepPlans() {
+    if (!plan_count) return;
+    if (!Outdoors()) {
+        Post(Event::PlansLost, plan_count);
+        plan_count = 0;
+        return;
+    }
+    for (unsigned i = plan_count; i--;) {
+        if (plans[i].wait) --plans[i].wait;
+        if (const auto *item = ItemAt(plans[i].cell); plans[i].placed && (!plans[i].wait || (item && (item->id & 0x7FFF) != ItemWord{}.id))) RemovePlan(plans[i]);
+    }
+    if (!plan_count) return;
+    bool working = false;
+    for (const auto &u : units) working = working || (u.actor && !u.homing && Working(u));
+    plan_alone = working ? 0 : plan_alone + 1;
+    if (plan_alone > PlanAlone) return PlaceNow(plans[0]); // 1 フレームに 1 つ
+    if (scan_plans++ % 8) return;
+    if (target == Target::Near && AnyPlanner()) return;
+    // 切り続けている住民は、切るのをやめて置きに行く。
+    Assign([](const Candidate &c) { return AnyOpenPlan() && (Idle(c) || (c.unit->keeping && !c.unit->count && !c.unit->order_count)); }, [](Unit &u) { GivePlan(u); });
 }
 void StepUnit(Unit &u) {
     const bool alive = Alive(u);
@@ -1052,22 +1218,34 @@ void StepUnit(Unit &u) {
     if (u.dropping && !u.drop.Busy()) {
         if (auto &job = u.jobs[u.first]; u.drop.Get() == Drop::State::NoPlace && job.growth.known) { // 植えられる所が無い。そのまま置く
             job.growth = {};
-            u.drop.Begin(job.want);
+            u.drop.Begin(job.want, job.planned);
             return;
         }
-        if (u.drop.Get() != Drop::State::Placed) Post(Event::NoPlace);
+        const bool placed = u.drop.Get() == Drop::State::Placed;
+        if (!placed && !u.jobs[u.first].planned) Post(Event::NoPlace);
         Leave(std::exchange(u.slot, -1), false, {});
         reinterpret_cast<void (*)(std::uintptr_t)>(ClearGaze)(u.actor);
         u.drop.Cancel();
         u.dropping = u.throwing = false;
         u.first = (u.first + 1) % MaxJobs;
         --u.count;
+        if (const Job &job = u.jobs[(u.first + MaxJobs - 1) % MaxJobs]; job.planned) SettlePlan(job, placed);
     }
+    if (!Working(u) && !u.walk.Busy()) GivePlan(u); // 放す前に、続けて次の物を渡す
     if (u.count && !u.dropping) {
         if (u.keeping) u.chop.Stop(); // 切るのをやめて、先に置きに行く。済んだらまた切る
         if (!u.chop.Busy() && !u.dig.Busy() && !u.walk.Busy()) {
-            u.drop.Begin(u.jobs[u.first].want);
+            u.drop.Begin(u.jobs[u.first].want, u.jobs[u.first].planned);
             u.dropping = true;
+        }
+    }
+    if (u.order_count && !u.homing) {
+        if (u.keeping) u.chop.Stop();
+        if (!u.count && !u.chop.Busy() && !u.dig.Busy() && !u.walk.Busy()) {
+            const Order order = u.orders[u.order_first];
+            u.order_first = (u.order_first + 1) % MaxOrders;
+            --u.order_count;
+            Begin(u, order);
         }
     }
     if (!u.kept && !Working(u) && !u.walk.Busy()) ReleaseUnit(u);
@@ -1086,7 +1264,7 @@ bool AnyVillager() {
 // 持ち物の枠の品を地面へ置こうとした。住民に頼む（頼める人がいなくても、プレイヤーには落とさせない）なら true。
 // placing: ゲームが「そのまま置く」と決めた後。置けない品の判定を外すチートが使われていても、決まったとおりに引き受ける。
 bool TakeDrop(unsigned slot, bool placing = false) {
-    if (!drop_on || slot >= PocketSlots || !reinterpret_cast<int (*)(unsigned, int)>(Room_HasFlags_addr)(OutdoorRoom, Room()) || !AnyVillager()) return false;
+    if (!drop_on || slot >= PocketSlots || !Outdoors() || !AnyVillager()) return false;
     auto *player = CurrentPlayer();
     if (!player) return false;
     alignas(4) ItemWord item;
@@ -1104,12 +1282,7 @@ bool TakeDrop(unsigned slot, bool placing = false) {
         job.kind = PlacePlant;
         job.item = planted;
     }
-    if (grow_wired && !wrapped)
-        job.growth = GrowthOf(job.item, [](unsigned id) {
-            alignas(4) const ItemWord word{std::uint16_t(id), 0};
-            const auto row = static_cast<std::uintptr_t>(reinterpret_cast<int (*)(const ItemWord *)>(Item_GetFieldObjDef_addr)(&word));
-            return row ? Species{At<const std::uint16_t>(row, 6), At<const std::uint16_t>(row, 8), At<const std::uint8_t>(row, 10)} : Species{};
-        });
+    if (grow_wired && !wrapped) job.growth = GrowthFor(job.item);
     // プレイヤーなら落としたマス。空いていなければ足元から探す。
     int x = 0, y = 0;
     alignas(4) std::uint8_t inside[4]{};
@@ -1118,7 +1291,8 @@ bool TakeDrop(unsigned slot, bool placing = false) {
     else if (player::Position(own)) job.want = ToCell(own.data());
     else return false;
     const auto push = [&](Unit &u) { u.jobs[(u.first + u.count++) % MaxJobs] = job; };
-    const bool given = (target == Target::Near && Assign(Idle, push)) || // 手の空いた人がいれば、その人に
+    const bool given = (target == Target::Near && Assign([](const Candidate &c) { return Idle(c) && !Far(c); }, push)) || // 手の空いた人がいれば、その人に
+                       (target == Target::Near && Assign([](const Candidate &c) { return c.unit && c.unit->count < MaxJobs && !c.unit->homing; }, push)) ||
                        Assign([](const Candidate &c) { return !c.unit || (c.unit->count < MaxJobs && !c.unit->homing); }, push);
     if (!given) Post(Event::NoVillager);
     return true;
@@ -1213,42 +1387,21 @@ Result WalkTo(const std::array<float, 3> &position) {
     const Cell to = ToCell(position.data());
     if (!OnMap(to)) return Result::Failed; // 行き先の欄は符号付き 8 ビット
     unsigned count = 0;
+    int next = 1;
     for (auto &u : units) {
-        if (!u.kept || u.releasing || Working(u)) continue;
+        if (!u.kept || u.releasing || u.homing || u.order_count == MaxOrders) continue;
         self = &u;
-        Cell cell = to; // 1 人目は言われたマスへ、2 人目からは空いている近くのマスへ
-        for (int i = 1; count && i < CellsWithin(Drop::Rings); ++i)
-            if (cell = Nearby(to, i); OnMap(cell) && Free(cell) && !Claimed(cell)) break;
+        Cell cell = to; // 1 人目は言われたマスへ、2 人目からは空いている近くの別のマスへ
+        while (count && next < CellsWithin(Drop::Rings))
+            if (cell = Nearby(to, next++); OnMap(cell) && Free(cell) && !Claimed(cell)) break;
         self = nullptr;
-        if (!u.walking) ++walks.running;
-        u.walking = true;
-        u.walk.Begin(cell);
+        Give(u, {Work::Walk, cell, {}});
         ++count;
     }
     return count ? Result::Ok : Result::NotReady;
 }
-Result ChopTree() {
-    if (!chop_wired) return Result::Unsupported;
-    const unsigned count = Assign(Idle, [](Unit &u) {
-        if (u.walking) { Finish(walks, 0, Event::Arrived, Event::Stuck); u.walking = false; }
-        u.walk.Cancel();
-        u.chopping = true;
-        ++chops.running;
-        u.chop.Begin();
-    });
-    return count || chops.running ? Result::Ok : Result::NotReady;
-}
-Result DigNearby() {
-    if (!dig_wired) return Result::Unsupported;
-    const unsigned count = Assign(Idle, [](Unit &u) {
-        if (u.walking) { Finish(walks, 0, Event::Arrived, Event::Stuck); u.walking = false; }
-        u.walk.Cancel();
-        u.digging = true;
-        ++digs.running;
-        u.dig.Begin();
-    });
-    return count || digs.running ? Result::Ok : Result::NotReady;
-}
+Result ChopTree() { return !chop_wired ? Result::Unsupported : GiveNear(Work::Chop) ? Result::Ok : Result::NotReady; }
+Result DigNearby() { return !dig_wired ? Result::Unsupported : GiveNear(Work::Dig) ? Result::Ok : Result::NotReady; }
 Result KeepChopping(bool on) {
     if (on && !chop_wired) return Result::Unsupported;
     keep_chopping = on;
@@ -1264,6 +1417,32 @@ Result DropForPlayer(bool on) {
     return Result::Ok;
 }
 bool DroppingForPlayer() { return drop_on; }
+bool PlaceFor(int x, int y, std::uint16_t item) {
+    constexpr std::uint16_t MyDesign = 0x9D; // 模様の番号が要るので、住民には置けない
+    if (!drop_on || item == MyDesign || !OnMap({x, y}) || PlanAt({x, y}) || plan_count == MaxPlans || !Outdoors()) return false;
+    if (Candidate any[1]; !plan_count && !Collect(any, 1)) return false;
+    plans[plan_count++] = {{x, y}, {item, 0}};
+    return true;
+}
+bool Planned(int x, int y, std::uint32_t &value) {
+    const auto *plan = PlanAt({x, y});
+    if (plan) value = plan->item.id;
+    return plan != nullptr;
+}
+bool Unplan(int x, int y) {
+    auto *plan = PlanAt({x, y});
+    if (!plan) return false;
+    RemovePlan(*plan);
+    if (auto *u = Planner({x, y})) {
+        if (u->drop.Untouched()) { // 仕事ごと取り下げる
+            u->drop.Cancel();
+            u->dropping = false;
+            u->first = (u->first + 1) % MaxJobs;
+            --u->count;
+        } else u->jobs[u->first].unwanted = true; // 途中では止められないので、済んでから消す
+    }
+    return true;
+}
 Result Gather(unsigned &count) {
     count = 0;
     if (!chop_wired) return Result::Unsupported;
@@ -1373,12 +1552,12 @@ Result SendHome(unsigned &count) {
         u.kept = false;
         u.homing = true;
         u.door_wait = 0;
-        u.away = At<const std::uint8_t>(u.actor + Control, ControlKind) == KindAway;
+        u.away = u.asleep;
         if (u.away) return;
         alignas(4) float front[3];
         reinterpret_cast<int (*)(float *, std::uintptr_t, int)>(u.module + HomePosition)(front, u.actor, 1);
         u.walk.Begin(ToCell(front));
-    }, true);
+    });
     return Result::Ok;
 }
 // 出てくればゲームが欄を書き直す。出られないまま残すとセーブに残るので、元の値へ戻す。
@@ -1398,6 +1577,7 @@ void Step() {
     SettleLefts();
     CollectBodies();
     for (auto &u : units) if (u.actor) StepUnit(u);
+    StepPlans();
     StepKeep();
 }
 bool Take(Note &note) {
@@ -1411,6 +1591,7 @@ void Shutdown() {
     pocket_trash::SetGroundDrop(nullptr);
     batch.Shutdown();
     keep_chopping = drop_on = false;
+    plan_count = 0;
     // 表が gohan のメモリを指したまま終わると、次の更新で落ちる。
     for (auto &u : units) {
         if (!u.actor) continue;

@@ -32,6 +32,7 @@ class Dig {
   public:
     enum class State { Idle, Equip, Choose, Walk, Face, Swing, Dig, Show, Stow, Rest, PutAway, Done, NoTarget, NoPath, Failed };
     static constexpr unsigned ShowFrames = 90, WaitLimit = 300; // 見せるのは 3 秒
+    static constexpr unsigned ChooseLimit = 1800; // 道探しは、ほかの住民の番も待つ
     static constexpr unsigned RestFrames = 30; // 済んだ後、スコップを持ったまま立っている間
 
     void Begin() { *this = {}; state_ = State::Equip; }
@@ -62,7 +63,7 @@ class Dig {
             const auto found = places_.Step(port.walk, port.in_order && port.in_order(), port.diggable, port.can_stand);
             if (found == Places::Result::None) Finish(port, State::NoPath);
             else if (found == Places::Result::Found) { walk_.Begin(places_.Stand()); Go(State::Walk); }
-            else if (wait_ > WaitLimit) Finish(port, State::Failed);
+            else if (wait_ > ChooseLimit) Finish(port, State::Failed);
             break;
         }
         case State::Walk: // 長さの上限は Walk の側にある

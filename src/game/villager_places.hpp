@@ -22,13 +22,28 @@ class Places {
         while (walk.finder && !straight_) {
             const unsigned first = in_order ? group_ : 0, last = in_order ? group_ + 1 : count;
             if (first >= count) { straight_ = true; break; }
+            // 基準に一番近い物が遠い時に、手の届く後の物を先に選ばない。
+            bool reach = false;
+            for (unsigned t = first; t < last; ++t) reach = reach || Finder::InReach(here, targets[t]);
+            if (!reach) {
+                if (!in_order) { straight_ = true; break; }
+                if (Straight(here, first, last, good, can_stand)) return Take();
+                ++group_;
+                continue;
+            }
             const auto found = walk.finder->Step(this, here, walk.open, [&](Cell cell) { return Pick(cell, first, last, good, can_stand); });
             if (found == Finder::Result::Busy) return Result::Busy;
             if (found == Finder::Result::Found) return Take();
             if (!in_order) straight_ = true; else ++group_;
         }
         // 歩ける範囲の外。まっすぐ測って近い側から試し、道はゲームに任せる。
-        for (unsigned t = 0; t < count; ++t) {
+        return Straight(here, 0, count, good, can_stand) ? Take() : Result::None;
+    }
+
+  private:
+    static constexpr Cell sides[4] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
+    template <class Good, class CanStand> bool Straight(Cell here, unsigned first, unsigned last, Good &good, CanStand &can_stand) {
+        for (unsigned t = first; t < last; ++t) {
             int best = -1, best_distance = 0;
             for (int s = 0; s < 4; ++s) {
                 const Cell cell{targets[t].x + sides[s].x, targets[t].y + sides[s].y};
@@ -38,13 +53,10 @@ class Places {
             }
             if (best < 0) continue;
             pick_ = t; side_ = unsigned(best);
-            return Take();
+            return true;
         }
-        return Result::None;
+        return false;
     }
-
-  private:
-    static constexpr Cell sides[4] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
     template <class Good, class CanStand> bool Pick(Cell cell, unsigned first, unsigned last, Good &good, CanStand &can_stand) {
         for (unsigned t = first; t < last; ++t) for (unsigned s = 0; s < 4; ++s) {
             if (!(Cell{targets[t].x + sides[s].x, targets[t].y + sides[s].y} == cell) || tried_[t] >> s & 1) continue;
