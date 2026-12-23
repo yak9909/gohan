@@ -42,6 +42,7 @@ const WalkPort walk{
     [](Cell) { return float(w.left); },
     [] { return 20u; },
 };
+const NurturePort nurture{}; // 育てる流れは test_villager_nurture で見る
 const DropPort port{
     walk,
     [](Cell cell) { return !Has(w.full, cell); },
@@ -68,6 +69,9 @@ const DropPort port{
         w.full.insert({w.placed.x, w.placed.y});
         return Answer::Accepted;
     },
+    nurture,
+    [] { return false; },
+    [] { return false; },
 };
 State Run(Drop &drop, int frames) {
     for (int i = 0; i < frames && drop.Busy(); ++i) {
