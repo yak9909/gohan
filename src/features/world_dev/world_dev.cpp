@@ -4,7 +4,9 @@
 #include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "features/world_dev/model_list.hpp"
+#include "game/hook_batch.hpp"
 #include "game/player.hpp"
+#include "game/villager_control.hpp"
 #include "menu/engine.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
@@ -177,7 +179,38 @@ void SetIndex(s32 value) {
 }
 template <unsigned Axis> void SetOffset(s32 value) { pose.offset[Axis] = float(value); world::ModelViewer::SetPose(pose); }
 
-void Step() { StepMove(); StepPick(); }
+// 住民 1 人の動き。
+constexpr const char *VillagerTitle = "住民を動かす";
+Result Tell(game::Result result, const char *not_ready) {
+    switch (result) {
+    case game::Result::Ok: return Result::Ok;
+    case game::Result::NotReady: menu::PostText(VillagerTitle, not_ready, true); return Result::Told;
+    case game::Result::Unsupported: return Result::Unsupported;
+    default: return Result::Failed;
+    }
+}
+Result HoldVillager(bool on) {
+    if (on) return Tell(game::villager::Hold(), "近くに預かれる住民がいません");
+    game::villager::Release();
+    return Result::Ok;
+}
+Result WalkVillager() {
+    Cursor::Position target = origin;
+    if (!cursor_on && !game::player::Position(target)) return Result::NotReady;
+    return Tell(game::villager::WalkTo(target), "先に「近くの住民を止める」をONにしてください");
+}
+void StepVillager() {
+    using game::villager::Event;
+    switch (game::villager::Step()) {
+    case Event::None: break;
+    case Event::Arrived: menu::PostText(VillagerTitle, "着きました"); break;
+    case Event::NoPath: menu::PostText(VillagerTitle, "そのマスへの道がありません", true); break;
+    case Event::Stuck: menu::PostText(VillagerTitle, "途中で進めなくなりました", true); break;
+    case Event::Lost: menu::PostText(VillagerTitle, "住民がほかの動きを始めたので、やめました", true); break;
+    }
+}
+
+void Step() { StepMove(); StepPick(); StepVillager(); }
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorShow, menu::Patch{.set = ShowCursor, .is_active = CursorShown}),
     GOHAN_ITEM(menu::MenuId::DevCursorColumns, menu::SettingValue{.applied = [](s32 v) { columns = v; Refresh(); }}),
@@ -189,6 +222,8 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorMove, menu::SettingValue{.applied = [](s32 v) { move_on = v != 0; }}),
     GOHAN_ITEM(menu::MenuId::DevCursorColour, menu::Trigger{.run = NextColour}),
     GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
     GOHAN_ITEM(menu::MenuId::DevModelFirst, menu::SettingValue{.applied = [](s32 v) { first = unsigned(v); }}),
     GOHAN_ITEM(menu::MenuId::DevModelPick, menu::Trigger{.run = Pick}),
@@ -203,7 +238,10 @@ const menu::Bound bindings[] = {
 bool Wire() {
     if (block::Global().Acquire("world_dev", input_owner) != block::Result::Ok) return false;
     const auto r = core::frame::Global().Add(Step, 45).result;
-    if (r == core::frame::Result::Queued || r == core::frame::Result::Unchanged) return true;
+    if (r == core::frame::Result::Queued || r == core::frame::Result::Unchanged) {
+        game::villager::Wire(); // 使えない版では、その項目だけが「対応していない」になる
+        return true;
+    }
     block::Global().Release(input_owner);
     return false;
 }
@@ -212,6 +250,8 @@ void Shutdown() {
     block::Global().Release(input_owner);
     ShowCursor(false);
     world::ModelViewer::Hide();
+    game::PausedGame pause;
+    game::villager::Shutdown();
 }
 const core::Feature feature{"world_dev", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace
