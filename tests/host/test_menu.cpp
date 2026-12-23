@@ -1414,6 +1414,22 @@ void TestEffectTurnedOff() {
     (void)wall;
 }
 
+// 機能が自分で始めた効果に、項目が合う。
+void TestEffectTurnedOn() {
+    auto h = Make(); auto &e = h->engine;
+    const auto plain = Idx(MenuId::Plain);
+    e.Open(h->now);
+    g.plain_state = true; h->Frame();
+    assert(e.Applied(plain) == 1 && !e.Dirty(plain) && std::string(e.View(plain).value) == "ON");
+    e.Activate(plain, h->now); // 次の操作は「OFF にする」
+    assert(e.State(plain).value == 0 && e.Commit(plain, h->now) && !g.plain_state);
+    h->Frame();
+    assert(e.Applied(plain) == 0 && !e.Dirty(plain));
+    // 編集の途中の値は変えない。
+    e.SetValue(plain, 1); g.plain_state = true; h->Frame();
+    assert(e.State(plain).value == 1);
+}
+
 void TestFavoriteActionsAndResume() {
     auto h = Make(); auto &e = h->engine; e.Open(h->now);
     const auto folder = Idx(MenuId::Folder), num = Idx(MenuId::Num), plain = Idx(MenuId::Plain);
@@ -1601,6 +1617,7 @@ int main() {
     TestFixedNotReady();
     TestToggleFixed();
     TestEffectTurnedOff();
+    TestEffectTurnedOn();
     TestFavoriteActionsAndResume();
     TestActionRequestsAndRevision();
     TestFavoriteCapacity();
