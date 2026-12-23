@@ -298,7 +298,8 @@ void FilterController(Controller *controller, std::uint32_t *old) {
         hidCstickRead(&cstick);
         input_snapshot.cstick_x = cstick.dx; input_snapshot.cstick_y = cstick.dy;
         input_snapshot.touching = (controller->pointer_flags & generated::AcnlPointerFlags_Valid) != 0;
-        input_snapshot.touch_x = controller->pixel_int.x; input_snapshot.touch_y = controller->pixel_int.y;
+        // pixel_int はこの後にゲームが写すので、ここではまだ前のフレームの場所。触れた最初のフレームに、前に触れた場所を渡してしまう。
+        input_snapshot.touch_x = int(controller->pixel_float.x); input_snapshot.touch_y = int(controller->pixel_float.y);
         input_box.TryPublish(input_snapshot);
         block::Global().Read(demand, demand_generation);
         const auto valid = static_cast<std::uint32_t>(generated::AcnlPointerFlags_Valid);

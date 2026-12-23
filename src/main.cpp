@@ -26,6 +26,7 @@
 #include "game/memory.hpp"
 #include "features/movement/movement.hpp"
 #include "features/actions/actions.hpp"
+#include "features/ground_place/ground_place.hpp"
 #include "features/keep_items/keep_items.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "game/input_hook.hpp"
@@ -153,6 +154,9 @@ int main() {
                           gohan::features::hhd_style::clone_tuning::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif
+    // 開発用の機能が、同じ判定の関数を元の形で照合する。その後に横取りする。
+    features.Add(gohan::features::ground_place::Feature());
+    if (const auto bindings = gohan::features::ground_place::Bindings(); !gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     if (!features.Add(gohan::features::menu_screen::Feature())) return 1; // 最後に足すので、枠があふれたらここで分かる
     // Select 単独は自前のメニューに譲る。Select+十字上は従来どおり CTRPF のメニュー。
     menu.OnOpening = OpenCtrpfMenu;

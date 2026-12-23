@@ -215,12 +215,12 @@ void SnapshotCase() {
     assert(block::Global().Acquire("snapshot", owner) == block::Result::Ok);
     assert(block::Global().Set(owner, {block::group::DPad | block::part::Touch, 0}) == block::Result::Ok);
     auto c = Sample(); c.held = 0x80000; c.pointer_flags = generated::AcnlPointerFlags_Valid;
-    c.pixel_int = {100, 120}; fake_cstick = {146, -146};
+    c.pixel_float = {100.5f, 120.f}; c.pixel_int = {7, 9}; fake_cstick = {146, -146};
     std::uint32_t old[] = {0, 0}; ControllerCall(c, old);
     const auto snapshot = game::ReadInputSnapshot();
     assert(snapshot.buttons == block::part::Right && snapshot.slide_x == 1 && snapshot.slide_y == -1);
     assert(snapshot.cstick_x == 146 && snapshot.cstick_y == -146);
-    assert(snapshot.touching && snapshot.touch_x == 100 && snapshot.touch_y == 120);
+    assert(snapshot.touching && snapshot.touch_x == 100 && snapshot.touch_y == 120); // 前のフレームの場所（pixel_int）でなく、今の場所
     assert(!(c.held & 0x80000) && !(c.pointer_flags & generated::AcnlPointerFlags_Valid));
     fake_cstick = {}; ControllerCall(c, old);
     assert(game::ReadInputSnapshot().cstick_x == 0 && game::ReadInputSnapshot().cstick_y == 0);

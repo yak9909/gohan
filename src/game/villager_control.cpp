@@ -1079,7 +1079,8 @@ bool AnyVillager() {
     return any;
 }
 // 持ち物の枠の品を地面へ置こうとした。住民に頼む（頼める人がいなくても、プレイヤーには落とさせない）なら true。
-bool TakeDrop(unsigned slot) {
+// placing: ゲームが「そのまま置く」と決めた後。置けない品の判定を外すチートが使われていても、決まったとおりに引き受ける。
+bool TakeDrop(unsigned slot, bool placing = false) {
     if (!drop_on || slot >= PocketSlots || !reinterpret_cast<int (*)(unsigned, int)>(Room_HasFlags_addr)(OutdoorRoom, Room()) || !AnyVillager()) return false;
     auto *player = CurrentPlayer();
     if (!player) return false;
@@ -1089,7 +1090,7 @@ bool TakeDrop(unsigned slot) {
     Job job;
     job.item = job.show = item;
     const int wrapped = player->pocket_flags[slot];
-    if (reinterpret_cast<int (*)(int, const ItemWord *, int)>(CanPlaceItem)(0, &item, wrapped)) {
+    if (placing || reinterpret_cast<int (*)(int, const ItemWord *, int)>(CanPlaceItem)(0, &item, wrapped)) {
         job.kind = PlaceGrow;
         if ((item.id & 0x7FFF) == Firework) job.item = {PlacedFirework, 0};
     } else {
@@ -1117,17 +1118,18 @@ bool TakeDrop(unsigned slot) {
     if (!given) Post(Event::NoVillager);
     return true;
 }
-bool GroundDrop(BsMenuItem *screen, unsigned slot) {
-    if (!TakeDrop(slot)) return false;
+bool Accept(BsMenuItem *screen, unsigned slot, bool placing) {
+    if (!TakeDrop(slot, placing)) return false;
     // 掴んだ品を元の枠へ戻し、入力待ちにする。落とせなかった時の案内を閉じた後と同じ。
     reinterpret_cast<void (*)(void *, int, unsigned)>(DragIconControl_FinishDrag_addr)(&screen->drag_icon_control, 1, IconSound);
     reinterpret_cast<unsigned (*)(void *, unsigned, int)>(BsMenuItem_ChangeState_addr)(&screen->state_vtbl, BsMenuItem_WaitInput_Calc_addr, 0);
     return true;
 }
+bool GroundDrop(BsMenuItem *screen, unsigned slot) { return Accept(screen, slot, false); }
 // 選択の窓の「じめんにおく」と「うえる」。引いて落とした時は、持ち物の画面の入力待ちのフックから来る。
-__attribute__((noinline)) int Selected(BsMenuItem *screen) {
+template <bool Placing> __attribute__((noinline)) int Selected(BsMenuItem *screen) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
-    if (screen == ActivePocketScreen() && GroundDrop(screen, unsigned(screen->selected_slot))) return 0;
+    if (screen == ActivePocketScreen() && Accept(screen, unsigned(screen->selected_slot), Placing)) return 0;
     return hook.OriginalFunction<int>(screen);
 }
 // 「その場で大きくなって出る」演出の入口。自分の側では、住民の手元から飛ばす演出に替える。
@@ -1155,8 +1157,8 @@ __attribute__((noinline)) std::uintptr_t FindSource(int player) {
 }
 const HookSpec hooks[] = {
     {{SoundSource, 32, 0xB63F4785}, reinterpret_cast<std::uintptr_t>(FindSource), HookKind::Mitm},
-    {{PlaceSelected, 32, 0xA35A68EB}, reinterpret_cast<std::uintptr_t>(Selected), HookKind::Mitm},
-    {{PlantSelected, 32, 0xDE32AD3E}, reinterpret_cast<std::uintptr_t>(Selected), HookKind::Mitm},
+    {{PlaceSelected, 32, 0xA35A68EB}, reinterpret_cast<std::uintptr_t>(Selected<true>), HookKind::Mitm},
+    {{PlantSelected, 32, 0xDE32AD3E}, reinterpret_cast<std::uintptr_t>(Selected<false>), HookKind::Mitm},
     {{GrowEffect, 32, 0x9A7857FA}, reinterpret_cast<std::uintptr_t>(Grow), HookKind::Mitm},
 };
 HookBatch batch(NativeHookBackend(), hooks);
