@@ -26,7 +26,7 @@ clone_math::Pose pose;
 clone_math::Light light;
 unsigned alpha = 255;
 clone_math::Lens lens;
-GfxCamera camera;
+alignas(8) GfxCamera camera;
 
 bool Heap(std::uint32_t p) { return p >= 0x08000000u && p < 0x40000000u && !(p & 3u); } // ノードはプラグインの外のどのヒープにもある
 std::uint32_t &Word(std::uintptr_t address) { return *reinterpret_cast<std::uint32_t *>(address); }

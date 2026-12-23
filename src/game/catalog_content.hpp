@@ -45,11 +45,11 @@ class CatalogContent final : public PanelContent {
     lyt::Arc arc_;
     lyt::ArcLayout frame_;
     lyt::InOut motion_;
-    generated::UiAnim kind_{};
+    alignas(8) generated::UiAnim kind_{};
     generated::InstSelect8 *list_ = nullptr;
     VtableOverride<26, 4> table_;
     struct Word {
-        generated::ScriptWordFix38 fixed{};
+        alignas(8) generated::ScriptWordFix38 fixed{};
         std::u16string text, extra;
         bool use_fixed = false;
     };

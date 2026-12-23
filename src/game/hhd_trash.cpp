@@ -48,7 +48,7 @@ bool HhdTrash::Step() {
 }
 bool HhdTrash::Center(float x, float y) {
     if (!ready_) return false;
-    AcnlUiRectF005 rect;
+    alignas(8) AcnlUiRectF005 rect;
     CALL(nwlyt_Pane_GetLocalRect)(&rect, hit_);
     return lyt::SetPosition(position_, x - hit_->translate[0] - (rect.left + rect.right) * 0.5f,
                             y - hit_->translate[1] - (rect.top + rect.bottom) * 0.5f);

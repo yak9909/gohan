@@ -98,7 +98,7 @@ PanelBuild LabelContent::Build() {
         b.base = reinterpret_cast<NwLytPicture *>(base); b.shadow = reinterpret_cast<NwLytPicture *>(shadow);
         Write(b, lines_[built_]);
         // 入場し終えた位置を基準として左上に並べる。
-        UiAnim pose{}; CALL(UiAnim_Ctor)(&pose);
+        alignas(8) UiAnim pose{}; CALL(UiAnim_Ctor)(&pose);
         if (!CALL(UiAnim_Load)(&pose, "time_bel_win_in.bclan", arc_.Reader())) {
             CALL(UiAnim_Dtor)(&pose); return PanelBuild::Failed;
         }

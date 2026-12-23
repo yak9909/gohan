@@ -24,7 +24,7 @@
 #include <vector>
 
 // 「チャットコマンド」が有効の間、普通のチャットの入力欄の文字をコマンドとして実行する。
-// 受け取りはキーボードのフック（送信・ホットキー）、実行は毎フレームの処理。どちらもゲームのスレッド。
+// 受け取りはキーボードの待ちの中のホットキーだけ（送信した文字はそのまま送られる）、実行は毎フレームの処理。どちらもゲームのスレッド。
 namespace gohan::features::chat {
 namespace {
 namespace block = core::input_block;
@@ -120,13 +120,6 @@ void Store(const char *text) {
 }
 
 // ---- フック（ゲームのスレッド）----
-game::chat::Take Send(const char *text) {
-    if (!enabled || Parse(text).kind == Kind::None) return game::chat::Take::NotCommand;
-    if (incoming) { busy_error = true; return game::chat::Take::Busy; }
-    Store(text);
-    return game::chat::Take::Taken;
-}
-bool IsCommand(const char *text) { return enabled && Parse(text).kind != Kind::None; }
 bool HandleHotkey() {
     if (!enabled || ui::native_panels::PanelInput().Blocked() || !game::chat::Open()) {
         hotkey_held = false; hotkey_blocked = 0; hotkey_pause = false;
@@ -151,8 +144,6 @@ bool KeyboardWait() {
     const bool hot = HandleHotkey();
     return hot || KeyboardPaused();
 }
-bool Active() { return enabled; }
-const game::chat::CommandClient client{Active, Send, IsCommand};
 const game::chat::KeyboardFilter filter{KeyboardWait, KeyboardPaused};
 
 // ---- 一覧 ----
@@ -338,7 +329,7 @@ void ChangeTime(const Command &command) {
 void StepAfterClose() {
     if (!after_close) return;
     if (++wait_frames > WaitLimit) { after_close = cancel_pending = false; Error("画面を切り替えられませんでした。"); return; }
-    // 送信の直後はキーボードが入力待ちへ戻る途中のことがある。戻ったら取消を出す（旧版は段を見ずに出した）。
+    // キーボードが入力待ちへ戻る途中のことがある。戻ったら取消を出す（旧版は段を見ずに出した）。
     if (cancel_pending) {
         if (game::chat::Open() && !game::chat::Cancel()) return;
         cancel_pending = false;
@@ -448,7 +439,6 @@ bool Wire() {
     if (ready) return true;
     static bool registered = false;
     if (!registered) {
-        game::chat::SetCommandClient(&client);
         if (!game::chat::AddKeyboardFilter(&filter)) return false;
         registered = true;
     }

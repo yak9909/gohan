@@ -170,8 +170,6 @@ globals = [
     "kFieldAttrCanPlantFlowerTable", "kBuildingNameMessageIndexTable",
     # P5 マップエディター
     "kFgobjDrawFuncTable",
-    # P6b チャットコマンド（vc_CHATPOINT・g_KeyboardGuiStateBase は型が無いので番地の定数で）
-    "vc_NUMBERS",
     # P6c クローゼット（作っている画面の登録 ID と、メニューの番号から登録 ID を引く表）
     "g_OpeningScreenId", "g_MenuScreenIdTable",
     # P7c 模様替え（音の管理役と、左下の十字キーの案内の持ち主）
@@ -237,6 +235,13 @@ offset = 36
 length = 16
 
 # 描画接続の前提の照合。型と大域変数の公開が揃うまでフックは設置しない。
+# キーボードの取消の結果を知らせる関数。
+[[checks]]
+name = "ChatPublishResult"
+function = "TextInput_PublishResult"
+offset = 0
+length = 32
+
 [[checks]]
 name = "LayoutTopEntry"
 function = "ssys_ma_lyt_LayoutMgr_RenderTop"
@@ -998,20 +1003,7 @@ function = "ItemMenu_Build"
 offset = 2464
 length = 4
 
-# P6b チャットコマンド: 送信の結果を出す関数（先頭は PC 相対の LDR。関数の 32 B を照合し、直後の定数は導入の時に読んで確かめる）、
-# 戻りの待ち（数字の制限）、キーボードの待ち（ホットキー・重ねた一覧の間の押下を消す）、字の入力・後退。
-[[hooks]]
-name = "ChatSend"
-function = "TextInput_PublishResult"
-offset = 0
-length = 32
-
-[[hooks]]
-name = "ChatReturnWait"
-function = "BsSkb_ReturnWait_Calc"
-offset = 0
-length = 4
-
+# チャットのキーボードの待ち（ホットキー・重ねた一覧の間の押下を消す）、字の入力・後退。
 [[hooks]]
 name = "KeyboardWait"
 function = "BsSkb_Wait_Calc"

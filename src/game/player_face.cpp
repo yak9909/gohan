@@ -24,9 +24,11 @@ bool boy = false, pointed = false; // pointed = 頭が新しい枠を指して�
 unsigned buffer = 0;
 struct Side { // 顔は 2 枚（a・b）
     bool used = false;
-    BankHandle fresh{}, old{};
+    alignas(8) BankHandle fresh{}, old{};
     PlayerFaceSlot *old_slot = nullptr; // 頭が元から指していた顔
 } sides[2];
+// 枠を借りる関数は、表と番号の 8 バイトを 1 命令でまとめて書く。4 の倍数でない番地だと、その場で落ちる。
+static_assert(offsetof(Side, fresh) % 8 == 0 && offsetof(Side, old) % 8 == 0 && alignof(Side) >= 8);
 
 PlayerFaceSlot *&HeadFace(unsigned i) { return i ? head->face_slot_b : head->face_slot_a; }
 BankTable *Faces() { return Table(manager, &PlayerPartBanks::face); }

@@ -15,7 +15,7 @@ Result AddPocket(const PocketAccess &access, std::uint16_t id, HiddenMode mode, 
     if (!player) return Result::NotReady;
     const auto slot = FindPocketSlot(access, *player, mode);
     if (slot < 0 || slot >= 16) return Result::Failed;
-    generated::ItemID item{};
+    alignas(8) generated::ItemID item{};
     access.init(&item, id);
     player->pocket[slot] = item;
     player->pocket_flags[slot] = 0;
