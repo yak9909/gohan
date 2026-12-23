@@ -18,6 +18,8 @@ struct ChopPort {
     bool (*played)(); // 頼んだアニメが済んだ
     bool (*impact)(); // hit のアニメの、当たるコマを過ぎた
     Strike (*strike)(Cell tree);
+    Next (*next)(Cell &target) = nullptr; // 受け持つ物を決めてもらう。無ければ、上の一覧から自分で選ぶ
+    void (*give_up)(Cell target) = nullptr; // その物へは行けなかった
     bool (*in_order)() = nullptr; // trees の順を守る
 };
 class Chop {
@@ -61,7 +63,19 @@ class Chop {
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
         case State::Choose: {
-            const auto found = places_.Step(port.walk, port.in_order && port.in_order(), port.choppable, port.can_stand);
+            if (port.next && !given_) { // 物は、ほかの住民と合わせて決めてもらう。ここでは、立つ側だけを選ぶ
+                Cell target;
+                const auto next = port.next(target);
+                if (next == Next::Found) { places_.Only(target); given_ = true; }
+                else if (next == Next::None) { Finish(port, NoneLeft()); break; }
+                else { if (wait_ > ChooseLimit) Finish(port, State::Failed); break; }
+            }
+            auto found = places_.Step(port.walk, given_ || (port.in_order && port.in_order()), port.choppable, port.can_stand);
+            if (given_ && found == Places::Result::None) { // となりへ行けない。別の物にしてもらう
+                port.give_up(places_.targets[0]);
+                given_ = false;
+                break;
+            }
             if (found == Places::Result::None) Finish(port, felled_count_ ? State::Felled : State::NoPath);
             else if (found == Places::Result::Found) { walk_.Begin(places_.Stand()); Go(State::Walk); }
             else if (wait_ > ChooseLimit) Finish(port, State::Failed);
@@ -103,12 +117,14 @@ class Chop {
     }
 
   private:
+    State NoneLeft() const { return felled_count_ ? State::Felled : State::NoPath; }
     Cell Tree() const { return places_.Target(); }
     void Go(State state) { state_ = state; wait_ = 0; }
     void Felled(const ChopPort &port) {
         ++felled_count_;
         if (repeat_) {
             places_.Restart();
+            given_ = false;
             swings_ = 0;
             felled_ = false;
             places_.count = port.trees(places_.targets, Places::Max);
@@ -130,6 +146,6 @@ class Chop {
     Walk walk_;
     Places places_;
     unsigned swings_ = 0, wait_ = 0, felled_count_ = 0;
-    bool repeat_ = false, stop_ = false, asked_ = false, struck_ = false, felled_ = false;
+    bool repeat_ = false, stop_ = false, asked_ = false, struck_ = false, felled_ = false, given_ = false;
 };
 } // namespace gohan::game::villager

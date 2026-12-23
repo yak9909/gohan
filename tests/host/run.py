@@ -110,6 +110,7 @@ def main() -> int:
     run(['tests/host/test_key_pictures.cpp', 'src/game/lyt/key_pictures.cpp', 'src/ui/candidate_bar_keys.cpp'], 'test_key_pictures')
     run(['tests/host/test_villager_walk.cpp'], 'test_villager_walk')
     run(['tests/host/test_villager_finder.cpp'], 'test_villager_finder')
+    run(['tests/host/test_villager_match.cpp'], 'test_villager_match')
     run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')
     run(['tests/host/test_villager_drop.cpp'], 'test_villager_drop')
     run(['tests/host/test_villager_dig.cpp'], 'test_villager_dig')
