@@ -42,13 +42,14 @@ const WalkPort walk{
     [](Cell) { return float(w.left); },
     [] { return 20u; },
 };
+bool throwing = false;
 const NurturePort nurture{}; // 育てる流れは test_villager_nurture で見る
 const DropPort port{
     walk,
     [](Cell cell) { return !Has(w.full, cell); },
     [](Cell stand, Cell) { return !Has(w.walls, stand); },
     [](Cell cell) {
-        assert(Distance(cell, w.here) == 1); // となりに立っている
+        assert(throwing || Distance(cell, w.here) == 1); // となりに立っている
         if (w.steal) { w.full.insert({cell.x, cell.y}); w.steal = false; }
         Start(Act::Face);
     },
@@ -72,6 +73,7 @@ const DropPort port{
     nurture,
     [] { return false; },
     [] { return false; },
+    [](Cell stand) { return !Has(w.walls, stand); },
 };
 State Run(Drop &drop, int frames) {
     for (int i = 0; i < frames && drop.Busy(); ++i) {
@@ -108,9 +110,20 @@ void Plan() {
     assert(bytes[0] == 0xFE && bytes[1] == 0x7F && bytes[4] == 0x14 && bytes[8] == 0xFE);
     assert(bytes[12] == (0x0D << 2 | 2) && bytes[13] == 0x0C && !bytes[14] && bytes[18] == 7 && bytes[19] == 40 && bytes[20] == 50);
 }
+// 近さは、となりの立てるマスまでの上下左右の歩数で比べる。
+void Near() {
+    const auto open = [](Cell cell) { return !(cell == Cell{10, 11}) && cell.x < 40; };
+    const auto rank = [&](Cell cell) { return Nearness(cell, {10, 10}, open); };
+    assert(Steps({3, 4}, {5, 1}) == 5);
+    assert(Approach({11, 10}, {10, 10}, open) == 0 && Approach({11, 11}, {10, 10}, open) == 1 && Approach({50, 10}, {10, 10}, open) == Unreachable);
+    assert(rank({10, 9}) == rank({9, 10}));     // どちら向きでも同じ
+    assert(rank({10, 9}) < rank({11, 11}) && rank({11, 11}) < rank({12, 11}) && rank({9, 9}) < rank({10, 13}));
+    assert(rank({12, 12}) < rank({50, 10}));    // となりに立てない物は最後
+}
 } // namespace
 int main() {
     Plan();
+    Near();
     Drop drop;
     assert(drop.Step(port) == State::Idle);
     // 頼まれたマスのとなりへ行って置く。立つのは、今いる所に近い側。
@@ -141,5 +154,12 @@ int main() {
     w = {}; for (int i = 0; i < CellsWithin(Drop::Rings); ++i) { const Cell c = Nearby({9, 5}, i); w.full.insert({c.x, c.y}); }
     drop.Begin({9, 5});
     assert(Run(drop, 10) == State::NoPlace);
+    // 決めたマスだけ: となりに全部立てなければ、離れた所から投げ入れる。替えのマスには置かない。
+    const auto surround = [] { for (const Cell c : {Cell{20, 19}, Cell{20, 21}, Cell{19, 20}, Cell{21, 20}}) w.walls.insert({c.x, c.y}); };
+    w = {}; surround(); drop.Begin({20, 20}, true);
+    throwing = true;
+    assert(Run(drop, 3000) == State::Placed && w.placed == (Cell{20, 20}) && Steps(w.here, w.placed) >= 2);
+    w = {}; w.full.insert({20, 20}); drop.Begin({20, 20}, true);
+    assert(Run(drop, 3000) == State::NoPlace && !w.asks);
     std::puts("villager drop: ok");
 }

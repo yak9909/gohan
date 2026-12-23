@@ -17,14 +17,15 @@ struct DropPort {
     const NurturePort &nurture;
     bool (*grows)();          // 種や苗から育てて見せる物か
     bool (*later)();          // 最初の段階より後まで育てる
+    bool (*can_throw)(Cell stand) = nullptr; // 離れた所から投げ入れる時に、そこに立てるか
 };
 class Drop {
   public:
     enum class State { Idle, Choose, Walk, Face, Put, Nurture, Placed, NoPlace, Failed };
-    static constexpr int Rings = 4;
+    static constexpr int Rings = 4, ThrowRings = 6;
     static constexpr unsigned TryLimit = 12, WaitLimit = 300;
 
-    // exact: 言われたマスだけに置く。ふさがっていても、近くへ替えない。
+    // exact: 言われたマスだけに置く。ふさがっていても、近くへ替えない。となりに立てなければ、離れた所から投げ入れる。
     void Begin(Cell want, bool exact = false) { *this = {}; want_ = want; rings_ = exact ? 0 : Rings; state_ = State::Choose; }
     bool Untouched() const { return state_ < State::Face; } // まだマスに何もしていない
     void Cancel() { *this = {}; }
@@ -107,13 +108,22 @@ class Drop {
             walk_.Begin(stand_);
             return Go(State::Walk);
         }
+        if (!rings_ && port.can_throw && !port.grows() && port.free(want_)) while (++throw_ < CellsWithin(ThrowRings)) {
+            const Cell stand = Nearby(want_, throw_);
+            if (Steps(stand, want_) == 1 || !port.can_throw(stand)) continue; // となりは、上で試した
+            index_ = 0;
+            cell_ = want_;
+            stand_ = stand;
+            walk_.Begin(stand_);
+            return Go(State::Walk);
+        }
         Go(State::NoPlace);
     }
     State state_ = State::Idle;
     Walk walk_;
     game::villager::Nurture nurture_;
     Cell want_, cell_, stand_;
-    int index_ = 0, rings_ = Rings;
+    int index_ = 0, rings_ = Rings, throw_ = 0;
     unsigned sides_ = 0, tries_ = 0, wait_ = 0;
     bool asked_ = false, accepted_ = false;
 };
