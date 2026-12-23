@@ -199,6 +199,17 @@ Result WalkVillager() {
     if (!cursor_on && !game::player::Position(target)) return Result::NotReady;
     return Tell(game::villager::WalkTo(target), "先に「近くの住民を止める」をONにしてください");
 }
+Result ChopTree() { return Tell(game::villager::ChopTree(), "近くに預かれる住民がいません"); }
+Result Move(game::Result (*move)(unsigned &), const char *done, const char *nobody) {
+    unsigned count = 0;
+    const auto result = Tell(move(count), "今は使えません");
+    if (result != Result::Ok) return result;
+    if (!count) { menu::PostText(VillagerTitle, nobody, true); return Result::Told; }
+    menu::PostText(VillagerTitle, (std::to_string(count) + done).c_str());
+    return Result::Ok;
+}
+Result GatherVillagers() { return Move(game::villager::Gather, "人を呼びました", "呼べる住民がいません"); }
+Result SendVillagersOut() { return Move(game::villager::SendOut, "人が外へ出ます", "外へ出せる住民がいません"); }
 void StepVillager() {
     using game::villager::Event;
     switch (game::villager::Step()) {
@@ -207,6 +218,10 @@ void StepVillager() {
     case Event::NoPath: menu::PostText(VillagerTitle, "そのマスへの道がありません", true); break;
     case Event::Stuck: menu::PostText(VillagerTitle, "途中で進めなくなりました", true); break;
     case Event::Lost: menu::PostText(VillagerTitle, "住民がほかの動きを始めたので、やめました", true); break;
+    case Event::Felled: menu::PostText(VillagerTitle, "木を切り倒しました"); break;
+    case Event::NoTree: menu::PostText(VillagerTitle, "近くに切れる木がありません", true); break;
+    case Event::TreeNoPath: menu::PostText(VillagerTitle, "木のとなりまで行けません", true); break;
+    case Event::ChopFailed: menu::PostText(VillagerTitle, "木を切れませんでした", true); break;
     }
 }
 
@@ -224,6 +239,9 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
     GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerGather, menu::Trigger{.run = GatherVillagers}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerOut, menu::Trigger{.run = SendVillagersOut}),
     GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
     GOHAN_ITEM(menu::MenuId::DevModelFirst, menu::SettingValue{.applied = [](s32 v) { first = unsigned(v); }}),
     GOHAN_ITEM(menu::MenuId::DevModelPick, menu::Trigger{.run = Pick}),

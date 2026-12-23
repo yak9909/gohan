@@ -109,6 +109,7 @@ def main() -> int:
     run(['tests/host/test_keyboard_keys.cpp'], 'test_keyboard_keys')
     run(['tests/host/test_key_pictures.cpp', 'src/game/lyt/key_pictures.cpp', 'src/ui/candidate_bar_keys.cpp'], 'test_key_pictures')
     run(['tests/host/test_villager_walk.cpp'], 'test_villager_walk')
+    run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')
     run(['tests/host/test_kanji_bar.cpp', 'src/features/kanji/bar.cpp'], 'test_kanji_bar')
     run(['tests/host/test_kanji_ime.cpp', 'src/features/kanji/ime.cpp', 'src/features/kanji/bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/input_block.cpp',
          'src/core/frame.cpp', 'src/core/format.cpp'], 'test_kanji_ime', ('src', 'build/gen'))

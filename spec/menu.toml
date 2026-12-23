@@ -622,6 +622,30 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+[[item.item.item]]
+id = "dev.villager.chop"
+label = "近くの木を切らせる"
+desc = "住民がオノに持ち替えて、近くの切れる木まで歩き、1本切り倒します。止めた住民がいなければ、一番近い住民が切ります。切った木は元に戻りません。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.gather"
+label = "外の住民を呼ぶ"
+desc = "村の外にいる住民を、自分の周りへ移します。家の中や会話の途中の住民は動きません。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.out"
+label = "家の住民を外へ出す"
+desc = "家の中にいる住民を外へ出します。今日出かける予定の住民（多くて5人）だけです。寝る時間などは、また家に入ります。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 [[item.item]]
 id = "dev.model"
 label = "モデルビューア"
