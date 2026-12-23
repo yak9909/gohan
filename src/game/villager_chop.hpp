@@ -1,5 +1,5 @@
 #pragma once
-#include "game/villager_walk.hpp"
+#include "game/villager_places.hpp"
 
 // 住民 1 人に、オノへ持ち替え、近くの木まで歩き、切り倒すまで打たせる手順。ゲームの呼び出しは差し替えられるので PC で試験する。
 namespace gohan::game::villager {
@@ -18,11 +18,12 @@ struct ChopPort {
     bool (*played)(); // 頼んだアニメが済んだ
     bool (*impact)(); // hit のアニメの、当たるコマを過ぎた
     Strike (*strike)(Cell tree);
+    bool (*in_order)() = nullptr; // trees の順を守る
 };
 class Chop {
   public:
-    enum class State { Idle, Equip, Walk, Face, Swing, Hit, Rest, PutAway, Felled, NoTree, NoPath, Failed, Stopped };
-    static constexpr unsigned MaxTrees = 8, SwingLimit = 12, WaitLimit = 300;
+    enum class State { Idle, Equip, Choose, Walk, Face, Swing, Hit, Rest, PutAway, Felled, NoTree, NoPath, Failed, Stopped };
+    static constexpr unsigned SwingLimit = 12, WaitLimit = 300;
     static constexpr unsigned RestFrames = 30;
 
     // repeat: 倒した後も持ち替えずに、近くに切れる木がある間は続ける。
@@ -36,7 +37,7 @@ class Chop {
     unsigned Count() const { return felled_count_; } // 倒した本数
     // ほかの住民に使わせないマス（切っている木と、立つ所）。
     bool Claims(Cell cell) const {
-        return Busy() && state_ != State::PutAway && count_ && tree_ < count_ && (cell == Tree() || (state_ != State::Equip && cell == stand_));
+        return Busy() && state_ != State::PutAway && places_.Chosen() && (cell == Tree() || cell == places_.Stand());
     }
 
     // 住民の更新の中で毎フレーム 1 回。
@@ -51,17 +52,24 @@ class Chop {
         switch (state_) {
         case State::Equip:
             if (!asked_) {
-                count_ = port.trees(trees_, MaxTrees);
-                if (!count_) return state_ = State::NoTree; // まだ持ち替えていない
+                places_.count = port.trees(places_.targets, Places::Max);
+                if (!places_.count) return state_ = State::NoTree; // まだ持ち替えていない
                 port.hold(true);
                 asked_ = true;
-            } else if (port.held()) NextPlace(port);
+            } else if (port.held()) Go(State::Choose);
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
+        case State::Choose: {
+            const auto found = places_.Step(port.walk, port.in_order && port.in_order(), port.choppable, port.can_stand);
+            if (found == Places::Result::None) Finish(port, felled_count_ ? State::Felled : State::NoPath);
+            else if (found == Places::Result::Found) { walk_.Begin(places_.Stand()); Go(State::Walk); }
+            else if (wait_ > WaitLimit) Finish(port, State::Failed);
+            break;
+        }
         case State::Walk: // 長さの上限は Walk の側にある
             walk_.Step(port.walk);
             if (walk_.Busy()) break;
-            if (walk_.Get() != Walk::State::Arrived) NextPlace(port);
+            if (walk_.Get() != Walk::State::Arrived) Go(State::Choose);
             else { port.face(Tree()); Go(State::Face); }
             break;
         case State::Face:
@@ -94,30 +102,16 @@ class Chop {
     }
 
   private:
-    Cell Tree() const { return trees_[tree_]; }
+    Cell Tree() const { return places_.Target(); }
     void Go(State state) { state_ = state; wait_ = 0; }
-    // 木の上下左右を順に、だめなら次の木へ。
-    void NextPlace(const ChopPort &port) {
-        constexpr Cell sides[] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
-        for (; tree_ < count_; ++tree_, side_ = 0) {
-            while (side_ < 4) {
-                const auto side = sides[side_++];
-                const Cell stand{Tree().x + side.x, Tree().y + side.y};
-                if (!port.choppable(Tree()) || !port.can_stand(stand, Tree())) continue;
-                stand_ = stand;
-                walk_.Begin(stand);
-                return Go(State::Walk);
-            }
-        }
-        Finish(port, felled_count_ ? State::Felled : State::NoPath);
-    }
     void Felled(const ChopPort &port) {
         ++felled_count_;
         if (repeat_) {
-            tree_ = side_ = swings_ = 0;
+            places_.Restart();
+            swings_ = 0;
             felled_ = false;
-            count_ = port.trees(trees_, MaxTrees);
-            if (count_) return NextPlace(port);
+            places_.count = port.trees(places_.targets, Places::Max);
+            if (places_.count) return Go(State::Choose);
         }
         Finish(port, State::Felled);
     }
@@ -133,8 +127,8 @@ class Chop {
     }
     State state_ = State::Idle, result_ = State::Idle;
     Walk walk_;
-    Cell trees_[MaxTrees]{}, stand_;
-    unsigned count_ = 0, tree_ = 0, side_ = 0, swings_ = 0, wait_ = 0, felled_count_ = 0;
+    Places places_;
+    unsigned swings_ = 0, wait_ = 0, felled_count_ = 0;
     bool repeat_ = false, stop_ = false, asked_ = false, struck_ = false, felled_ = false;
 };
 } // namespace gohan::game::villager

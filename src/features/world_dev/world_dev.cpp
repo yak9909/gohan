@@ -182,10 +182,14 @@ template <unsigned Axis> void SetOffset(s32 value) { pose.offset[Axis] = float(v
 // 住民の動き。
 constexpr const char *VillagerTitle = "住民を動かす";
 constexpr const char *NoVillager = "近くに預かれる住民がいません";
+// 住民がいるのに動かせない理由が通信の相手にある時は、そう伝える。
+const char *Reason(const char *other) {
+    return game::villager::OtherSideLeads() ? "今は相手側が動かしています（相手が建物に入ると交代）" : other;
+}
 Result Tell(game::Result result, const char *not_ready) {
     switch (result) {
     case game::Result::Ok: return Result::Ok;
-    case game::Result::NotReady: menu::PostText(VillagerTitle, not_ready, true); return Result::Told;
+    case game::Result::NotReady: menu::PostText(VillagerTitle, Reason(not_ready), true); return Result::Told;
     case game::Result::Unsupported: return Result::Unsupported;
     default: return Result::Failed;
     }
@@ -209,7 +213,7 @@ Result Move(game::Result (*move)(unsigned &), const char *done, const char *nobo
     unsigned count = 0;
     const auto result = Tell(move(count), "今は使えません");
     if (result != Result::Ok) return result;
-    if (!count) { menu::PostText(VillagerTitle, nobody, true); return Result::Told; }
+    if (!count) { menu::PostText(VillagerTitle, Reason(nobody), true); return Result::Told; }
     Count(count, done);
     return Result::Ok;
 }
@@ -236,7 +240,7 @@ void StepVillager() {
         case Event::TargetNoPath: fail("掘る物のとなりまで行けません"); break;
         case Event::DigFailed: fail("掘り起こせませんでした"); break;
         case Event::NoPlace: fail("近くに置ける場所がありません"); break;
-        case Event::NoVillager: fail("置きに行ける住民がいません"); break;
+        case Event::NoVillager: fail(Reason("置きに行ける住民がいません")); break;
         }
     }
 }

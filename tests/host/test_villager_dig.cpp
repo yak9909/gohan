@@ -111,7 +111,7 @@ int main() {
     assert(Run(dig, 1000) == State::Done && !w.there[1] && w.ups == 1);
     // 掘る所と立つ所は、ほかの住民に使わせない。
     w = {}; dig.Begin(); assert(!dig.Claims({8, 5}));
-    Run(dig, 7); assert(dig.Claims({8, 5}) && dig.Claims({8, 6}) && !dig.Claims({5, 9}));
+    Run(dig, 7); assert(dig.Claims({8, 5}) && dig.Claims({7, 5}) && !dig.Claims({5, 9}));
     Run(dig, 1000); assert(!dig.Claims({8, 5}));
     std::puts("villager dig: ok");
 }
