@@ -1,0 +1,165 @@
+#include "game/item_model.hpp"
+#ifdef GOHAN_DEV
+#include "core/sync.hpp"
+#include "game/generated/api.hpp"
+#include "game/hook_batch.hpp"
+#include "game/memory.hpp"
+#include <CTRPluginFramework.hpp>
+#include <algorithm>
+#include <cstring>
+
+namespace gohan::game::item_model {
+namespace {
+using Address = std::uintptr_t;
+template <class T> T &At(Address base, std::uint32_t offset) { return *reinterpret_cast<T *>(base + offset); }
+struct ItemWord { std::uint16_t id, flags; };
+
+// 部品ごとの「モデルの置き場」。枠が 2 つあり、交互に使う。仮想表の 5 番目が場面の始めの読み込み、6 番目が裏での読み込み。
+enum Bank { Accessory, Headwear, Tool };
+struct BankInfo { Address first, load; std::uint32_t holder; };
+constexpr BankInfo banks[] = {{0x00270C38, 0x00270E98, 56}, {0x0023D0E4, 0x0023D528, 108}, {0x006BDDD0, 0x006C0338, 96}};
+constexpr std::uint32_t HolderStride = 276, AllocatorStride = 8, Allocator = 4;
+// 資源の入れ物の中の、ファイルの読み込み。
+constexpr std::uint32_t Request = 28, RequestHeap = 204, RequestData = 208, RequestSize = 212, RequestChunk = 220, RequestDone = 224, RequestAlign = 228, RequestState = 232;
+constexpr std::uint8_t Loaded = 3;
+constexpr std::uint32_t HeapParent = 36, HeapAllocate = 24, HeapLargest = 64; // 後の 2 つは仮想表の中
+constexpr Address SetPlace = 0x004EA070; // 頂点と画像の置き場所を決める
+constexpr Address WornPart = 0x0076A2E4, ItemKind = 0x00311938, InTable = 0x002FCB40, IsMiiMask = 0x0076BBFC, IsDesign = 0x0076A390, HasDesign = 0x0076A1FC;
+constexpr Address SharedLuts[] = {0x00AA91A0, 0x00A123BC}; // プレイヤーとアイテムの、共有の LUT の入れ物
+constexpr CodeCheck Checks[] = {{0x00270C38, 32, 0x599A78E2}, {0x00270E98, 32, 0xA5FFD7A6}, {0x0023D0E4, 32, 0xCD106384}, {0x0023D528, 32, 0xAC1DD213},
+                                {0x006BDDD0, 32, 0x3B10D9E1}, {0x006C0338, 32, 0xE4968B55}, {0x00569BA0, 32, 0xA0AA56C4}, {0x00139574, 32, 0x298B20B3},
+                                {generated::GpuCache_QueueFlushRange_addr, 32, 0xB19D3837}, {WornPart, 32, 0xA0100795}, {ItemKind, 32, 0x34A2CB78},
+                                {InTable, 32, 0x72C36017}, {IsMiiMask, 32, 0xCA716A9D}, {IsDesign, 32, 0x9140A0A4}, {HasDesign, 32, 0x07F3006D}};
+constexpr std::uint32_t Alignment = 128, KeepFree = 96 * 1024; // KeepFree: 親の置き場に、ほかの物のために残す分
+constexpr std::uint32_t ToolExtra = 3072;                      // 道具だけが置き場に作る、アニメと光の分
+constexpr int PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
+
+core::SpinMutex mutex;
+std::vector<Model> models;
+bool wired = false;
+Address given[24]{}; // 渡した中身の番地。古い物から上書きする
+unsigned given_next = 0;
+struct Note { Trouble trouble; std::uint16_t id; };
+Note notes[8];
+unsigned note_count = 0;
+
+void Post(Trouble trouble, std::uint16_t id) {
+    for (unsigned i = 0; i < note_count; ++i) if (notes[i].id == id) return;
+    if (note_count < std::size(notes)) notes[note_count++] = {trouble, id};
+}
+bool Ask(Address function, const ItemWord *item) { return reinterpret_cast<int (*)(const ItemWord *)>(function)(item) != 0; }
+int Value(Address function, const ItemWord *item) { return reinterpret_cast<int (*)(const ItemWord *)>(function)(item); }
+std::uint32_t Largest(Address heap) { return reinterpret_cast<std::uint32_t (*)(Address, int)>(At<const std::uint32_t>(At<const std::uint32_t>(heap, 0), HeapLargest))(heap, Alignment); }
+// ゲームがこの枠に読み込むのは、下の条件の時だけ。読まない物に中身を渡すと、返す人がいなくなる。
+bool WillLoad(Bank bank, const ItemWord *item) {
+    if (!Ask(InTable, item) || Ask(IsDesign, item) || Ask(HasDesign, item)) return false;
+    if (bank == Accessory) return Value(ItemKind, item) == KindAccessory;
+    if (bank == Tool) return Value(WornPart, item) == PartTool;
+    return !Ask(IsMiiMask, item);
+}
+void Give(Bank bank, Address holder, Address heap, const ItemWord *item) {
+    const auto request = holder + Request;
+    if (At<const std::uint8_t>(request, RequestState) || At<const std::uint32_t>(holder, 4) || !memory::IsHeapPointer(heap)) return; // もう読み始めている
+    const auto model = std::find_if(models.begin(), models.end(), [&](const Model &m) { return m.id == (item->id & 0x7FFF); });
+    if (model == models.end() || !WillLoad(bank, item)) return;
+    const auto &report = model->report;
+    if (bank == Tool) { // 道具は、種類で決まったアニメを確かめずに付ける
+        const int kind = Value(ItemKind, item);
+        if (!report.skeletal || (kind == KindTwoModels && report.models < 2) || (kind == KindMaterialAnim && !report.material_anims)) return Post(Trouble::WrongKind, model->id);
+    }
+    const auto size = std::uint32_t(model->file.size), need = report.need + (bank == Tool ? ToolExtra : 0);
+    // 組み立ては、元からある部品の置き場で行う。ファイルは、入るならその親へ置く。返すのは、ゲームの後始末がここで書く置き場へ行う。
+    const std::uint32_t room = Largest(heap);
+    if (room < need) return Post(Trouble::NoRoom, model->id);
+    Address owner = At<const std::uint32_t>(heap, HeapParent);
+    if (!memory::IsHeapPointer(owner) || Largest(owner) < size + KeepFree) {
+        if (room < need + size + Alignment) return Post(Trouble::NoRoom, model->id);
+        owner = heap;
+    }
+    const auto data = reinterpret_cast<Address (*)(Address, std::uint32_t, int)>(At<const std::uint32_t>(At<const std::uint32_t>(owner, 0), HeapAllocate))(owner, size, Alignment);
+    if (!data) return Post(Trouble::NoRoom, model->id);
+    std::memcpy(reinterpret_cast<void *>(data), model->file.data.get(), size); // 組み立てが書き換えるので、毎回写す
+    reinterpret_cast<generated::GpuCache_QueueFlushRange_t>(generated::GpuCache_QueueFlushRange_addr)(reinterpret_cast<const void *>(data), size);
+    At<std::uint32_t>(request, RequestHeap) = owner;
+    At<std::uint32_t>(request, RequestData) = data;
+    At<std::uint32_t>(request, RequestSize) = At<std::uint32_t>(request, RequestChunk) = At<std::uint32_t>(request, RequestDone) = size;
+    At<std::uint32_t>(request, RequestAlign) = Alignment;
+    At<std::uint8_t>(request, RequestState + 1) = At<std::uint8_t>(request, RequestState + 2) = 0;
+    reinterpret_cast<void (*)(Address)>(At<const std::uint32_t>(At<const std::uint32_t>(request, 0), 8))(request); // 読み終わりの知らせ
+    At<std::uint8_t>(request, RequestState) = Loaded;
+    given[given_next++ % std::size(given)] = data;
+}
+template <Bank Which, bool First> int Enter(Address bank, const ItemWord *item, unsigned slot) {
+    {
+        core::LockGuard lock(mutex);
+        const unsigned at = slot < 2 ? slot : 0;
+        if (!models.empty()) Give(Which, bank + banks[Which].holder + HolderStride * at, At<const std::uint32_t>(bank + Allocator + AllocatorStride * at, 4), item);
+    }
+    return reinterpret_cast<int (*)(Address, const ItemWord *, unsigned)>(First ? banks[Which].first : banks[Which].load)(bank, item, slot);
+}
+template <Bank Which, bool First> std::uint32_t Entry() { return std::uint32_t(reinterpret_cast<Address>(&Enter<Which, First>)); }
+const PatchWord words[] = {{0x008E98C8, Entry<Accessory, true>(), 0xC7044453}, {0x008E98CC, Entry<Accessory, false>(), 0x89EB8938},
+                           {0x008E89C0, Entry<Headwear, true>(), 0x4B794B22}, {0x008E89C4, Entry<Headwear, false>(), 0x7129D877},
+                           {0x008F3224, Entry<Tool, true>(), 0x0448728A}, {0x008F3228, Entry<Tool, false>(), 0xDFD595A0}};
+PatchSet patches(NativePatchMemory(), words);
+
+// 部品ごとの VRAM は数 KB しか無く、ゲームは足りない時を調べずに書き込む。渡した物は、読んだ場所のまま使わせる。
+__attribute__((noinline)) int Place(Address holder, unsigned images, unsigned vertices, unsigned indices) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (const auto data = At<const std::uint32_t>(holder, 8); data && std::find(std::begin(given), std::end(given), data) != std::end(given)) {
+        constexpr unsigned InPlace = 0x10000;
+        return hook.OriginalFunction<int>(holder, InPlace, InPlace, InPlace);
+    }
+    return hook.OriginalFunction<int>(holder, images, vertices, indices);
+}
+const HookSpec hooks[] = {{{SetPlace, 32, 0xB3F9991A}, reinterpret_cast<Address>(Place), HookKind::Mitm}};
+HookBatch batch(NativeHookBackend(), hooks);
+
+bool SharedLut(const char *file, const char *table) {
+    for (const auto holder : SharedLuts) {
+        const auto data = At<const std::uint32_t>(holder, 8);
+        if (!memory::Readable(data, 0x20)) continue;
+        const auto size = At<const std::uint32_t>(data, 0x0C);
+        if (memory::Readable(data, size) && Cgfx(reinterpret_cast<const std::uint8_t *>(data), size).HasLut(file, table)) return true;
+    }
+    return false;
+}
+} // namespace
+
+Result Wire() {
+    wired = VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
+    return wired ? Result::Ok : Result::Unsupported;
+}
+void Inspect(Model &model) { model.report = Check(model.file.data.get(), model.file.size, SharedLut); }
+Result Use(std::vector<Model> next) {
+    if (!wired) return Result::Unsupported;
+    if (next.empty()) {
+        const auto result = patches.Set(false);
+        core::LockGuard lock(mutex);
+        models.swap(next);
+        return result;
+    }
+    {
+        core::LockGuard lock(mutex);
+        models.swap(next);
+    }
+    const auto result = patches.Set(true);
+    if (result != Result::Ok) { core::LockGuard lock(mutex); models.clear(); }
+    return result;
+}
+bool Active() { return patches.IsApplied(); }
+bool Take(Trouble &trouble, std::uint16_t &id) {
+    core::LockGuard lock(mutex);
+    if (!note_count) return false;
+    trouble = notes[--note_count].trouble;
+    id = notes[note_count].id;
+    return true;
+}
+void Shutdown() {
+    patches.Shutdown();
+    batch.Shutdown();
+    core::LockGuard lock(mutex);
+    models.clear();
+}
+} // namespace gohan::game::item_model
+#endif

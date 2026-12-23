@@ -36,6 +36,7 @@
 #include "world/unit_cursor.hpp"
 #include "world/preview.hpp"
 #include "world/map_clones.hpp"
+#include "features/item_model/item_model.hpp"
 #include "features/memory_dev/memory_dev.hpp"
 #include "features/world_dev/world_dev.hpp"
 #include "features/hhd_style/clone_tuning.hpp"
@@ -150,7 +151,8 @@ int main() {
 #ifdef GOHAN_DEV
     features.Add(gohan::world::ModelViewer::Feature());
     features.Add(gohan::features::world_dev::Feature());
-    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::memory_dev::Bindings(),
+    features.Add(gohan::features::item_model::Feature());
+    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(),
                           gohan::features::hhd_style::clone_tuning::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif
