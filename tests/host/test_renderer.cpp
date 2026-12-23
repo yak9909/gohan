@@ -426,7 +426,7 @@ RendererMemory ReadRendererMemory() {
 }
 InstallResult InstallRenderer(const FontResource &font, BackgroundAllocation *background) {
     if (background) *background = {BackgroundResult::InsufficientSpace, 401184, 399000, true};
-    assert(font.atlasBytes == 32768 && font.glyphs == 721);
+    assert(font.atlasBytes == 32768 && font.glyphs == 723);
     ++stub::installs;
     stub::installed = stub::installResult == InstallResult::Ready;
     return stub::installResult;

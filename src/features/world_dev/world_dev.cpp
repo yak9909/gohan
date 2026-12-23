@@ -214,6 +214,7 @@ Result Move(game::Result (*move)(unsigned &), const char *done, const char *nobo
 }
 Result GatherVillagers() { return Move(game::villager::Gather, "人を呼びました", "呼べる住民がいません"); }
 Result SendVillagersOut() { return Move(game::villager::SendOut, "人が外へ出ます", "外へ出せる住民がいません"); }
+Result SendVillagersHome() { return Move(game::villager::SendHome, "人が家に帰ります", "家に帰せる住民がいません"); }
 void StepVillager() {
     using game::villager::Event;
     game::villager::Step();
@@ -255,6 +256,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevVillagerDrop, menu::Patch{.set = DropForPlayer, .is_active = game::villager::DroppingForPlayer}),
     GOHAN_ITEM(menu::MenuId::DevVillagerGather, menu::Trigger{.run = GatherVillagers}),
     GOHAN_ITEM(menu::MenuId::DevVillagerOut, menu::Trigger{.run = SendVillagersOut}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerHome, menu::Trigger{.run = SendVillagersHome}),
     GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
     GOHAN_ITEM(menu::MenuId::DevModelFirst, menu::SettingValue{.applied = [](s32 v) { first = unsigned(v); }}),
     GOHAN_ITEM(menu::MenuId::DevModelPick, menu::Trigger{.run = Pick}),
