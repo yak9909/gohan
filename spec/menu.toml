@@ -617,7 +617,7 @@ dev = true
 [[item.item.item]]
 id = "dev.villager.walk"
 label = "指定のマスへ歩かせる"
-desc = "止めた住民を、グリッドカーソルの左上のマスへ歩かせます。カーソルを出していなければ、今の足元のマスです。"
+desc = "止めた住民を、グリッドカーソルの左上のマスへ歩かせます。カーソルを出していなければ今の足元のマスなので、歩き終わるまでに離れてください。"
 control = "action"
 behavior = "trigger"
 dev = true

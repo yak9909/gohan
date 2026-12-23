@@ -19,6 +19,7 @@ constexpr std::uint32_t ActorId = 0x04, ActorDestroying = 0x0F, ActorPosition = 
 // 住民: 下位の動作、立ち止まる以外の動作の番号、止まらずに続ける印、今の動作が済んだ印、上位の制御。
 constexpr std::uint32_t Action = 0x78, ActionKind = 0xA8, ActionContinue = 0x9F, ActionDone = 0x554, Control = 0x1334;
 constexpr std::uint32_t Route = 0x2CDC, RouteActive = 0x4650, Purpose = 0x4651, GoalX = 0x4652, GoalY = 0x4653;
+constexpr std::uint32_t RouteFirst = 0x04, RouteEnd = 0x08, RouteWide = 0x1978; // Route の中
 constexpr std::uint8_t PurposeNone = 5;
 // 制御: 住民、ふるまいの表、その番号。
 constexpr std::uint32_t ControlActor = 0x1960, ControlRow = 0x1970, ControlKind = 0x1975;
@@ -29,11 +30,11 @@ struct Word { std::uint32_t offset, value; };
 constexpr Word ModuleWords[] = {{ChangeKind, 0xE3510033}, {MakeRoute, 0xE92D45F0}, {PeekRoute, 0xE59F10F4}, {TakeRoute, 0xE59F2094},
                                 {NormalStep, 0xE92D4FF0}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
 // 本体の側。歩く速さと、向きの指定なし（0 の語）はゲームの普段の歩きと同じ物。
-constexpr std::uintptr_t StopAction = 0x006E8F48, WalkAction = 0x006E8FA0, CanStand = 0x0051BA60, ClearRouteBusy = 0x006A11E0;
+constexpr std::uintptr_t StopAction = 0x006E8F48, WalkAction = 0x006E8FA0, CanStand = 0x0051BA60, PlayerOnCell = 0x0051C968, ClearRouteBusy = 0x006A11E0;
 constexpr std::uintptr_t RouteBusy = 0x0094A14C, WalkOption = 0x0094D7D4;
 constexpr float WalkSpeed = 0.75f;
 constexpr CodeCheck Checks[] = {{StopAction, 32, 0x231F84DB}, {WalkAction, 32, 0x680A0D74}, {CanStand, 32, 0xCD4860E9},
-                                {ClearRouteBusy, 32, 0xE42EE4C0}};
+                                {PlayerOnCell, 32, 0xAA30FB9E}, {ClearRouteBusy, 32, 0xE42EE4C0}};
 constexpr unsigned ReleaseWait = 60; // 普段へ戻すのを、住民の更新に任せて待つフレーム数
 
 // ゲームのふるまいの表 1 行と同じ形。始めの 2 組は使わず、毎フレームの関数だけを置く。
@@ -104,6 +105,9 @@ const WalkPort port{
         return cell;
     },
     [](Cell &to) {
+        // 近い道（広域の印が 0）は、空の時にゲームの関数が列の手前を読むので、先に確かめる。
+        const auto route = actor + Route;
+        if (!At<const std::uint8_t>(route, RouteWide) && At<const std::uint32_t>(route, RouteFirst) == At<const std::uint32_t>(route, RouteEnd)) return false;
         // 見る方は、長い道の次の区切りの読み込みも兼ねる。0 は「無い」。
         if (!(reinterpret_cast<int (*)(std::uintptr_t)>(module + PeekRoute)(actor + Route) & 0xFFFF)) return false;
         const auto cell = static_cast<unsigned>(reinterpret_cast<int (*)(std::uintptr_t)>(module + TakeRoute)(actor + Route));
@@ -111,7 +115,9 @@ const WalkPort port{
         return true;
     },
     [](Cell to) {
-        if (!reinterpret_cast<int (*)(int, int)>(CanStand)(to.x, to.y)) return false;
+        // 普段の歩きと同じ 2 つの条件。後の方は、プレイヤーが立っているマス。
+        if (!reinterpret_cast<int (*)(int, int)>(CanStand)(to.x, to.y) ||
+            reinterpret_cast<int (*)(int, int)>(PlayerOnCell)(to.x, to.y)) return false;
         float position[3];
         reinterpret_cast<void (*)(float *, int, int)>(Field_XYToWorld_addr)(position, to.x, to.y);
         // 最後から 2 つ目はスタックで渡る 0、速さは小数の引数。
@@ -165,7 +171,7 @@ Result Hold() {
     actor_id = At<const std::uint32_t>(actor, ActorId);
     walk.Cancel();
     reported = Walk::State::Idle;
-    At<std::uint8_t>(actor, RouteActive) = 0;
+    ClearRoute(); // 前の目的を残すと、途中で手放した時に、こちらの経路をその目的のまま続けてしまう
     RowOf(actor) = reinterpret_cast<std::uintptr_t>(&own_row);
     return Result::Ok;
 }
