@@ -9,8 +9,9 @@ bool Read(std::uintptr_t address, std::uint32_t &word) {
     return CTRPluginFramework::Process::Read32(address, word);
 }
 bool Write(std::uintptr_t address, std::uint32_t word) {
-    return CTRPluginFramework::Process::Write32(address, word);
+    return CTRPluginFramework::Process::Patch(address, word);
 }
+// 命令のキャッシュは、書いた後に必ず捨てる。エミュレーターは一度動かした命令を変換して持ち続け、この呼び出しでだけ捨てる。
 void Sync(std::uintptr_t address, std::size_t bytes) {
     svcFlushProcessDataCache(CUR_PROCESS_HANDLE, address, bytes);
     svcInvalidateEntireInstructionCache();

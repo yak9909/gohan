@@ -134,7 +134,7 @@ screen = [400, 240]
 "bar.hold.cancel" = [8, 5]
 
 # D.3: 不透明度も色に含む（四捨五入した 8 ビット）。
-"color.paper.fill" = 0xD9F8F4E6
+"color.paper.fill" = 0xCCF8F4E6
 "color.notice.paper" = 0xF2F8F4E6 # 通知の地だけ0.95
 "color.paper.edge" = 0xFFC9BF9F
 "color.paper.inner" = 0xFFFFFDF5

@@ -274,6 +274,7 @@ HookResult  HookManager::ApplyHook(HookContext &ctx)
     *(vu32 *)ctx.targetAddress = ARMBranch((void *)ctx.targetAddress, &hookWrapper.jumpCode);
     svcFlushProcessDataCache(Process::GetHandle(), ctx.targetAddress, 4);
     //svcFlushDataCacheRange((void *)ctx.targetAddress, 4);
+    svcInvalidateEntireInstructionCache(); // the target may already be cached (or recompiled by an emulator)
 
     return HookResult::Success;
 }
@@ -294,6 +295,7 @@ HookResult    HookManager::DisableHook(HookContext &ctx)
     *(vu32 *)ctx.targetAddress = ctx.overwrittenInstr;
     //svcFlushDataCacheRange((void *)ctx.targetAddress, 4);
     svcFlushProcessDataCache(Process::GetHandle(), ctx.targetAddress, 4);
+    svcInvalidateEntireInstructionCache(); // drop the cached branch before the wrapper is reused
 
     // Free HookWrapper
     hookWrapper.ctx = nullptr;
@@ -378,6 +380,7 @@ void HookManager::PrepareToUnmapMemory()
         *(vu32*)ctx.targetAddress = ctx.overwrittenInstr;
         svcFlushProcessDataCache(Process::GetHandle(), ctx.targetAddress, 4);
     }
+    svcInvalidateEntireInstructionCache();
 }
 
 void HookManager::RecoverFromUnmapMemory()
@@ -395,4 +398,5 @@ void HookManager::RecoverFromUnmapMemory()
         *(vu32*)ctx.targetAddress = ARMBranch((void*)ctx.targetAddress, &begin->jumpCode);
         svcFlushProcessDataCache(Process::GetHandle(), ctx.targetAddress, 4);
     }
+    svcInvalidateEntireInstructionCache();
 }
