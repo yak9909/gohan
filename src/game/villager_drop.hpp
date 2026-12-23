@@ -10,9 +10,9 @@ struct DropPort {
     bool (*can_stand)(Cell stand, Cell cell); // そこに立てて、マスに手が届く
     void (*face)(Cell cell);
     bool (*faced)();
-    void (*put)();           // かがんで置く
-    bool (*played)();        // 頼んだアニメが済んだ
-    bool (*impact)();        // 手が地面に着くコマを過ぎた
+    void (*put)();           // 置く動きを始める
+    bool (*played)();        // 置いた後の待ちまで済んだ
+    bool (*impact)();        // 置く時になった
     Answer (*ask)(Cell cell); // 置くと頼む。Accepted = 頼めた、Waiting = 今は頼めないので次のフレームに
     Answer (*answer)();      // 頼んだ返事
 };
@@ -24,6 +24,7 @@ class Drop {
 
     void Begin(Cell want) { *this = {}; want_ = want; state_ = State::Choose; }
     void Cancel() { *this = {}; }
+    const Walk &Walking() const { return walk_; }
     State Get() const { return state_; }
     bool Busy() const { return state_ != State::Idle && state_ < State::Placed; }
     Cell Target() const { return cell_; }
