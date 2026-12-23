@@ -673,6 +673,14 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+[[item.item.item]]
+id = "dev.villager.home"
+label = "家に帰す"
+desc = "対象の住民が自分の家まで歩いて、中に入ります。1時間は出てきません。遠くにいる住民は、すぐに家の中へ移ります。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 [[item.item]]
 id = "dev.model"
 label = "モデルビューア"

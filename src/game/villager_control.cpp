@@ -38,9 +38,10 @@ constexpr std::uint32_t ChangeKind = 0x4109C, MakeRoute = 0x3E100, PeekRoute = 0
 constexpr std::uint32_t PlantBegin = 0x70590, PlantThink = 0x706FC;
 constexpr std::uint32_t ControlGoal = 0x1964, ControlWait = 0x1978, ControlStage = 0x19A4; // 目標の座標、毎フレーム 1 減る待ち、段の番号
 constexpr int PlantAfter = 30; // 植えた後の待ち
+constexpr std::uint32_t HomePosition = 0x407D0; // その住民の家の扉の位置。後ろの引数が 1 なら、手前のマス
 struct Word { std::uint32_t offset, value; };
 constexpr Word ModuleWords[] = {{ChangeKind, 0xE3510033}, {MakeRoute, 0xE92D45F0}, {PeekRoute, 0xE59F10F4}, {TakeRoute, 0xE59F2094},
-                                {NormalStep, 0xE92D4FF0}, {PlantBegin, 0xE92D40F0}, {PlantThink, 0xE2801A01}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
+                                {NormalStep, 0xE92D4FF0}, {HomePosition, 0xE92D4070}, {PlantBegin, 0xE92D40F0}, {PlantThink, 0xE2801A01}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
 // 本体の側。歩く速さと、向きの指定なし（0 の語）はゲームの普段の歩きと同じ物。
 constexpr std::uintptr_t StopAction = 0x006E8F48, WalkAction = 0x006E8FA0, CanStand = 0x0051BA60, PlayerOnCell = 0x0051C968, ClearRouteBusy = 0x006A11E0;
 constexpr std::uintptr_t RouteBusy = 0x0094A14C, WalkOption = 0x0094D7D4;
@@ -72,6 +73,17 @@ constexpr std::uint8_t FlagFelled = 0x20;
 constexpr std::uint32_t MoveSlot = 0xB8, MoveTo = 0x792CC, DoorWait = 0x19A4, SaveData = 0x1028, Place = 0x250F;
 constexpr std::uint8_t KindAway = 1, KindHome = 4, PlaceHome = 2, PlaceHomeLate = 23, PlaceComeOut = 4;
 constexpr unsigned MaxOutside = 5, ComeOutWait = 900;
+
+// 家に帰す。普段の帰り方と同じで、家の前で扉の順番を頼み、「家に入る」ふるまいへ移す。
+constexpr std::uintptr_t SetPlace = 0x00113A14, AddTime = 0x0030A544, ToStamp = 0x00312778, HouseLight = 0x00697530, TellPlace = 0x007D0930;
+constexpr std::uintptr_t NearHouse = 0x006DD6B4, AskDoor = 0x00577E90, HousesStep = 0x0094A6BC, Houses = 0x0094A6C0;
+constexpr std::uintptr_t Thumb = 1;         // SetPlace は Thumb の関数なので、呼ぶ時に足す
+constexpr std::uint32_t HomeUntil = 0x08BE; // 住民のセーブの中: この時刻までは、昼でも家から出ない
+constexpr CodeCheck HomeChecks[] = {{SetPlace, 32, 0x213D282D}, {AddTime, 32, 0xF7057518}, {ToStamp, 32, 0x19B270D9}, {HouseLight, 32, 0xA59AB203},
+                                    {TellPlace, 32, 0x4BCED8B5}, {NearHouse, 32, 0x68FABC21}, {AskDoor, 32, 0xE0DFECA9}};
+constexpr std::uint8_t KindEnter = 3, HousesReady = 255, NoticeHome = 1;
+constexpr int StayMinutes = 60;
+constexpr unsigned DoorWaitLimit = 300; // 扉の順番が空くのを待つフレーム数
 
 // 通信。住民は 1 人ずつ担当のゲーム機が決まっていて、担当の側が始めた動作だけが相手へ伝わる。
 constexpr std::uintptr_t Authority = 0x00751B64, SendHeld = 0x007D070C, SendPacket = 0x00623F80;
@@ -116,6 +128,8 @@ struct Unit {
     bool kept = false;                                         // 「止める」で預かった。仕事が無くても放さない
     bool walking = false, chopping = false, keeping = false;   // 頼まれた歩き・木 1 本・切り続ける、の結果待ち
     bool dropping = false, throwing = false, settled = false, releasing = false; // settled: 置くと頼めた
+    bool homing = false, away = false; // 家に帰している。away: 遠くにいて、見えない簡単な動きをしている
+    unsigned door_wait = 0;
     unsigned release_frames = 0;
     Walk walk;
     Chop chop;
@@ -134,7 +148,7 @@ struct Body { std::uintptr_t object = 0; Cell at; bool standing = false; };
 constexpr unsigned MaxBodies = 16;
 Body bodies[MaxBodies];
 unsigned body_count = 0;
-bool wired = false, chop_wired = false, share_wired = false, drop_wired = false;
+bool wired = false, chop_wired = false, share_wired = false, drop_wired = false, home_wired = false;
 bool keep_chopping = false, drop_on = false;
 Target target = Target::Near;
 unsigned scan_frames = 0;
@@ -245,7 +259,7 @@ void DropWork(Unit &u, Event why) {
     if (u.chopping) Finish(chops, u.chop.Count(), Event::Felled, why);
     if (u.walking) Finish(walks, 0, Event::Arrived, why);
     u.walk.Cancel(); u.chop.Cancel(); u.drop.Cancel();
-    u.walking = u.chopping = u.keeping = u.dropping = u.throwing = false;
+    u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.homing = false;
     u.first = u.count = 0;
     u.slot = -1;
 }
@@ -260,7 +274,7 @@ void ClearRoute(std::uintptr_t object) {
 }
 // 住民の更新が来ない時と終了の時。ゲームの関数を呼ばず、普段の表へ直接向け直す。
 void Restore(Unit &u) {
-    RowOf(u.actor) = u.module + NormalRow;
+    RowOf(u.actor) = u.module + NormalRow + sizeof(Row) * At<const std::uint8_t>(u.actor + Control, ControlKind); // 番号の方は書き換えていない
     ClearRoute(u.actor);
     RestoreHeld(u);
 }
@@ -541,6 +555,41 @@ const DropPort drop_port{
     },
 };
 
+// 家の前まで歩き、扉から入れる。遠くにいる時・道が無い時・通信中は、ゲームと同じく扉の動きなしで家の中にする。
+void StepHome(Unit &u) {
+    if (!u.away && u.walk.Busy()) { u.walk.Step(port); return; }
+    const auto control = u.actor + Control;
+    const auto data = At<const std::uintptr_t>(u.actor, SaveData);
+    if (!data || !memory::Readable(data + Place, 1)) { u.homing = false; return; }
+    const auto change = reinterpret_cast<void (*)(std::uintptr_t, unsigned)>(u.module + ChangeKind);
+    const auto stay = [&] {
+        alignas(8) GohanNativeDate until = *reinterpret_cast<Date_GetRaw_t>(Date_GetRaw_addr)();
+        alignas(8) std::uint32_t stamp[2]; // 欄は 4 の倍数の番地に無い
+        reinterpret_cast<int (*)(void *, int, int, int, int)>(AddTime)(&until, 0, 0, StayMinutes, 0); // 日・時・分・秒
+        reinterpret_cast<void *(*)(void *, const void *)>(ToStamp)(stamp, &until);
+        std::memcpy(reinterpret_cast<void *>(data + HomeUntil), stamp, sizeof(stamp));
+    };
+    if (!u.away && u.walk.Get() == Walk::State::Arrived && clock::Offline() && ++u.door_wait < DoorWaitLimit) {
+        if (port.moving()) { port.stop(); return; }
+        if (!port.step_done()) return;
+        const auto houses = At<const std::uintptr_t>(Houses, 0);
+        if (At<const std::uint8_t>(HousesStep, 0) != HousesReady || !houses) return;
+        const auto house = reinterpret_cast<std::uintptr_t (*)(std::uintptr_t, const float *)>(NearHouse)(houses, &At<const float>(u.actor, ActorPosition));
+        if (!house || !reinterpret_cast<int (*)(std::uintptr_t, std::uintptr_t)>(AskDoor)(u.actor, house)) return;
+        stay();
+        Forget(u); // この後はゲームが動かす
+        change(control, KindEnter);
+        return;
+    }
+    const auto number = At<const std::uint32_t>(u.actor, Number);
+    stay();
+    reinterpret_cast<int (*)(std::uintptr_t, int)>(SetPlace + Thumb)(data, PlaceHome);
+    reinterpret_cast<int (*)(int, int, int)>(HouseLight)(int(number), 0, 0);
+    alignas(4) const std::uint8_t notice[4] = {std::uint8_t(number), NoticeHome};
+    reinterpret_cast<int (*)(unsigned, const void *)>(TellPlace)(Everyone, notice);
+    Forget(u);
+    change(control, KindHome);
+}
 // ゲームの住民の更新の中で、預かっている間だけ毎フレーム呼ばれる。
 void Drive(std::uintptr_t control) {
     const auto object = At<const std::uintptr_t>(control, ControlActor);
@@ -558,6 +607,7 @@ void Drive(std::uintptr_t control) {
     self = unit;
     if (unit->chop.Busy()) unit->chop.Step(chop_port);
     else if (unit->drop.Busy()) unit->drop.Step(drop_port);
+    else if (unit->homing) StepHome(*unit);
     else if (unit->walk.Busy()) unit->walk.Step(port);
     else if (port.moving()) port.stop();
     self = nullptr;
@@ -565,7 +615,8 @@ void Drive(std::uintptr_t control) {
 
 // 預かれる住民と預かっている住民を、自分に近い順に並べる。
 struct Candidate { std::uintptr_t object, module; Unit *unit; float distance; };
-unsigned Collect(Candidate *out, unsigned max) {
+// away: 遠くにいて見えない簡単な動きをしている住民も入れる。
+unsigned Collect(Candidate *out, unsigned max, bool away = false) {
     std::array<float, 3> own;
     if (!player::Position(own)) return 0;
     unsigned count = 0;
@@ -574,8 +625,9 @@ unsigned Collect(Candidate *out, unsigned max) {
         if (!base) return false;
         const auto control = object + Control;
         auto *unit = UnitOf(object);
-        if (unit ? unit->releasing : (At<const std::uintptr_t>(control, ControlActor) != object || At<const std::uint8_t>(control, ControlKind) != 0 ||
-                                      RowOf(object) != base + NormalRow)) return false; // 普段のふるまいの住民だけ。会話や行事の途中は預からない
+        const auto kind = At<const std::uint8_t>(control, ControlKind);
+        if (unit ? unit->releasing : (At<const std::uintptr_t>(control, ControlActor) != object || (kind != 0 && !(away && kind == KindAway)) ||
+                                      RowOf(object) != base + NormalRow + sizeof(Row) * kind)) return false; // 普段のふるまいの住民だけ。会話や行事の途中は預からない
         if (!Owned(object)) return false;
         const float x = At<const float>(object, ActorPosition) - own[0], z = At<const float>(object, ActorPosition + 8) - own[2];
         if (count < max) out[count++] = {object, base, unit, x * x + z * z};
@@ -598,9 +650,9 @@ Unit *Borrow(const Candidate &from) {
     return nullptr;
 }
 // 対象の住民へ順に頼む。「近く」は 1 人だけで、止めている住民がいればその中から選ぶ。頼んだ人数を返す。
-template <class Ready, class Start> unsigned Assign(Ready ready, Start start) {
+template <class Ready, class Start> unsigned Assign(Ready ready, Start start, bool away = false) {
     Candidate list[MaxUnits];
-    const unsigned count = Collect(list, MaxUnits);
+    const unsigned count = Collect(list, MaxUnits, away);
     unsigned done = 0;
     for (const bool kept_only : {true, false}) {
         if (target == Target::All && kept_only) continue;
@@ -625,7 +677,7 @@ void CollectBodies() {
         return body_count == MaxBodies;
     });
 }
-bool Working(const Unit &u) { return u.chop.Busy() || u.drop.Busy() || u.dropping || u.count; }
+bool Working(const Unit &u) { return u.chop.Busy() || u.drop.Busy() || u.dropping || u.count || u.homing; }
 bool Idle(const Candidate &c) { return !c.unit || !Working(*c.unit); }
 bool Resting(std::uint32_t id) {
     for (const auto &rest : rests) if (rest.frames && rest.id == id) return true;
@@ -743,7 +795,7 @@ bool TakeDrop(unsigned slot) {
     else return false;
     const auto push = [&](Unit &u) { u.jobs[(u.first + u.count++) % MaxJobs] = job; };
     const bool given = (target == Target::Near && Assign(Idle, push)) || // 手の空いた人がいれば、その人に
-                       Assign([](const Candidate &c) { return !c.unit || c.unit->count < MaxJobs; }, push);
+                       Assign([](const Candidate &c) { return !c.unit || (c.unit->count < MaxJobs && !c.unit->homing); }, push);
     if (!given) Post(Event::NoVillager);
     return true;
 }
@@ -798,6 +850,7 @@ Result Wire() {
     share_wired = chop_wired;
     drop_wired = chop_wired && VerifyNative(DropChecks) && batch.Wire() == Result::Ok;
     if (drop_wired) pocket_trash::SetGroundDrop(GroundDrop);
+    home_wired = wired && VerifyNative(HomeChecks);
     return wired ? Result::Ok : Result::Unsupported;
 }
 void SetTarget(Target value) {
@@ -936,6 +989,24 @@ Result SendOut(unsigned &count) {
     });
     return Result::Ok;
 }
+Result SendHome(unsigned &count) {
+    count = 0;
+    if (!home_wired) return Result::Unsupported;
+    count = Assign([](const Candidate &c) { return !c.unit || !c.unit->homing; }, [](Unit &u) {
+        RestoreHeld(u);
+        TellOwnItem(u);
+        DropWork(u, Event::None);
+        u.kept = false;
+        u.homing = true;
+        u.door_wait = 0;
+        u.away = At<const std::uint8_t>(u.actor + Control, ControlKind) == KindAway;
+        if (u.away) return;
+        alignas(4) float front[3];
+        reinterpret_cast<int (*)(float *, std::uintptr_t, int)>(u.module + HomePosition)(front, u.actor, 1);
+        u.walk.Begin(ToCell(front));
+    }, true);
+    return Result::Ok;
+}
 // 出てくればゲームが欄を書き直す。出られないまま残すとセーブに残るので、元の値へ戻す。
 void WatchComingOut(bool stop) {
     for (auto &entry : coming) {
@@ -979,7 +1050,7 @@ void Shutdown() {
     WatchComingOut(true);
     SettleLefts();
     note_count = 0;
-    wired = chop_wired = share_wired = drop_wired = false;
+    wired = chop_wired = share_wired = drop_wired = home_wired = false;
 }
 } // namespace gohan::game::villager
 #endif

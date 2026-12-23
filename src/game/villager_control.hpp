@@ -40,6 +40,8 @@ bool DroppingForPlayer();
 // 村の外にいる住民を自分の周りへ移す / 家の中にいる住民を外へ出す。count は対象にした人数。
 Result Gather(unsigned &count);
 Result SendOut(unsigned &count);
+// 外にいる対象の住民を家に帰す。1 時間は出てこない（「外へ出す」で呼べば出る）。
+Result SendHome(unsigned &count);
 void Step();           // 毎フレーム 1 回
 bool Take(Note &note); // 起きた事を 1 つずつ取り出す
 void Shutdown();       // ゲームを止めた間に呼ぶ

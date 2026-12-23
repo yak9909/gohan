@@ -52,6 +52,9 @@ constexpr unsigned ShelfSetupSlot = 9, ShelfGetSlot = 13, ShelfSetSlot = 14, She
 constexpr unsigned PreviousButton = 4, NextButton = 5;
 constexpr unsigned PocketSlots = 16, ItemNodeBytes = 876, VariantNodeBytes = 916, NodeEnabled = 301;
 constexpr unsigned Loaded = 3; // タンスの読み込みの段がこれ以上で表示中
+// 掴んだ枠を元の位置へ戻す段。枠の「ずれ」を毎フレーム縮め、0 になったら終わる。
+constexpr std::uintptr_t DragReturn = 0x002F5EE8;
+constexpr unsigned NodeOffset = 268; // 枠の部品の中: ずれ（x・y・z）
 constexpr std::uint32_t PageSound = 0x010003A5;
 // 管理の +480 がタブ、+492 がチャットの窓。窓の +220 がキーボード、+52/+56 が毎フレームの関数と調整値。
 // タブの +20 が状態機械、+6427 が選んでいるタブの番号。
@@ -167,6 +170,15 @@ int LoadStep(Chest *self, void *allocator) {
     return result;
 }
 bool In(const void *calc, std::uintptr_t function, int adjust) { return Addr(calc) == function && !adjust; }
+// 検索の結果から取り出した後は、元の枠へ戻る動きを省く。落とし先が無い（途中でやめた）時は、普段どおり動かす。
+void SnapBack(Chest *self) {
+    auto &control = self->drag_control.base;
+    if (!shelf || !control.source || !control.target || control.state_calc != DragReturn || control.state_adjust) return;
+    const int from = CALL(DragIconControl_GetSourceIndex)(reinterpret_cast<AcnlDragEndpointsF008 *>(&self->drag_control));
+    if (from < 0 || Index(shelf, unsigned(from)) < 0) return;
+    for (unsigned axis = 0; axis < 3; ++axis) At<float>(control.source, NodeOffset + 4 * axis) = 0;
+    reinterpret_cast<int (*)(void *)>(DragReturn)(&control); // このフレームのうちに位置を直し、後片付けまで済ませる
+}
 int Calc(Chest *self) {
     NativeScope scope;
     auto &control = self->drag_control.base;
@@ -184,6 +196,7 @@ int Calc(Chest *self) {
     }
     UpdatePocketInput(self);
     const int result = CALL(BsMenuChest_Calc)(self);
+    SnapBack(self);
     // 棚が待機に戻った段では、ページ・タブ待ちをもう 1 度進める（決定のアニメを省いた分）。
     if (shelf && In(self->state_calc, BsMenuChest_WaitPageOrTab_addr, self->state_adjust) &&
         In(shelf->state_calc, ChangeListBase_WaitInput_addr, shelf->state_adjust))
@@ -311,6 +324,7 @@ Result Wire() {
         {ClosetCall16_addr, ClosetCall16_len, ClosetCall16_crc32}, {ClosetCall17_addr, ClosetCall17_len, ClosetCall17_crc32},
         {ClosetCall18_addr, ClosetCall18_len, ClosetCall18_crc32}, {ClosetCall19_addr, ClosetCall19_len, ClosetCall19_crc32},
         {ClosetCall20_addr, ClosetCall20_len, ClosetCall20_crc32},
+        {DragReturn, 8, 0x6E2DC3D9}, {0x0029B65C, 32, 0x16D099BB},
         SlotCheck(BsMenuChest_vtable, ChestDtorSlot, BsMenuChest_Dtor_addr),
         SlotCheck(BsMenuChest_vtable, ChestDeleteSlot, BsMenuChest_DeletingDtor_addr),
         SlotCheck(BsMenuChest_vtable, ChestLoadSlot, BsMenuChest_LoadStep_addr),
