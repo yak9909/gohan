@@ -2294,13 +2294,6 @@ struct T022_RoomViewSurfacePrefix
 };
 #pragma pack(pop)
 
-enum TextInputConstraintFlags : std::uint32_t
-{
-  TextInputConstraint_FilterNumericCharacters = 0x1,
-  TextInputConstraint_CheckNumericCountOnSubmit = 0x20,
-};
-static_assert(sizeof(TextInputConstraintFlags) == 4);
-
 struct TextManager
 {
   void *vtbl;
@@ -3656,9 +3649,6 @@ inline constexpr std::uintptr_t kBuildingNameMessageIndexTable_addr = 0x00887B94
 using kFgobjDrawFuncTable_t = FgobjDrawFuncPmf[2];
 inline constexpr std::uintptr_t kFgobjDrawFuncTable_addr = 0x00948F90;
 
-using vc_NUMBERS_t = TextInputConstraintFlags;
-inline constexpr std::uintptr_t vc_NUMBERS_addr = 0x00AD0158;
-
 using g_OpeningScreenId_t = std::uint16_t;
 inline constexpr std::uintptr_t g_OpeningScreenId_addr = 0x00948486;
 
@@ -3788,14 +3778,6 @@ inline constexpr std::uintptr_t InventoryDecide_addr = 0x0019ED80;
 inline constexpr std::uint32_t InventoryDecide_len = 4;
 inline constexpr std::uint32_t InventoryDecide_crc32 = 0x2F862E7F;
 
-inline constexpr std::uintptr_t ChatSend_addr = 0x00522D40;
-inline constexpr std::uint32_t ChatSend_len = 32;
-inline constexpr std::uint32_t ChatSend_crc32 = 0xBDB3D7AC;
-
-inline constexpr std::uintptr_t ChatReturnWait_addr = 0x0057D720;
-inline constexpr std::uint32_t ChatReturnWait_len = 4;
-inline constexpr std::uint32_t ChatReturnWait_crc32 = 0x2F862E7F;
-
 inline constexpr std::uintptr_t KeyboardWait_addr = 0x0057B778;
 inline constexpr std::uint32_t KeyboardWait_len = 4;
 inline constexpr std::uint32_t KeyboardWait_crc32 = 0x393EA005;
@@ -3855,6 +3837,10 @@ inline constexpr std::uint32_t EditorFadeDraw_crc32 = 0xC31DF273;
 inline constexpr std::uintptr_t LateDraw_addr = 0x004EF1B0;
 inline constexpr std::uint32_t LateDraw_len = 4;
 inline constexpr std::uint32_t LateDraw_crc32 = 0x38073BAC;
+
+inline constexpr std::uintptr_t ChatPublishResult_addr = 0x00522D40;
+inline constexpr std::uint32_t ChatPublishResult_len = 32;
+inline constexpr std::uint32_t ChatPublishResult_crc32 = 0xBDB3D7AC;
 
 inline constexpr std::uintptr_t LayoutTopEntry_addr = 0x00566DF8;
 inline constexpr std::uint32_t LayoutTopEntry_len = 16;

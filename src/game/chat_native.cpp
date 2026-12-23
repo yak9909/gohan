@@ -19,9 +19,8 @@ using namespace generated;
 template <class T> T &At(void *object, unsigned offset) {
     return *reinterpret_cast<T *>(static_cast<std::uint8_t *>(object) + offset);
 }
-// 型の無い大域: 入力欄の TextManager の場所と、送信の結果を出す関数の先頭の LDR が読む値。
+// 型の無い大域: 入力欄の TextManager の場所。
 constexpr std::uintptr_t ChatTextManager = 0x00958114;
-constexpr std::uintptr_t KeyboardGuiStateBase = 0x009580E0;
 // 2 ならカタカナの入力。
 constexpr std::uintptr_t KeyboardKanaMode = 0x00AD0548;
 // メニューの管理の +492 がチャットの窓。窓の +0x50 が入力欄の器（窓の +0x58 の 65 字）、+0xDC がキーボード。
@@ -41,10 +40,7 @@ constexpr std::uintptr_t KeyboardOpening = 0x0057CB20, KeyboardButtonsIn = 0x005
 constexpr unsigned KeyboardBackground = 1372, KeyboardKeyset = 4416, KeysetLayout = 0x110, LayoutRoot = 72;
 // キー配列の背面。どの配列も 320×142、中心は y -27。上端だけを 18 画素上げ、候補欄の行の地にする。
 constexpr float PanelHeight = 142.0f, PanelCenter = -27.0f, PanelGrow = 18.0f;
-// 入力の制限のうち、コマンドの間だけ外す旗（数字の制限）。
-constexpr std::uint32_t NumberLimits = 0x30;
 
-const CommandClient *client = nullptr;
 const KeyboardFilter *filters[2] = {};
 bool wired = false;
 
@@ -75,41 +71,6 @@ TextManager *Manager() {
     return memory::IsHeapPointer(reinterpret_cast<std::uintptr_t>(tm)) ? tm : nullptr;
 }
 
-// 元の送信の結果を出す関数。先頭の PC 相対の LDR と同じ値を r2 に入れて、先頭の次の命令へ入る。
-__attribute__((naked, noinline)) void PublishOriginal(std::uint32_t, std::int32_t) {
-    // 出力の無い asm は消されない。
-    asm("ldr r2, =%c0\n\t"
-                 "ldr pc, =%c1\n\t"
-                 ".ltorg"
-                 :: "i"(KeyboardGuiStateBase), "i"(TextInput_PublishResult_addr + 4));
-}
-
-__attribute__((noinline)) void Send(std::uint32_t ready, std::int32_t result) {
-    if (client && ready == 1 && result == AcnlKeyboard_Submit && client->active()) {
-        char text[100];
-        if (ReadText(text, sizeof(text))) {
-            const auto take = client->send(text);
-            if (take == Take::Taken) SetText(nullptr);
-            // 結果を出さず、キーボードの待ちへ戻す（チャットは閉じない）。
-            if (take != Take::NotCommand) return;
-        }
-    }
-    PublishOriginal(ready, result);
-}
-__attribute__((noinline)) int ReturnWait(void *self) {
-    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
-    char text[100];
-    const bool command = client && client->active() && ReadText(text, sizeof(text)) && client->is_command(text);
-    if (!command) return hook.OriginalFunction<int>(self);
-    // 島のチャットの数字の制限でコマンドが打てない。コマンドの間だけ外して戻す。
-    // 書いた値は元の関数の呼び出しの前に必ずメモリへ出る（呼び出し先が読む大域）。
-    auto &flags = *reinterpret_cast<std::uint32_t *>(vc_NUMBERS_addr);
-    const std::uint32_t saved = flags;
-    flags = saved & ~NumberLimits;
-    const int value = hook.OriginalFunction<int>(self);
-    flags = saved;
-    return value;
-}
 // 1 フレームに 1 つ、頼まれた書き換えを行う。
 void StepEdit() {
     using edit::Request;
@@ -227,8 +188,6 @@ __attribute__((noinline)) int UpdateButtons(std::uint32_t flags) {
 }
 
 const HookSpec hooks[] = {
-    {{ChatSend_addr, ChatSend_len, ChatSend_crc32}, reinterpret_cast<std::uintptr_t>(Send), HookKind::Redirect},
-    {{ChatReturnWait_addr, ChatReturnWait_len, ChatReturnWait_crc32}, reinterpret_cast<std::uintptr_t>(ReturnWait), HookKind::Mitm},
     {{KeyboardWait_addr, KeyboardWait_len, KeyboardWait_crc32}, reinterpret_cast<std::uintptr_t>(Wait), HookKind::Mitm},
     {{KeyboardInputChar_addr, KeyboardInputChar_len, KeyboardInputChar_crc32}, reinterpret_cast<std::uintptr_t>(InputChar), HookKind::Mitm},
     {{KeyboardBackspace_addr, KeyboardBackspace_len, KeyboardBackspace_crc32}, reinterpret_cast<std::uintptr_t>(Backspace), HookKind::Mitm},
@@ -237,7 +196,6 @@ const HookSpec hooks[] = {
 HookBatch batch(NativeHookBackend(), hooks);
 } // namespace
 
-void SetCommandClient(const CommandClient *c) { if (!wired) client = c; }
 bool AddKeyboardFilter(const KeyboardFilter *filter) {
     if (wired || !filter) return false;
     for (auto &slot : filters) if (!slot) { slot = filter; return true; }
@@ -245,9 +203,8 @@ bool AddKeyboardFilter(const KeyboardFilter *filter) {
 }
 Result Wire() {
     if (wired) return Result::Ok;
-    // 送信の結果を出す関数の先頭の LDR が読む定数（関数の直後）も、入口で補う値と同じか確かめる。
     const CodeCheck checks[] = {
-        {ChatSend_addr + ChatSend_len, 4, WordCrc32(KeyboardGuiStateBase)},
+        {ChatPublishResult_addr, ChatPublishResult_len, ChatPublishResult_crc32},
         {ChatSetText_addr, 4, ChatSetText_crc32},
         {ChatResetButtons_addr, 4, ChatResetButtons_crc32},
         {ChatDeleteRange_addr, ChatDeleteRange_len, ChatDeleteRange_crc32},
@@ -309,7 +266,7 @@ bool Cancel() {
     if (!keyboard || At<std::uintptr_t>(keyboard, KeyboardCalc) != BsSkb_Wait_Calc_addr) return false;
     if (At<std::uint8_t>(keyboard, KeyboardTabNotice)) *reinterpret_cast<g_MenuInputResult_t *>(g_MenuInputResult_addr) = 0;
     At<std::int32_t>(keyboard, KeyboardResult) = AcnlKeyboard_Cancel;
-    PublishOriginal(1, AcnlKeyboard_Cancel);
+    CALL(TextInput_PublishResult)(1, AcnlKeyboard_Cancel);
     return true;
 }
 bool Retired() {
