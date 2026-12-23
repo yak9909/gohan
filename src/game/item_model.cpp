@@ -34,7 +34,9 @@ constexpr std::uint32_t Alignment = 128;
 // ゲーム全体の置き場から借りる時に、連続で残す分。場面の始めは、この後にまだ多くの物が読まれる。
 constexpr std::uint32_t KeepFree = 256 * 1024, KeepFreeAtStart = 512 * 1024, MaxBorrowed = 384 * 1024;
 constexpr std::uint32_t ToolExtra = 8 * 1024; // 道具だけが置き場に作る、アニメと光の分
-constexpr int PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
+constexpr Address ModelNames = 0x0086BD78; // アイテムの番号順の、モデルのファイルの名前
+constexpr unsigned ModelNameCount = 5931;
+constexpr int PartHeadwear = 1, PartAccessory = 2, PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
 
 core::SpinMutex mutex;
 std::vector<Model> models;
@@ -61,16 +63,18 @@ bool WillLoad(Bank bank, const ItemWord *item) {
     if (bank == Tool) return Value(WornPart, item) == PartTool;
     return !Ask(IsMiiMask, item);
 }
+// 道具は、種類で決まったアニメを確かめずに付ける。
+bool ToolFits(const Report &report, const ItemWord *item) {
+    const int kind = Value(ItemKind, item);
+    return report.skeletal && !report.player_lut && (kind != KindTwoModels || report.models >= 2) && (kind != KindMaterialAnim || report.material_anims);
+}
 void Give(Bank bank, bool start, Address holder, Address heap, const ItemWord *item) {
     const auto request = holder + Request;
     if (At<const std::uint8_t>(request, RequestState) || At<const std::uint32_t>(holder, 4) || !memory::IsHeapPointer(heap)) return; // もう読み始めている
-    const auto model = std::find_if(models.begin(), models.end(), [&](const Model &m) { return m.id == (item->id & 0x7FFF); });
+    const auto model = std::find_if(models.begin(), models.end(), [&](const Model &m) { return std::find(m.ids.begin(), m.ids.end(), item->id & 0x7FFF) != m.ids.end(); });
     if (model == models.end() || !WillLoad(bank, item)) return;
     const auto &report = model->report;
-    if (bank == Tool) { // 道具は、種類で決まったアニメを確かめずに付ける
-        const int kind = Value(ItemKind, item);
-        if (!report.skeletal || report.player_lut || (kind == KindTwoModels && report.models < 2) || (kind == KindMaterialAnim && !report.material_anims)) return Post(Trouble::WrongKind, model->id);
-    }
+    if (bank == Tool && !ToolFits(report, item)) return Post(Trouble::WrongKind, model->id);
     const auto size = std::uint32_t(model->file.size), need = report.need + (bank == Tool ? ToolExtra : 0);
     // 組み立ては、部品の置き場で行う。ファイルも入ればそこへ置き、入らなければゲーム全体の置き場から借りる（部品の置き場の親は、ちょうどの大きさで空きが無い）。
     // 返すのは、ゲームの後始末がここで書く置き場へ行う。
@@ -86,17 +90,8 @@ void Give(Bank bank, bool start, Address holder, Address heap, const ItemWord *i
         if (!memory::IsHeapPointer(owner) || At<const std::uint32_t>(owner, 0) != generated::vtbl_sead_ExpHeap_addr || borrowed + size > MaxBorrowed ||
             Largest(owner) < size + (start ? KeepFreeAtStart : KeepFree)) return Post(Trouble::NoRoom, model->id);
     }
-    const auto data = reinterpret_cast<Address (*)(Address, std::uint32_t, int)>(At<const std::uint32_t>(At<const std::uint32_t>(owner, 0), HeapAllocate))(owner, size, Alignment);
+    const auto data = Fill(holder, owner, model->file);
     if (!data) return Post(Trouble::NoRoom, model->id);
-    std::memcpy(reinterpret_cast<void *>(data), model->file.data.get(), size); // 組み立てが書き換えるので、毎回写す
-    reinterpret_cast<generated::GpuCache_QueueFlushRange_t>(generated::GpuCache_QueueFlushRange_addr)(reinterpret_cast<const void *>(data), size);
-    At<std::uint32_t>(request, RequestHeap) = owner;
-    At<std::uint32_t>(request, RequestData) = data;
-    At<std::uint32_t>(request, RequestSize) = At<std::uint32_t>(request, RequestChunk) = At<std::uint32_t>(request, RequestDone) = size;
-    At<std::uint32_t>(request, RequestAlign) = Alignment;
-    At<std::uint8_t>(request, RequestState + 1) = At<std::uint8_t>(request, RequestState + 2) = 0;
-    reinterpret_cast<void (*)(Address)>(At<const std::uint32_t>(At<const std::uint32_t>(request, 0), 8))(request); // 読み終わりの知らせ
-    At<std::uint8_t>(request, RequestState) = Loaded;
     *entry = {request, data, owner == heap ? 0 : size};
 }
 // 待たずに取る。ゲームのスレッドどうしが、同じコアで待ち合うと止まる。
@@ -143,6 +138,41 @@ int SharedLut(const char *file, const char *table) {
 }
 } // namespace
 
+Address Fill(Address holder, Address heap, const core::files::Buffer &file) {
+    const auto size = std::uint32_t(file.size);
+    const auto request = holder + Request;
+    const auto data = reinterpret_cast<Address (*)(Address, std::uint32_t, int)>(At<const std::uint32_t>(At<const std::uint32_t>(heap, 0), HeapAllocate))(heap, size, Alignment);
+    if (!data) return 0;
+    std::memcpy(reinterpret_cast<void *>(data), file.data.get(), size); // 組み立てが書き換えるので、毎回写す
+    reinterpret_cast<generated::GpuCache_QueueFlushRange_t>(generated::GpuCache_QueueFlushRange_addr)(reinterpret_cast<const void *>(data), size);
+    At<std::uint32_t>(request, RequestHeap) = heap;
+    At<std::uint32_t>(request, RequestData) = data;
+    At<std::uint32_t>(request, RequestSize) = At<std::uint32_t>(request, RequestChunk) = At<std::uint32_t>(request, RequestDone) = size;
+    At<std::uint32_t>(request, RequestAlign) = Alignment;
+    At<std::uint8_t>(request, RequestState + 1) = At<std::uint8_t>(request, RequestState + 2) = 0;
+    reinterpret_cast<void (*)(Address)>(At<const std::uint32_t>(At<const std::uint32_t>(request, 0), 8))(request); // 読み終わりの知らせ
+    At<std::uint8_t>(request, RequestState) = Loaded;
+    return data;
+}
+bool Supports(std::uint16_t id) {
+    const ItemWord item{id, 0};
+    if (!wired || !Ask(InTable, &item) || Ask(IsDesign, &item) || Ask(HasDesign, &item) || Ask(IsMiiMask, &item)) return false;
+    const int part = Value(WornPart, &item);
+    return part == PartHeadwear || (part == PartAccessory && Value(ItemKind, &item) == KindAccessory) || part == PartTool;
+}
+bool Fits(const Model &model, std::uint16_t id) {
+    const ItemWord item{id, 0};
+    return !model.report.problem && Supports(id) && (Value(WornPart, &item) != PartTool || ToolFits(model.report, &item));
+}
+std::vector<std::uint16_t> SameModel(std::uint16_t id) {
+    constexpr std::uint16_t First = 0x2000;
+    const auto *names = reinterpret_cast<const char *const *>(ModelNames);
+    std::vector<std::uint16_t> out{id};
+    if (id < First || id >= First + ModelNameCount || !names[id - First]) return out;
+    for (unsigned i = 0; i < ModelNameCount; ++i)
+        if (names[i] && First + i != id && !std::strcmp(names[i], names[id - First])) out.push_back(std::uint16_t(First + i));
+    return out;
+}
 Result Wire() {
     wired = VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
     return wired ? Result::Ok : Result::Unsupported;

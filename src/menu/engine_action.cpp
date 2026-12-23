@@ -196,6 +196,14 @@ void Engine::TurnedOff(u16 item) {
     st.value = st.applied = 0;
 }
 
+// 効果が、メニューの操作でなく入った（機能が自分で始めた）。項目も ON にする。残しておくと、次の操作が「ON にする」になる。
+void Engine::TurnedOn(u16 item) {
+    ItemState &st = state_[item];
+    if (st.applied != 0 || st.value != 0 || st.applied_hotkey != 0 || st.fixed || st.restore_wait) return;
+    if (RemembersValue(item)) ++revision_;
+    st.value = st.applied = 1;
+}
+
 // 同じ group の別の項目を止める（状態は項目も効果も OFF、画面は閉じる）。
 void Engine::Deactivate(u16 item, u32 now) {
     (void)now;
@@ -329,7 +337,7 @@ void Engine::Poll() {
         const bool on = EffectOn(i);
         if (on == state_[i].seen) continue;
         state_[i].seen = on;
-        if (!on) TurnedOff(i);
+        if (on) TurnedOn(i); else TurnedOff(i);
         Notice notice;
         NoticeEffect(notice, defs_[i].label, on);
         Emit(notice);
