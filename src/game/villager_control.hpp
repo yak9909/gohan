@@ -16,6 +16,10 @@ enum class Event {
     NoTree,     // 近くに切れる木が無い
     TreeNoPath, // どの木の隣へも行けない
     ChopFailed, // 途中で切れなくなった
+    Dug,        // 掘り起こした（count 個）
+    NoTarget,   // 近くに掘り起こせる物が無い
+    TargetNoPath, // どの物の隣へも行けない
+    DigFailed,  // 途中で掘れなくなった
     NoPlace,    // 品を置けるマスが近くに無い
     NoVillager, // 品を置きに行ける住民がいない
 };
@@ -31,6 +35,8 @@ bool Holding();
 Result WalkTo(const std::array<float, 3> &position);
 // オノで近くの木を 1 人 1 本ずつ切り倒させる。同じ木へは行かせない。止めていない住民は、済んだら放す。
 Result ChopTree();
+// スコップで、近くの切り株・低木・苗・埋まっている品を 1 人 1 つずつ掘り起こさせる。埋まっていた品は、3 秒見せてからしまう（消える）。
+Result DigNearby();
 // ON の間、近くの切れる木を切り続けさせる。
 Result KeepChopping(bool on);
 bool KeepingChopping();

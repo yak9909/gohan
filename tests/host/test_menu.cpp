@@ -1387,6 +1387,33 @@ void TestToggleFixed() {
     assert(g.plain_set == waiting && !g.plain_state); // ホットキーが駆動する待機には介入しない
 }
 
+// 機能の側が自分で OFF になったら、項目も OFF にする。次の A は「ON にする」で、OFF のままの適用待ちにならない。
+void TestEffectTurnedOff() {
+    auto h = Make(); auto &e = h->engine;
+    const auto plain = Idx(MenuId::Plain), wall = Idx(MenuId::Wall);
+    e.Open(h->now);
+    e.SetValue(plain, 1); assert(e.Commit(plain, h->now) && g.plain_state);
+    auto rev = e.Revision();
+    g.plain_state = false; h->Frame();
+    assert(e.Applied(plain) == 0 && e.State(plain).value == 0 && !e.Dirty(plain) && e.Revision() >= rev);
+    assert(std::string(e.View(plain).value) == "OFF");
+    e.Activate(plain, h->now);
+    assert(e.State(plain).value == 1 && e.Dirty(plain) && std::string(e.View(plain).value) == "ON");
+    assert(e.Commit(plain, h->now) && g.plain_state && std::string(e.View(plain).value) == "ON");
+    // OFF への変更を編集している間に効果が外れたら、適用待ちは消える。
+    e.SetValue(plain, 0); g.plain_state = false; h->Frame();
+    assert(!e.Dirty(plain) && e.Applied(plain) == 0);
+    // ON にできなかった時も OFF に戻る。
+    g.plain_result = Result::Told; e.SetValue(plain, 1); e.Commit(plain, h->now);
+    assert(!g.plain_state && e.Applied(plain) == 0 && !e.Dirty(plain));
+    g.plain_result = Result::Ok;
+    // ホットキーで待機する項目は、効果が外れても待機のまま。
+    e.SetHotkey(plain, key::ZR | key::Y); e.SetValue(plain, 1); e.Commit(plain, h->now);
+    g.plain_state = true; h->Frame(); g.plain_state = false; h->Frame();
+    assert(e.Applied(plain) == 1 && std::string(e.View(plain).value) == "待機");
+    (void)wall;
+}
+
 void TestFavoriteActionsAndResume() {
     auto h = Make(); auto &e = h->engine; e.Open(h->now);
     const auto folder = Idx(MenuId::Folder), num = Idx(MenuId::Num), plain = Idx(MenuId::Plain);
@@ -1573,6 +1600,7 @@ int main() {
     TestItemActionsTable();
     TestFixedNotReady();
     TestToggleFixed();
+    TestEffectTurnedOff();
     TestFavoriteActionsAndResume();
     TestActionRequestsAndRevision();
     TestFavoriteCapacity();

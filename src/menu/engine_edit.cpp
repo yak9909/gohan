@@ -64,7 +64,7 @@ bool Engine::CommitBody(u16 item, u32 now) {
         if (st.applied != 0) {
             DeactivateGroup(item, now);
             // ON: ホットキーが無ければ効果 ON。あれば待機（効果は変えず、ホットキーが駆動する）。
-            if (st.applied_hotkey == 0) SetEffect(item, true);
+            if (st.applied_hotkey == 0 && SetEffect(item, true) != Result::Ok) TurnedOff(item);
         } else {
             SetEffect(item, false); // OFF は必ず効果 OFF
         }
