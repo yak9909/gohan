@@ -4,7 +4,6 @@
 #include "core/input_block.hpp"
 #include "game/chat.hpp"
 #include "game/chat_edit.hpp"
-#include "game/game_sound.hpp"
 #include "game/kanji_service.hpp"
 #include "menu/notice.hpp"
 #include "ui/candidate_bar.hpp"
@@ -37,6 +36,7 @@ game::chat::edit::Request last_edit{};
 bool consumed = false;
 // エンジン
 bool busy = false, done = false, resident = false, work_converts = false;
+auto engine_failure = game::kanji::Failure::Allocate;
 int requests = 0, releases = 0, notices = 0;
 auto output = std::make_unique<game::kanji::Output>();
 // 表示
@@ -92,7 +92,6 @@ namespace gohan::ui::input {
 Snapshot Read() { return device; }
 std::uint32_t NowMs() { return now; }
 } // namespace gohan::ui::input
-namespace gohan::game::sound { void Play(std::uint32_t) {} }
 namespace gohan::menu { bool PostText(const char *, const char *, bool) { ++notices; return true; } }
 namespace gohan::game::chat {
 bool Open() { return chat_open; }
@@ -129,7 +128,7 @@ bool Poll(Report &report) {
     done = false;
     resident = !engine_fails;
     report = {};
-    if (engine_fails) report.failure = Failure::Allocate;
+    if (engine_fails) report.failure = engine_failure;
     else report.converted = work_converts;
     return true;
 }
@@ -227,10 +226,9 @@ int main() {
     assert(enters == 1 && consumed);
     Frame(); assert(enters == 1);
     Press(0); assert(!consumed);
-    // タッチ 1 回目は選ぶだけ、2 回目で入れて確定。
+    // タッチ 1 回で入れて確定。
     Candidates(3);
     field.clear();
-    Tap(20); assert(field.empty() && enters == 0);
     Tap(20); assert(field == u"漢字" && enters == 1);
     // 自前のキー。候補が無くても効き、押している間はタッチを渡さない。
     using game::chat::edit::Request;
@@ -257,7 +255,7 @@ int main() {
     // 入り切らない候補は確定しない。
     Candidates(4);
     fits = false;
-    Tap(20); Tap(20);
+    Tap(20);
     assert(enters == 0 && view.cells.size() == 2);
     // 候補の表示中に閉じても、遮断が残らない。領域を返す。
     const int released = releases;
@@ -276,12 +274,27 @@ int main() {
     for (int i = 0; i < 70; ++i) Frame();
     assert(!view.busy);
     waiting = true;
-    // 用意の失敗は、開き直すまで 1 回だけ知らせる。
+    // メモリの不足: 先の用意の失敗は知らせない。変換で足りなければ 1 回だけ知らせ、次の読みで取り直す。
     chat_open = false; Frame();
-    engine_fails = true; chat_open = true; key = 7;
-    Frame(); Finish();
+    engine_fails = true; chat_open = true; key = 0;
+    Frame(); Finish(); Frame(); Frame();
+    assert(notices == 0);
+    key = 7;
     for (int i = 0; i < 10; ++i) { Frame(); Finish(); }
     assert(notices == 1 && !view.busy);
+    key = 8;
+    for (int i = 0; i < 10; ++i) { Frame(); Finish(); }
+    assert(notices == 1 && !view.busy);
+    engine_fails = false; key = 9;
+    for (int i = 0; i < 10; ++i) { Frame(); Finish(); }
+    assert(notices == 1 && view.cells.size() == 2);
+    // ほかの失敗は、開き直すまで試さない。
+    chat_open = false; Frame();
+    engine_fails = true; engine_failure = game::kanji::Failure::Dictionary; chat_open = true; key = 10;
+    Frame(); Finish(); Frame();
+    const int tried = requests;
+    for (int i = 0; i < 10; ++i) { key = 11 + std::uint32_t(i); Frame(); Finish(); }
+    assert(notices == 2 && requests == tried && !view.busy);
     features::kanji::ime::Shutdown();
     std::puts("kanji ime: OK");
 }

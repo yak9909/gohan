@@ -28,10 +28,11 @@ Result PatchSet::Wire() {
             if (!memory_.read(cave.address + i * 4, word) || word != 0) return Result::Unsupported;
         }
     }
-    for (const auto &word : words_) {
-        if (!code_ownership::Take(this, word.address)) {
+    for (std::size_t i = 0; i < words_.size(); ++i) {
+        if (!code_ownership::Take(this, words_[i].address)) {
             code_ownership::Release(this); return Result::Unsupported;
         }
+        code_ownership::Remember(this, words_[i].address, original_[i]);
     }
     for (const auto &cave : caves_) for (std::size_t i = 0; i < cave.words.size(); ++i) {
         if (!code_ownership::Take(this, cave.address + i * 4)) {

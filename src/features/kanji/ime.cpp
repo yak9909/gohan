@@ -7,7 +7,6 @@
 #include "features/kanji/keys.hpp"
 #include "game/chat.hpp"
 #include "game/chat_edit.hpp"
-#include "game/game_sound.hpp"
 #include "game/kanji_service.hpp"
 #include "menu/notice.hpp"
 #include "ui/candidate_bar.hpp"
@@ -37,6 +36,7 @@ bool enabled = false, open = false;
 std::uint32_t handled = 0;    // 候補を取った（または取れなかった）対象の指紋
 std::uint32_t begun_at = 0;
 bool preloaded = false, failed = false; // このチャットで用意を始めた / 用意に失敗した（開き直すまで試さない）
+bool shortage_told = false; // このチャットでメモリの不足を知らせた
 ui::native_panels::InputGate gate; // 閉じている間・メニューや一覧の間から押されたままの物を、離すまで無視する
 bool hot_before = false;
 std::uint16_t hot_latched = 0;       // ホットキーで押して、まだ離していないボタン
@@ -68,17 +68,23 @@ void Abort() {
     edit::Cancel();
     Dismiss();
 }
-void Fail(service::Failure failure) {
-    char text[64];
+void Fail(const service::Report &report) {
+    char text[core::limits::MenuText];
     core::TextWriter out(text, sizeof(text));
-    out.Append("変換できません（").Unsigned(static_cast<std::uint32_t>(failure)).Append("）");
+    if (report.failure == service::Failure::Allocate) {
+        out.Append("メモリが足りないため変換できません");
+#ifdef GOHAN_DEV
+        out.Append("\n空き ").Unsigned(report.free_kib).Append(" / 最大 ").Unsigned(report.largest_kib).Append(" KiB");
+#endif
+    } else out.Append("変換できません（").Unsigned(static_cast<std::uint32_t>(report.failure)).Append("）");
     menu::PostText(Title, text, true);
 }
-// 用意に失敗したら、開き直すまで試さない（打つたびに大きな領域と読み込みを繰り返さない）。
+// 用意に失敗したら、開き直すまで試さない（打つたびに読み込みを繰り返さない）。
+// メモリの不足だけは後で空くことがあるので、次の読みで取り直す。先の用意の失敗も知らせない。
 void Settled(const service::Report &report) {
-    if (report.failure == service::Failure::None || service::Resident() || failed) return;
+    if (report.failure == service::Failure::None || report.failure == service::Failure::Allocate || service::Resident() || failed) return;
     failed = true;
-    Fail(report.failure);
+    Fail(report);
 }
 // 候補を写す。ゲームの書体で描けない候補は出さない。
 bool TakeCandidates() {
@@ -132,8 +138,11 @@ void StepPhase(std::uint32_t now) {
             break;
         }
         // 変換できない字の並びは知らせない。
-        if (!failed && report.failure != service::Failure::None && report.failure != service::Failure::Input &&
-            report.failure != service::Failure::Convert) Fail(report.failure);
+        if (report.failure == service::Failure::Allocate) {
+            if (!shortage_told) Fail(report);
+            shortage_told = true;
+        } else if (!failed && report.failure != service::Failure::None && report.failure != service::Failure::Input &&
+                   report.failure != service::Failure::Convert) Fail(report);
         Abort();
         break;
     case Phase::Showing:
@@ -170,10 +179,8 @@ void StepInput(const ui::input::Snapshot &pad, std::uint32_t now) {
     }
     const auto key = keys.Touch(pad, edit::Shift(), now);
     if (key != Keys::Key::None) want_key = key;
-    const auto tap = bar.Touch(pad, edit::Shift(), now);
-    if (tap == Bar::Tap::None || phase != Phase::Showing) return;
-    if (tap == Bar::Tap::Confirm) want_apply = want_confirm = true;
-    game::sound::Play(tap == Bar::Tap::Confirm ? game::sound::CandidateConfirm : game::sound::CandidateFocus);
+    // 音は鳴らさない。確定の入力を受けたキーボードが、いつもの音を鳴らす。
+    if (bar.Touch(pad, edit::Shift(), now) == Bar::Tap::Confirm && phase == Phase::Showing) want_apply = want_confirm = true;
 }
 // 候補を入れてから Enter を出す。
 void Flush() {
@@ -198,13 +205,13 @@ void Flush() {
                                                   : edit::Request::SelectAll;
     if (edit::Post(request)) want_key = Key::None;
 }
-void Show(std::uint32_t now) {
+void Show() {
     cells.clear();
     if (phase == Phase::Showing) {
         for (int i = 0; i < bar.Count(); ++i) {
             const float x = bar.ScreenX(i), width = bar.At(i).width;
             if (x + width <= float(Bar::Left) || x >= float(Bar::Right)) continue;
-            cells.push_back({x, width, candidates[std::size_t(i)], bar.Lit(i) ? 1 + bar.Pulse(i, now) : 0.0f});
+            cells.push_back({x, width, candidates[std::size_t(i)], bar.Lit(i)});
         }
     }
     ui::candidate_bar::View view;
@@ -251,7 +258,7 @@ void Step() {
         if (open) Close();
         else Suspend();
         // 領域を返す。変換の途中なら、終わってから返す。
-        if ((preloaded || failed) && service::Release()) preloaded = failed = false;
+        if ((preloaded || failed) && service::Release()) preloaded = failed = shortage_told = false;
         return;
     }
     open = true;
@@ -271,7 +278,7 @@ void Step() {
         bar.CancelTouch(false);
     } else StepInput(pad, now);
     Flush();
-    Show(now);
+    Show();
     // 十字キーをゲームへ渡すと、カーソルが動いて候補が確定してしまう。
     block::Mask mask = phase == Phase::Showing ? block::group::DPad : 0;
     if (bar.Capturing() || keys.Capturing()) mask |= block::part::Touch;

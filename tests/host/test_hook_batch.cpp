@@ -84,5 +84,39 @@ int main() {
         HookBatch mismatch(backend, {&wrong, 1});
         assert(mismatch.Wire() == Result::Unsupported);
     }
+    // 何もしない命令（NOP）は、欄の値だけ見ると書き込み先が PC に見える。移しても安全なので入れる。
+    for (auto kind : {HookKind::Hook, HookKind::Mitm}) {
+        words[4] = 0xE320F000u; installed.clear();
+        const HookSpec spec{{4, 4, WordCrc32(0xE320F000u)}, 128, kind};
+        HookBatch batch(backend, {&spec, 1});
+        assert(batch.Wire() == Result::Ok && installed.size() == 1);
+    }
+    for (std::uint32_t other : {0xE3A0F000u, 0xE320F003u, 0x0320F000u}) assert(PcRelativeInstruction(other)); // MOV pc・WFI・条件付き
+    // 先に入った自分のフック・パッチの番地は、書き換えた後の語でなく元の語で照合する。
+    {
+        words = {{4, 0xE92D4010u}, {8, 0xE1A00000u}, {12, 0xE3A00001u}};
+        const CodeCheck around[] = {{4, 4, WordCrc32(0xE92D4010u)}, {12, 4, WordCrc32(0xE3A00001u)}};
+        const CodeCheck wrong[] = {{4, 4, WordCrc32(0xE92D4070u)}};
+        const HookSpec first{{4, 4, WordCrc32(0xE92D4010u)}, 128, HookKind::Mitm};
+        const auto verify = [&](std::span<const CodeCheck> checks) {
+            const bool own = Pause();
+            const bool ok = VerifyCode(backend, checks);
+            Resume(own);
+            return ok;
+        };
+        HookBatch batch(backend, {&first, 1}), second(backend, {&first, 1});
+        const PatchMemory memory{Word, Write, Sync};
+        const PatchWord patch_words[] = {{12, 0xE3A00000u, WordCrc32(0xE3A00001u)}};
+        PatchSet patch(memory, patch_words);
+        assert(batch.Wire() == Result::Ok && patch.Wire() == Result::Ok && patch.Set(true) == Result::Ok);
+        words[4] = 0xEA000100u; // 実機では分岐に書き換わる
+        assert(verify(around) && !verify(wrong));
+        assert(second.Wire() == Result::Unsupported); // 同じ語への二重のフックは今までどおり断る
+        patch.Shutdown();
+        batch.Shutdown();
+        assert(!verify(around)); // 手放した後は、今の語を見る
+        words[4] = 0xE92D4010u;
+        assert(verify(around));
+    }
     assert(pauses == resumes);
 }

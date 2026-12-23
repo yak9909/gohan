@@ -19,7 +19,8 @@ LAYERS = {
     'menu': {'game', 'core'},
     'features': {'ui', 'world', 'menu', 'game', 'core'},
 }
-RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency'}
+RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency', 'glyph'}
+GLYPHS = 'tools/game_glyphs.txt'  # ゲームの書体に字形があると確かめた字。足すのは tools/game_glyphs.py だけ
 PERSONAL = re.compile(
     r'(?i)(?:\b[A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\s\\/]+|'
     r'(?<![\w:])/(?:home|Users)/[^\s/]+|/' r'root(?:/|\b))'
@@ -32,6 +33,13 @@ TOKENS = re.compile(
     r'//[^\n]*|/\*.*?\*/|(?:u8|u|U|L)?R"(?P<delim>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=delim)"|'
     r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'', re.DOTALL
 )
+
+# 文言の字を調べる時の字句。文字列・文字・コメントを左から順に読む（コメントの中の引用符を文言と取り違えない）。
+TEXTS = re.compile(
+    r'//[^\n]*|/\*.*?\*/|(?P<raw>(?:u8|u|U|L)?R"(?P<d>[^ ()\\\t\r\n]{0,16})\((?P<body>.*?)\)(?P=d)")|'
+    r'"(?P<text>(?:\\.|[^"\\\n])*)"|\'(?P<char>\\[uUx][0-9A-Fa-f]+|\\.|[^\'\\\n])\'', re.DOTALL
+)
+ESCAPE = re.compile(r'\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|((?:\\x[0-9A-Fa-f]{2})+)|\\.', re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -86,7 +94,55 @@ def target_path(source: str, include: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(source), include))
 
 
-def scan(path: str, data: bytes, allow: list[dict] = ()) -> list[Problem]:
+def unescape(text: str) -> str:
+    def one(match: re.Match) -> str:
+        if match[1] or match[2]:
+            return chr(int(match[1] or match[2], 16))
+        if match[3]:
+            return bytes.fromhex(match[3].replace('\\x', '')).decode('utf-8', 'ignore')
+        return ''
+    return ESCAPE.sub(one, text)
+
+
+def spec_texts(value: object, key: str = '') -> list[str]:
+    """spec の文字列。禁則の字の一覧は、描かずに比べるだけなので除く。"""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for k, v in value.items() if not str(k).endswith('line_start_forbidden') for s in spec_texts(v, k)]
+    if isinstance(value, list):
+        return [s for v in value for s in spec_texts(v, key)]
+    return []
+
+
+def game_texts(path: str, text: str) -> list[tuple[int, str]]:
+    """ゲームの書体で描き得る文言と行番号: src の文字列と文字、メニューと画面の spec、SD へ出す名前の表。"""
+    if path.startswith('src/') and PurePosixPath(path).suffix.lower() in SOURCE:
+        found = []
+        for match in TEXTS.finditer(text):
+            if match['raw'] is not None:
+                value = match['body']
+            else:
+                value = match['text'] if match['text'] is not None else match['char']
+                value = unescape(value) if value is not None else None
+            if value is not None:
+                found.append((text.count('\n', 0, match.start()) + 1, value))
+        return found
+    if path in ('spec/menu.toml', 'spec/ui.toml'):
+        lines = text.splitlines()
+        return [(next((n for n, line in enumerate(lines, 1) if s and s.split('\n')[0] in line), 1), s)
+                for s in spec_texts(tomllib.loads(text))]
+    if path == 'spec/hidden_items.tsv':
+        return [(n, line) for n, line in enumerate(text.splitlines(), 1) if not line.startswith('#')]
+    return []
+
+
+def load_glyphs(data: bytes) -> frozenset[str]:
+    lines = data.decode('utf-8').splitlines()
+    return frozenset(''.join(line for line in lines if not line.startswith('# ')))
+
+
+def scan(path: str, data: bytes, allow: list[dict] = (), glyphs: frozenset[str] | None = None) -> list[Problem]:
     path = normalized(path)
     problems = []
 
@@ -111,6 +167,11 @@ def scan(path: str, data: bytes, allow: list[dict] = ()) -> list[Problem]:
     for n, line in enumerate(text.splitlines(), 1):
         if PERSONAL.search(line):
             add('personal-path', '個人の環境を指す絶対パスがあります', n)
+    if glyphs is not None:
+        for n, value in game_texts(path, text):
+            missing = ''.join(sorted({c for c in value if ord(c) > 0x7E and c not in glyphs}))
+            if missing:
+                add('glyph', f'ゲームの書体にあると確かめていない字: {missing}（python tools/game_glyphs.py で確かめる。無い字は言い換える）', n)
     if not path.startswith('src/') or p.suffix.lower() not in SOURCE:
         return problems
     code = TOKENS.sub(lambda m: re.sub(r'[^\n]', ' ', m.group()), text)
@@ -182,7 +243,12 @@ def main(argv: list[str] | None = None) -> int:
             allow = load_allow(read(allow_name)) if allow_name in tracked else []
         else:
             allow = load_allow(read(allow_name)) if (root / allow_name).exists() else []
-        problems = [problem for name in names for problem in scan(name, read(name), allow)]
+        if args.staged and not explicit:
+            listed = GLYPHS in git_bytes(root, 'ls-files', '-z', '--', GLYPHS).decode('utf-8').split('\0')
+        else:
+            listed = (root / GLYPHS).exists()
+        glyphs = load_glyphs(read(GLYPHS)) if listed else None
+        problems = [problem for name in names for problem in scan(name, read(name), allow, glyphs)]
     except (OSError, ValueError) as error:
         print(f'check: エラー: {error}', file=sys.stderr)
         return 2

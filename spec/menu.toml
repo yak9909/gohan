@@ -1,106 +1,5 @@
 # メニューの定義（唯一の元）。make が C++ の表と docs/menu.md を作る。
 # 階層はフォルダの [[item.item]] で書く。id は一意な名前で、階層とは関係しない。
-# 見本の項目とゲームの項目を定義する。
-
-# 既定のキーを保つために共有する組。両方を有効にすれば両方が動く。
-shared_hotkeys = [["sample.flag", "player.wall"], ["sample.hold", "items.trample"]]
-
-[[item]]
-id      = "sample"
-label   = "見本"
-desc    = "メニューの枠組みを確かめるための見本です。ゲームには関わりません。"
-control = "folder"
-
-# 状態: 効果が続く。ホットキーを付けて有効にすると待機になり、ホットキーで効果を切り替える。
-[[item.item]]
-id       = "sample.flag"
-label    = "見本のフラグ"
-desc     = "フラグを立てます。ホットキーがあれば、ホットキーで立てる・下ろす。"
-control  = "toggle"
-behavior = "state"
-hotkey   = "L+Up"
-
-# 押下中: 有効にしてから、ホットキーを押している間だけ動く。
-[[item.item]]
-id       = "sample.hold"
-label    = "見本の押下中"
-desc     = "ホットキーを押している間だけ数を数えます。"
-control  = "toggle"
-behavior = "hold"
-hotkey   = "R+A"
-
-# 実行: 1 回実行する。適用で実行（予約）し、ホットキーでは確認する。
-[[item.item]]
-id       = "sample.stamp"
-label    = "見本のスタンプ"
-desc     = "押すと 1 回だけ数を増やします。メニューでは適用で実行します。"
-control  = "action"
-behavior = "trigger"
-menu     = "on_apply"
-confirm  = "hotkey"
-hotkey   = "L+Left"
-
-# 画面: 開いて閉じる。同じ group の画面は同時に 1 つだけ。
-[[item.item]]
-id       = "sample.editor_a"
-label    = "見本の画面 A"
-desc     = "画面を開きます。もう一度で閉じます。"
-control  = "action"
-behavior = "mode"
-group    = "editor"
-
-[[item.item]]
-id       = "sample.editor_b"
-label    = "見本の画面 B"
-desc     = "A と同時には開けません。後から開いた方が前の方を閉じます。"
-control  = "action"
-behavior = "mode"
-group    = "editor"
-
-[[item.item]]
-id      = "sample.values"
-label   = "見本の値"
-desc    = "値の出どころが 2 通りあることを示します。"
-control = "folder"
-
-# 値（設定）: gohan の変数。移動方法がマス単位の間は無効。
-[[item.item.item]]
-id       = "sample.mode"
-label    = "見本の方法"
-desc     = "移動量の有効・無効を切り替えます。"
-control  = "select"
-options  = ["自由", "マス単位"]
-default  = "自由"
-
-[[item.item.item]]
-id         = "sample.amount"
-label      = "見本の量"
-desc       = "自由な動きの量です。"
-control    = "number"
-format     = "decimal1"
-default    = 5.0
-range      = [0.1, 99.9]
-step       = 0.5
-source     = "setting"
-enabled_if = "sample.mode != 'マス単位'"
-
-# 値（ゲーム）: 開いた時に 1 回読み、適用で書く。既定で固定できる（lockable = false で固定できなくする）。
-[[item.item.item]]
-id       = "sample.wallet"
-label    = "見本の所持金"
-desc     = "見本の値です。ゲームの値のかわりに見本の変数を読み書きします。"
-control  = "number"
-range    = [0, 99999]
-source   = "game"
-
-# 開発用: 開発版だけに出る。
-[[item.item.item]]
-id      = "sample.dev_note"
-label   = "見本のテスト用"
-control = "toggle"
-behavior = "state"
-dev     = true
-
 
 [[item]]
 id = "player"
@@ -300,7 +199,7 @@ behavior = "state"
 [[item.item.item]]
 id = "items.map_editor"
 label = "マップエディター"
-desc = "村のアイテムを、模様替えの画面と同じ盤面で置く・消す・選ぶ。スライドパッドで盤面、十字上下でモード、L/R で実行範囲、A で実行、Y で真ん中をスポイト、B または再実行で閉じます。プレイヤーは動けません。"
+desc = "村のアイテムを、模様替えの画面と同じ盤面で置く・消す・選ぶ。スライドパッドで盤面、十字上下でモード、L/R で実行の広さ、A で実行、Y で真ん中をスポイト、B または再実行で閉じます。プレイヤーは動けません。"
 control = "action"
 behavior = "mode"
 group = "editor"
@@ -352,14 +251,14 @@ default = 0
 [[item.item]]
 id = "items.pocket_trash"
 label = "手紙アイコン->ゴミ箱"
-desc = "持ち物の手紙ボタンをゴミ箱にします。掴んだアイテムを捨てられ、ゴミ箱を押すと全て削除／やめるを選べます。"
+desc = "持ち物の手紙ボタンをゴミ箱にします。つかんだアイテムを捨てられ、ゴミ箱を押すと全て削除／やめるを選べます。"
 control = "toggle"
 behavior = "state"
 
 [[item.item]]
 id = "items.pocket_options"
-label = "持ち物の選択肢を増やす"
-desc = "持ち物に追加する選択肢を個別に選びます。元の選択肢とやめるを残し、6行に収まる項目を表示します。"
+label = "持ち物の選べる項目を増やす"
+desc = "持ち物に追加する項目を個別に選びます。元の項目とやめるを残し、6行に収まる項目を表示します。"
 control = "multiselect"
 source = "setting"
 options = ["複製", "ラッピング", "収納する", "ローンを返す", "たべる", "じめんにおく"]
@@ -441,7 +340,7 @@ hotkey = "R+B"
 [[item.item.item]]
 id = "game.keyboard.search_view"
 label = "アイテム検索の表示"
-desc = "チャットのアイテム名検索をリスト／クローゼットで表示します。クローゼットのID検索は指定ID付近から前後へ閲覧できます。"
+desc = "チャットのアイテム名検索をリスト／クローゼットで表示します。クローゼットのID検索は指定ID付近から前後へめくれます。"
 control = "select"
 source = "setting"
 options = ["リスト", "クローゼット"]
@@ -499,7 +398,7 @@ behavior = "trigger"
 [[item.item.item.item]]
 id = "game.indoor.interior.load"
 label = "内装を読み込み"
-desc = "保存枠の内装を今の部屋へ読み込み、すぐに反映します。サイズが違う時は、範囲外の家具を削るか確認します。"
+desc = "保存枠の内装を今の部屋へ読み込み、すぐに反映します。サイズが違う時は、部屋からはみ出す家具を削るか確認します。"
 control = "action"
 behavior = "trigger"
 
@@ -635,8 +534,8 @@ dev = true
 
 [[item.item.item]]
 id = "dev.cursor.interval"
-label = "1マスの間隔"
-desc = "マスの間隔と、十字キー1回で動く量です。村の1マスは32です。"
+label = "1マスの広さ"
+desc = "マスの広さと、十字キー1回で動く量です。村の1マスは32です。"
 control = "number"
 source = "setting"
 default = 32
@@ -647,7 +546,7 @@ dev = true
 [[item.item.item]]
 id = "dev.cursor.scale"
 label = "カーソルの大きさ"
-desc = "間隔とは別の、カーソル自身の拡大率です。百分率です。"
+desc = "1マスの広さとは別の、カーソル自身の拡大率です。百分率です。"
 control = "number"
 source = "setting"
 default = 100
@@ -657,11 +556,11 @@ dev = true
 
 [[item.item.item]]
 id = "dev.cursor.stripes"
-label = "縞の向き"
-desc = "斜めは、家の模様替えで出る向きと同じです。変えると作り直します。"
+label = "しまの向き"
+desc = "ななめは、家の模様替えで出る向きと同じです。変えると作り直します。"
 control = "select"
 source = "setting"
-options = ["まっすぐ", "斜め45度"]
+options = ["まっすぐ", "ななめ45度"]
 dev = true
 
 [[item.item.item]]
@@ -900,7 +799,7 @@ dev = true
 [[item.item.item]]
 id = "dev.clone.brightness"
 label = "複製の明るさ"
-desc = "光の全部に掛けます。百分率です。"
+desc = "光の全部にかけます。百分率です。"
 control = "number"
 source = "setting"
 default = 100

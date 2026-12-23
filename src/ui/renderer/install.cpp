@@ -200,12 +200,12 @@ const char *BackgroundAllocationStatusText() {
     case BackgroundResult::HeapUnavailable: result = "ヒープを確認できない"; break;
     case BackgroundResult::InsufficientSpace: result = "常駐画像を確保できる空きがない"; break;
     case BackgroundResult::AllocateFailed: result = "失敗"; break;
-    case BackgroundResult::FlushFailed: result = "排出失敗"; break;
+    case BackgroundResult::FlushFailed: result = "書き出し失敗"; break;
     case BackgroundResult::BlockTooSmall: result = "連続した空き不足"; break;
     case BackgroundResult::BudgetExceeded: result = "常駐の予算超過"; break;
     }
     if (last.measured)
-        std::snprintf(text, sizeof(text), "全画像の常駐: %s\n確保前の空き: 合計 %u / 最大の塊 %u バイト",
+        std::snprintf(text, sizeof(text), "全画像の常駐: %s\n確保前の空き: 合計 %u / 最大の続き %u バイト",
                       result, last.freeBytes, last.largestBlock);
     else
         std::snprintf(text, sizeof(text), "全画像の常駐: %s\n確保前の空き: 未計測", result);
@@ -221,7 +221,7 @@ const char *MemoryStatusText() {
     publishedTiming.ReadIfNew(timing, timingGeneration);
     const auto &a = last.before, &b = last.after, &c = last.current;
     std::snprintf(text, sizeof(text),
-                  "描画資源のヒープ（バイト）\n確保直前: 合計 %u / 最大 %u %s\n確保直後: 合計 %u / 最大 %u %s\n現在: 合計 %u / 最大 %u %s\n字形 %u / UI（破線込み）%u / 窓 %u\n帯 %u（%u 面 × %u）\n常駐: 画像 %u / 管理分込み上限 %u / 予算 %u\nCPU用: プラグインのヒープ %u / 帯の%uコマ（常駐）%u\n別の描画命令用ヒープ: 記録列等 %u\n帯: 導入時の合成 %u us（%u コマ・プラグイン）\n帯の毎フレーム（ゲーム・コピー＋排出）us: 今 %u / 平均 %u / 最大 %u / 標本 %u\n面を更新できなかった回数 %u\n現在値は約30フレームごとに更新",
+                  "描画資源のヒープ（バイト）\n確保直前: 合計 %u / 最大 %u %s\n確保直後: 合計 %u / 最大 %u %s\n現在: 合計 %u / 最大 %u %s\n字形 %u / UI（破線込み）%u / 窓 %u\n帯 %u（%u 面 × %u）\n常駐: 画像 %u / 管理分込み上限 %u / 予算 %u\nCPU用: プラグインのヒープ %u / 帯の%uコマ（常駐）%u\n別の描画命令用ヒープ: 記録列等 %u\n帯: 導入時の合成 %u us（%u コマ・プラグイン）\n帯の毎フレーム（ゲーム・コピー＋書き出し）us: 今 %u / 平均 %u / 最大 %u / 標本 %u\n面を更新できなかった回数 %u\n現在値は約30フレームごとに更新",
                   a.freeBytes, a.largestBlock, a.measured ? "" : "未計測",
                   b.freeBytes, b.largestBlock, b.measured ? "" : "未計測",
                   c.freeBytes, c.largestBlock, c.measured ? "" : "未計測",

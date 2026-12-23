@@ -10,8 +10,8 @@ constexpr int RowX = 1, RowY = 49, RowWidth = 318, RowHeight = 19, BarRight = 27
 constexpr int TextY = 50, Pad = 4;
 // 色はキーボードの背面と、その上の明るい文字に合わせた設計値。
 constexpr std::uint32_t Panel = 0xFF522810u, Edge = 0xFF3A1D0Cu, Light = 0xFFEFFFD6u;
+constexpr std::uint32_t LightAlpha = 61; // 選んだ候補の地の濃さ
 constexpr std::uint32_t Ink = 0xFFFFF3D6u, BusyInk = 0x80FFF3D6u, Hint = 0x9EFFF3D6u;
-constexpr float LightAlpha = 61, PulseAlpha = 100;
 // 全選択は候補欄の右、左右は右上。文字の色は空白のキーと同じ。
 struct KeyShape { Key key; const char *label; unsigned scale; };
 constexpr KeyShape KeyShapes[] = {{Key::SelectAll, "全選択", TextScale},
@@ -48,11 +48,10 @@ void DrawCells(renderer::Canvas &canvas, int top) {
         return;
     }
     for (const auto &cell : current.cells) {
-        if (cell.light > 0) {
+        if (cell.lit) {
             const int left = int(std::max(cell.x, float(RowX + 1)) + 0.5f);
             const int right = int(std::min(cell.x + cell.width, float(BarRight)) + 0.5f);
-            const auto alpha = std::uint32_t(LightAlpha + PulseAlpha * std::clamp(cell.light - 1, 0.0f, 1.0f));
-            if (right > left) canvas.FillRect({left, top + 1, right - left, RowHeight - 2}, (Light << 8 >> 8) | alpha << 24);
+            if (right > left) canvas.FillRect({left, top + 1, right - left, RowHeight - 2}, (Light << 8 >> 8) | LightAlpha << 24);
         }
         DrawText(canvas, font, cell.x + Pad, top + TextY - RowY, cell.text);
     }

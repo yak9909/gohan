@@ -1,4 +1,4 @@
-// 収録している見本の spec（spec/menu.toml）と見本の処理の結び付けを、エンジンで動かして確かめる。
+// 見本の spec（fixtures/menu_sample.toml）と見本の処理の結び付けを、エンジンで動かして確かめる。
 #include "menu/engine.hpp"
 #include "menu/sample_items.hpp"
 #include "menu_ids.hpp"

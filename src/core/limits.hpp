@@ -34,7 +34,7 @@ inline constexpr std::size_t InputBlockOwners = 16;
 inline constexpr unsigned InputDeferWindowMs = 300;
 // メニュー（src/menu/）。項目数は codegen の上限と同じにする。
 inline constexpr std::size_t MenuItems = 192;
-// 通知の題と本文（UTF-8 のバイト、終端を含む）。最長はチャットコマンドの日時の誤り（104 B）。
+// 通知の題と本文（UTF-8 のバイト、終端を含む）。最長はチャットコマンドの日時の誤り（107 B）。
 inline constexpr std::size_t MenuText = 112;
 // 次の起動に残す物の形式の大きさの上限（バイト）。codegen が spec の全項目から計算した大きさがこれに収まることを検査する。
 inline constexpr std::size_t PersistBytes = 16384;

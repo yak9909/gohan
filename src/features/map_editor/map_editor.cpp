@@ -473,7 +473,7 @@ bool StepOpen() {
         if (next != side) {
             side = next;
             char text[32];
-            std::snprintf(text, sizeof(text), "実行範囲 %dx%d", next, next);
+            std::snprintf(text, sizeof(text), "実行の広さ %dx%d", next, next);
             Notify(text);
         }
     }

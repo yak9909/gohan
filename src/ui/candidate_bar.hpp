@@ -9,7 +9,7 @@ namespace gohan::ui::candidate_bar {
 struct Cell {
     float x = 0, width = 0;     // 画面での左端と幅（余白を含む）
     std::u16string_view text;   // Hide か次の Show まで有効な文字列
-    float light = 0;            // 0 は地のまま、1 は選んだ物、1 より上は決めた直後（2 が最も濃い）
+    bool lit = false;           // 選んだ物・押している物
 };
 // 自前のキー。見た目は今のキー配列の空白のキー。
 enum class Key { None, SelectAll, Left, Right };

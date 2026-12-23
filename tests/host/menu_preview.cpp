@@ -613,7 +613,7 @@ bool SettingsScene(const std::filesystem::path &directory, int index, const std:
     if (name == "settings-fixed-reorder" && !engine.RunAction(kMoney, menu::ActionKind::Reorder, 0)) return false;
     if (entry || name == "settings-erase-confirm" || name == "dialog-notice") engine.Press(key::A, 0); // 押し切るボタンの枠・消す確認
     // 機能からの質問（一番長い物）。
-    if (name == "settings-ask" && !engine.Ask({"部屋のサイズが違います。\n範囲外の家具48個を削って配置しますか？", "配置", nullptr})) return false;
+    if (name == "settings-ask" && !engine.Ask({"部屋のサイズが違います。\n部屋からはみ出す家具48個を削って配置しますか？", "配置", nullptr})) return false;
     Shell shell(engine, {});
     // 通知の重なり（確認の窓・入力の枠の下に通知が来る場面）。5 件を 40 ms ずつ入れ、下から積んで窓の所まで重ねる。
     if (name == "dialog-notice" || name == "entry-notice") {
@@ -957,6 +957,7 @@ int main(int argc, char **argv) {
     }
     if (flag_fails) gohan::menu::sample::Get().flag_fails = true;
     if (!Resources(directory) || !renderer::RendererFeature().Wire() ||
+        !gohan::features::menu_screen::BindItems(gohan::menu::sample::kBindings, gohan::menu::sample::kBindingCount) ||
         !gohan::features::menu_screen::Feature().Wire()) return 3;
     using CTRPluginFramework::Fake;
     int time, touching, x, y, toggle, capture;

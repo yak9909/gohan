@@ -4,6 +4,7 @@
 #include "core/input_block.hpp"
 #include "features/menu_screen/menu_screen.hpp"
 #include "game/lyt/renderer.hpp"
+#include "menu/sample_items.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/native_panel_input.hpp"
 #include <CTRPluginFramework.hpp>
@@ -89,6 +90,7 @@ int main() {
     assert(feature.id == "menu.screen" && feature.stage == gohan::core::ShutdownStage::Other);
     // 導入前は CTRPF のメニューを譲らない。
     assert(menu_screen::ShouldOpenCtrpfMenu());
+    assert(menu_screen::BindItems(gohan::menu::sample::kBindings, gohan::menu::sample::kBindingCount));
     assert(renderer::RendererFeature().Wire() && feature.Wire());
     // 借用で競合した場合も、次のフレームで menu と settings の枠を取る。
     auto &mutex = block::TableTestAccess::Mutex(block::Global());

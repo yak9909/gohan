@@ -192,6 +192,7 @@ void Begin(const std::string &scenario) {
         Fake::gohanFile = ValidSection();
     }
     Fake::onLoad = ProbeLoad;
+    assert(menu_screen::BindItems(menu::sample::kBindings, menu::sample::kBindingCount));
     assert(renderer::RendererFeature().Wire() && feature.Wire());
     // 読み込みは Wire の中で 1 回。毎フレームの処理の登録より前に動いた（フレームを回しても読み込みの中では動かなかった）。
     assert(Fake::gohanLoads == 1);

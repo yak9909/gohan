@@ -10,7 +10,8 @@ using namespace generated;
 using namespace tables;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
 constexpr std::size_t FileLimit = 0x80000;
-constexpr std::uint8_t Priority = 0xFF; // 最前面
+constexpr std::uint8_t Priority = 0xFF;    // 下画面は最前面
+constexpr std::uint8_t TopPriority = 0xFE; // 上画面は gohan のメニュー（0xFF）のすぐ奥。同じ値だと後から足すこちらが手前になり、開いているメニューを隠す
 constexpr unsigned FadeFrames = 5;      // 地と上画面が濃くなるまで
 struct PartSpec { const char *name; unsigned commands; const char *group; };
 constexpr PartSpec Specs[] = {
@@ -109,7 +110,7 @@ bool Screen::BuildParts() {
             return anim.Load(arc_, name);
         };
         std::snprintf(name, sizeof(name), "%s.bclyt", spec.name);
-        if (!part.layout.Build(arc_, name, spec.commands, Priority) || !load(part.in, "in") || !load(part.out, "out") ||
+        if (!part.layout.Build(arc_, name, spec.commands, i == Top ? TopPriority : Priority) || !load(part.in, "in") || !load(part.out, "out") ||
             !load(part.loop, "loop") || !part.loop.Bind(part.layout, "G_Loop"))
             return false;
         if (!heap::LayoutReserveLeft()) { // 1 枚ごとに測る。組めても、ゲームの使う空きを食い切る画面は出さない

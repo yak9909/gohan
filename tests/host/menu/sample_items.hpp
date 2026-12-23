@@ -2,7 +2,7 @@
 #include "menu/binding.hpp"
 #include <cstddef>
 
-// 見本の処理。spec/menu.toml の見本の木（sample.*）に結ぶ。ゲームには触れない。
+// 試験とプレビューの見本の処理。fixtures/menu_sample.toml の木（sample.*）に結ぶ。ゲームには触れない。
 // 5 つの振る舞い（状態・押下中・実行・画面・値）と値の 2 つの出どころ（設定・ゲーム）を 1 つずつ使う。
 namespace gohan::menu::sample {
 struct State {

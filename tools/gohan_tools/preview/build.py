@@ -27,7 +27,7 @@ def build(root: Path, directory: Path, screen: str, compiler: str | None, dev: b
                    cwd=root, check=True)
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/ui.py', '--out', str(gen)], cwd=root, check=True)
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/menu.py', '--spec', 'spec/menu.toml',
-                    '--out', str(menu_gen)], cwd=root, check=True)
+                    '--extra', 'tests/host/fixtures/menu_sample.toml', '--out', str(menu_gen)], cwd=root, check=True)
     feature_path = root / 'src/features/menu_screen/menu_screen.cpp'
     feature = feature_path
     adaptation = None
@@ -35,12 +35,11 @@ def build(root: Path, directory: Path, screen: str, compiler: str | None, dev: b
         raise ValueError('CA2 のメニューは上画面だけに描きます')
     engine = [root / 'src/menu' / (name + '.cpp') for name in (
         'engine_core', 'engine_edit', 'engine_action', 'engine_input', 'engine_view', 'engine_settings', 'engine_persist', 'persist',
-        'persist_status', 'hotkey', 'notice', 'value_text', 'surface', 'notices', 'panel', 'modal', 'action_list', 'reorder', 'shell',
-        'sample_items')]
+        'persist_status', 'hotkey', 'notice', 'value_text', 'surface', 'notices', 'panel', 'modal', 'action_list', 'reorder', 'shell')]
     # 次の起動に持ち越す物の保存の時機と写し（menu_screen の一部）。
     save = [root / 'src/features/menu_screen' / (name + '.cpp') for name in ('persist_image', 'persist_policy', 'desktop_session')]
     save += [root / 'src/menu/desktop_state.cpp', root / 'src/menu/pointer.cpp', root / 'src/menu/desktop_paint.cpp', root / 'src/menu/desktop_layout.cpp', root / 'src/menu/desktop_context.cpp', root / 'src/ui/sfx/sfx.cpp', root / 'src/menu/desktop_dialog.cpp']
-    sources = [root / 'tests/host/menu_preview.cpp', root / 'src/game/lyt/scene.cpp', root / 'src/game/lyt/key_pictures.cpp', root / 'src/game/game_font.cpp',
+    sources = [root / 'tests/host/menu_preview.cpp', root / 'tests/host/menu/sample_items.cpp', root / 'src/game/lyt/scene.cpp', root / 'src/game/lyt/key_pictures.cpp', root / 'src/game/game_font.cpp',
                feature, *save, root / 'src/ui/input/buttons.cpp', root / 'src/ui/pick_bar.cpp', root / 'src/ui/candidate_bar.cpp',
                root / 'src/ui/candidate_bar_keys.cpp',
                root / 'tests/host/input_hook_stub.cpp',
@@ -52,7 +51,7 @@ def build(root: Path, directory: Path, screen: str, compiler: str | None, dev: b
     if dev:
         flags.append('-DGOHAN_DEV=1')
     # Scene は実際のゲームの型を使う。CTRPF だけを入力・時計の代役へ向ける。
-    includes = [root / 'src', root / 'tests/host/fakes', gen, menu_gen]
+    includes = [root / 'src', root / 'tests/host/fakes', menu_gen, gen, root / 'tests/host']
     print(f'プレビュー 生成・計画: {time.perf_counter() - started:.2f} 秒', flush=True)
     objects = directory / 'obj'
     objects.mkdir(parents=True, exist_ok=True)
@@ -79,7 +78,8 @@ def build(root: Path, directory: Path, screen: str, compiler: str | None, dev: b
     # ソース・ヘッダー・定義・字形表も含む。手動の較正時に使った版を追える。
     inputs = [*sorted((root / 'src').rglob('*.cpp')), *sorted((root / 'src').rglob('*.hpp')),
               root / 'tests/host/menu_preview.cpp', root / 'tests/host/fakes/CTRPluginFramework.hpp',
-              root / 'spec/menu.toml', root / 'spec/ui.toml', gen / 'font_atlas.hpp', gen / 'font_atlas_standin.hpp', gen / 'ui_atlas.hpp',
+              root / 'tests/host/menu/sample_items.cpp', root / 'tests/host/menu/sample_items.hpp',
+              root / 'spec/menu.toml', root / 'tests/host/fixtures/menu_sample.toml', root / 'spec/ui.toml', gen / 'font_atlas.hpp', gen / 'font_atlas_standin.hpp', gen / 'ui_atlas.hpp',
               gen / 'ui_parts.hpp', gen / 'ui_values.hpp', menu_gen / 'menu_table.cpp', menu_gen / 'menu_ids.hpp']
     hashes = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
     version = subprocess.run([compiler, '--version'], capture_output=True, text=True, check=True).stdout.splitlines()[0]
