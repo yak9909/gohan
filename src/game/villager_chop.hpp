@@ -21,8 +21,9 @@ struct ChopPort {
 };
 class Chop {
   public:
-    enum class State { Idle, Equip, Walk, Face, Swing, Hit, PutAway, Felled, NoTree, NoPath, Failed, Stopped };
+    enum class State { Idle, Equip, Walk, Face, Swing, Hit, Rest, PutAway, Felled, NoTree, NoPath, Failed, Stopped };
     static constexpr unsigned MaxTrees = 8, SwingLimit = 12, WaitLimit = 300;
+    static constexpr unsigned RestFrames = 30;
 
     // repeat: 倒した後も持ち替えずに、近くに切れる木がある間は続ける。
     void Begin(bool repeat = false) { *this = {}; repeat_ = repeat; state_ = State::Equip; }
@@ -77,10 +78,13 @@ class Chop {
                 struck_ = true;
                 felled_ = port.strike(Tree()) == Strike::Felled;
             }
-            if (over) { if (felled_) Felled(port); else Swing(port); }
+            if (over) { if (felled_) Go(State::Rest); else Swing(port); }
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
         }
+        case State::Rest: // 倒れるのを、オノを持ったまま見ている
+            if (wait_ >= RestFrames) Felled(port);
+            break;
         case State::PutAway:
             if (port.held() || wait_ > WaitLimit) state_ = result_;
             break;

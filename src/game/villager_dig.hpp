@@ -20,15 +20,18 @@ struct DigPort {
     void (*effects)(Cell cell, bool buried); // 掘る動きの間、毎フレーム（土と音）
     bool (*played)();             // 頼んだアニメが済んだ
     bool (*impact)(bool buried);  // 掘れるコマを過ぎた
-    bool (*lifted)();             // 品を掲げるコマを過ぎた
+    bool (*lifted)();             // 品がスコップの先から手へ移るコマを過ぎた
     Dug (*dig_up)(Cell cell);
-    void (*show)(bool first);     // 掘り出した品を手に出す。毎フレーム
+    void (*carry)();              // 掘り出した品をスコップの先に出す。毎フレーム
+    void (*show)();               // 掘り出した品を手に出す。毎フレーム
     void (*stow)();               // 品をしまう
+    void (*stowing)(unsigned frame); // しまう間、毎フレーム
 };
 class Dig {
   public:
-    enum class State { Idle, Equip, Walk, Face, Swing, Dig, Show, Stow, PutAway, Done, NoTarget, NoPath, Failed };
+    enum class State { Idle, Equip, Walk, Face, Swing, Dig, Show, Stow, Rest, PutAway, Done, NoTarget, NoPath, Failed };
     static constexpr unsigned MaxTargets = 8, ShowFrames = 90, WaitLimit = 300; // 見せるのは 3 秒
+    static constexpr unsigned RestFrames = 30; // 済んだ後、スコップを持ったまま立っている間
 
     void Begin() { *this = {}; state_ = State::Equip; }
     void Cancel() { *this = {}; }
@@ -76,19 +79,27 @@ class Dig {
                 struck_ = true;
                 dug_ = port.dig_up(Target());
             }
-            if (dug_ == Dug::Found && (lifted_ || over || port.lifted())) { port.show(!lifted_); lifted_ = true; }
+            if (dug_ == Dug::Found) {
+                lifted_ = lifted_ || over || port.lifted();
+                if (lifted_) port.show(); else port.carry();
+            }
             if (over) {
                 if (dug_ == Dug::Found) Go(State::Show);
-                else Finish(port, dug_ == Dug::Gone ? State::Done : State::Failed);
+                else if (dug_ == Dug::Gone) Go(State::Rest);
+                else Finish(port, State::Failed);
             } else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
         }
         case State::Show:
-            if (wait_ < ShowFrames) port.show(false);
+            if (wait_ < ShowFrames) port.show();
             else { port.stow(); Go(State::Stow); }
             break;
         case State::Stow:
-            if (port.played() || wait_ > WaitLimit) Finish(port, State::Done);
+            if (port.played() || wait_ > WaitLimit) Go(State::Rest);
+            else port.stowing(wait_);
+            break;
+        case State::Rest:
+            if (wait_ >= RestFrames) Finish(port, State::Done);
             break;
         case State::PutAway:
             if (port.held() || wait_ > WaitLimit) state_ = result_;

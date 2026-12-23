@@ -109,10 +109,10 @@ void Steps() {
     for (const bool markers : {true, false}) { // コマを見逃しても、掘るのも閉じるのも 1 回だけ
         w = {}; w.markers = markers;
         assert(Grow(true) == State::Done && w.cell == 'g' && w.digs == 1 && w.closes == 1 && w.pours > 0);
-        assert(w.log == "scoop face swing dig think toss cover first can pour poured clear goal away ");
+        assert(w.log == "scoop face swing dig think toss swing cover first can pour poured clear goal away ");
         w = {}; w.markers = markers; // 埋めて出る物が目的の物なら、水はやらない
         assert(Grow(false) == State::Done && w.cell == 'f' && !w.pours);
-        assert(w.log == "scoop face swing dig think toss cover first away ");
+        assert(w.log == "scoop face swing dig think toss swing cover first away ");
     }
     w = {}; w.waits = 5; assert(Grow(true) == State::Done && w.cell == 'g');   // 頼みの枠が空くまで待つ
     w = {}; w.rock = true; assert(Grow(true) == State::NoHole && w.cell == '.'); // 掘れなければ、何も変えない
