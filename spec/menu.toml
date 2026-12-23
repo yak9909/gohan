@@ -604,6 +604,16 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+# SD の gohan/common/models/ にある「番号.bcres」を、持つ道具・かぶり物・アクセサリーのモデルとして渡す。
+[[item.item]]
+id = "dev.item.model"
+label = "アイテムのモデルを替える"
+desc = "SDカードの luma/plugins/gohan/common/models に入れた「アイテムの番号.bcres」（3359.bcres など）を、手に持つ物・かぶり物・アクセサリーのモデルとして使います。持ち替えた時から替わります。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
 # 屋外の住民の動きを預かる。
 [[item.item]]
 id = "dev.villager"

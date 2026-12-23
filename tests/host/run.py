@@ -111,6 +111,7 @@ def main() -> int:
     run(['tests/host/test_villager_walk.cpp'], 'test_villager_walk')
     run(['tests/host/test_villager_finder.cpp'], 'test_villager_finder')
     run(['tests/host/test_villager_match.cpp'], 'test_villager_match')
+    run(['tests/host/test_item_model.cpp'], 'test_item_model')
     run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')
     run(['tests/host/test_villager_drop.cpp'], 'test_villager_drop')
     run(['tests/host/test_villager_dig.cpp'], 'test_villager_dig')
