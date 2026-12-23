@@ -155,10 +155,11 @@ const Row own_row{{}, Drive, 0};
 
 // planned: PlaceFor で預かった品。unwanted: 置いている途中で取りやめになった。
 struct Job { ItemWord item, show; std::uint8_t kind = 0; Cell want; Growth growth; bool planned = false, unwanted = false; };
-// 順番待ちの仕事。x・z は、木や掘る物を探す時の「プレイヤーの所」。頼んだ時の場所を使う。
+// 順番待ちの仕事。Spot は、木や掘る物を探す時の「プレイヤーの所」。頼んだ時の場所を使う。
 enum class Work : std::uint8_t { Walk, Chop, Dig };
-struct Spot { bool known = false; float x = 0, z = 0; };
-struct Order { Work work = Work::Walk; Cell to; Spot spot; };
+struct Spot { bool known = false; Cell at; };
+// to: 歩く先か、受け持つ木や掘る物（chosen の時）。
+struct Order { Work work = Work::Walk; Cell to; Spot spot; bool chosen = false; };
 constexpr unsigned MaxOrders = 16;
 constexpr unsigned MaxUnits = 10, MaxJobs = 8, NoNumber = 0xFF;
 // 預かっている住民 1 人。
@@ -188,6 +189,8 @@ struct Unit {
     Order orders[MaxOrders];
     unsigned order_first = 0, order_count = 0;
     Spot spot;           // 今の仕事の「プレイヤーの所」
+    bool chosen = false; // 受け持つ木や掘る物が、始める前から決まっている
+    Cell goal;           // それのマス
     bool asleep = false; // 遠くにいて見えない時の動きのまま。普段の動きに起こしてから使う
     int slot = -1; // 置くと頼んだ枠
 };
@@ -207,9 +210,16 @@ constexpr unsigned ScanEvery = 30, RestFrames = 600; // 切れる木が無かっ
 struct Rest { std::uint32_t id = 0; unsigned frames = 0; };
 Rest rests[MaxUnits];
 // 預かった「このマスへ置く」。誰が受け持っているかは、住民の側の仕事を見る。
-struct Plan { Cell cell; ItemWord item; std::uint8_t tries = 0, wait = 0; bool placed = false; }; // placed: 置いた。演出が済んでマスに物が入るのを待つ
-constexpr unsigned MaxPlans = 512, PlanTries = 3, PlanWait = 60, PlanSettle = 180, PlanAlone = 300; // PlanAlone: 受け持つ住民がいないまま待つフレーム数
+struct Plan {
+    std::int8_t x, y; // 村のマスは 0〜127
+    std::uint16_t item;
+    std::uint8_t tries = 0, wait = 0;
+    bool placed = false; // 置いた。演出が済んでマスに物が入るのを待つ
+    Cell cell() const { return {x, y}; }
+};
+constexpr unsigned MaxPlans = 1024, PlanTries = 4, PlanWait = 60, PlanSettle = 180, PlanAlone = 1800; // PlanAlone: 受け持つ住民がいないまま待つフレーム数
 Plan plans[MaxPlans];
+std::uint32_t planned_cells[MapCells][MapCells / 32]; // 盤面が毎フレーム引くので、マスごとの印で先に見分ける
 unsigned plan_count = 0, plan_alone = 0, scan_plans = 0;
 // 何人かに頼んだ仕事の結果は、全員が終わってから 1 つにまとめて知らせる。
 struct Tally { unsigned running = 0, good = 0; Event last = Event::None; };
@@ -369,6 +379,12 @@ bool Free(Cell cell) {
 }
 // ほかの預かっている住民が、行き先・切る木・置く先に使っているマス。
 bool Claimed(Cell cell) {
+    for (const auto &u : units) { // 順番待ちの分は、自分の物も空けておく
+        if (!u.actor) continue;
+        for (unsigned i = 0; i < u.order_count; ++i)
+            if (const auto &order = u.orders[(u.order_first + i) % MaxOrders]; order.chosen && order.to == cell) return true;
+        if (&u != self && u.chosen && u.goal == cell && (u.chop.Busy() || u.dig.Busy())) return true;
+    }
     for (const auto &u : units)
         if (u.actor && &u != self &&
             (u.chop.Claims(cell) || u.dig.Claims(cell) || u.drop.Claims(cell) || (u.walk.Busy() && u.walk.Target() == cell))) return true;
@@ -478,33 +494,41 @@ bool Choppable(Cell tree) {
     return share_wired && !Bearing(item, plain);
 }
 // good に合うマスを、基準（住民かプレイヤー）に近い順に。
-// プレイヤーの所。正面の物を先に選ぶように、半マス前へずらす。
 Spot PlayerSpot() {
-    const auto actor = reinterpret_cast<std::uintptr_t>(player::LocalActor());
-    if (!actor) return {};
-    const float angle = float(At<const std::int16_t>(actor, 0x2E)) * (3.14159265f / 32768.0f);
-    const float *at = &At<const float>(actor, ActorPosition);
-    return {true, at[0] + 16.0f * std::sin(angle), at[2] + 16.0f * std::cos(angle)};
+    std::array<float, 3> own;
+    if (!player::Position(own)) return {};
+    return {true, ToCell(own.data())};
 }
-template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
-    const float *own = &At<const float>(self->actor, ActorPosition);
-    Spot from{true, own[0], own[2]};
-    if (near_from == NearFrom::Player)
-        if (const Spot spot = self->spot.known ? self->spot : PlayerSpot(); spot.known) from = spot;
-    const float position[3] = {from.x, 0, from.z};
-    const Cell here = ToCell(position);
-    const auto distance = [&](Cell cell) { // マスの数でなく、実際の位置から測る
-        const float x = 32.0f * float(cell.x) + 16.0f - from.x, z = 32.0f * float(cell.y) + 16.0f - from.z;
-        return x * x + z * z;
-    };
+// good に合うマスを、here に近い順に。物そのものでなく、となりの立てるマスまでの近さで比べる。
+template <class Good> unsigned NearestTo(Cell here, Cell *out, unsigned max, Good good) {
+    int ranks[MaxUnits];
+    static_assert(MaxUnits >= Places::Max);
     unsigned count = 0;
     for (int dy = -ChopRange; dy <= ChopRange; ++dy) for (int dx = -ChopRange; dx <= ChopRange; ++dx) {
-        const Cell tree{here.x + dx, here.y + dy};
-        if ((count == max && distance(tree) >= distance(out[count - 1])) || !good(tree)) continue;
+        const Cell cell{here.x + dx, here.y + dy};
+        if (!good(cell)) continue;
+        const int rank = Nearness(cell, here, port.open);
+        if (count == max && rank >= ranks[count - 1]) continue;
         unsigned at = count < max ? count++ : count - 1;
-        for (; at && distance(out[at - 1]) > distance(tree); --at) out[at] = out[at - 1];
-        out[at] = tree;
+        for (; at && ranks[at - 1] > rank; --at) { out[at] = out[at - 1]; ranks[at] = ranks[at - 1]; }
+        out[at] = cell;
+        ranks[at] = rank;
     }
+    return count;
+}
+template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
+    Cell here = port.here();
+    if (near_from == NearFrom::Player)
+        if (const Spot spot = self->spot.known ? self->spot : PlayerSpot(); spot.known) here = spot.at;
+    unsigned count = NearestTo(here, out, max, good);
+    self->chosen = self->chosen && good(self->goal); // もう片付いていたら、選び直す
+    if (!self->chosen) return count;
+    // 受け持ちの物を先頭に。
+    unsigned at = 0;
+    while (at < count && !(out[at] == self->goal)) ++at;
+    if (at == count) { if (count < max) ++count; else --at; }
+    for (; at; --at) out[at] = out[at - 1];
+    out[0] = self->goal;
     return count;
 }
 unsigned NearTrees(Cell *out, unsigned max) { return Nearest(out, max, Choppable); }
@@ -863,9 +887,22 @@ const NurturePort nurture_port{
     },
 };
 // 向く・考える・置く・待つ、の流れは、ゲームの住民が花を植える時と同じ。始めの 2 つはゲームの関数に任せ、植える所だけを頼まれた品と種別に替える。
+// 誰かが立っているか、ほかの住民が使う所か。
+bool Occupied(Cell cell) {
+    if (Claimed(cell) || reinterpret_cast<int (*)(int, int)>(PlayerOnCell)(cell.x, cell.y)) return true;
+    for (unsigned i = 0; i < body_count; ++i) if ((!self || bodies[i].object != self->actor) && bodies[i].at == cell) return true;
+    return false;
+}
+// エディターで決めたマスへ投げ入れられるか。エディターと同じで、地形は問わない。誰かが立っている間は待つ。
+bool CanThrowTo(Cell cell) {
+    if (!OnMap(cell) || Occupied(cell) || RecordAt(cell)) return false;
+    const auto *item = ItemAt(cell);
+    return item && (item->id & 0x7FFF) == ItemWord{}.id;
+}
 const DropPort drop_port{
     port,
     [](Cell cell) {
+        if (CurrentJob().planned && !CurrentJob().growth.known) return CanThrowTo(cell);
         return OnMap(cell) && !Claimed(cell) && (!CurrentJob().growth.known || CanDig(cell)) &&
                reinterpret_cast<int (*)(int, int, int, int, int)>(CanPlace)(cell.x, cell.y, RoomHere, PlaceMode(CurrentJob()), 1) != 0;
     },
@@ -887,16 +924,19 @@ const DropPort drop_port{
         const Job &job = CurrentJob();
         alignas(4) const ItemWord empty;
         self->throwing = job.kind == PlaceGrow; // 1 人の時は、頼んだ中で演出まで進む
-        if (self->throwing && Multiplayer() && AbsentPlayer() >= 0) {
-            // 普通に頼むと、相手の画面では「その場で大きくなって出る」演出と、模様を貼る音になる。自分の側だけ投げて、相手には品だけを伝える。
+        if (self->throwing && (job.planned || (Multiplayer() && AbsentPlayer() >= 0))) {
+            // 普通に頼むと、置ける地形かを見て断られる。通信中は、相手の画面では「その場で大きくなって出る」演出と、模様を貼る音になる。自分の側だけ投げて、相手には品だけを伝える。
             const auto *item = ItemAt(cell);
             if (!item || (item->id & 0x7FFF) != ItemWord{}.id || RecordAt(cell) || !RecordLeft() ||
-                reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1) { self->throwing = false; return Answer::Refused; }
+                reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1) {
+                self->throwing = false;
+                return Answer::Refused;
+            }
             const int player = reinterpret_cast<vc_A_GETONLINEPLAYERINDEX_t>(vc_A_GETONLINEPLAYERINDEX_addr)();
             const auto room = std::uint8_t(Room());
             reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
                 PlaceGrow, player, &empty, &job.item, &job.show, cell.x, cell.y, room, 0, nullptr);
-            TellReplaced({}, job.item, unsigned(player), room, cell);
+            if (Multiplayer()) TellReplaced({}, job.item, unsigned(player), room, cell);
             self->settled = true;
             WaitOf(*self) = PlantAfter;
             return Answer::Accepted;
@@ -912,6 +952,7 @@ const DropPort drop_port{
     nurture_port,
     [] { return CurrentJob().growth.known; },
     [] { return CurrentJob().growth.later; },
+    [](Cell stand) { return OnMap(stand) && Free(stand) && !Claimed(stand); },
 };
 
 // 家の前まで歩き、扉から入れる。遠くにいる時・道が無い時・通信中は、ゲームと同じく扉の動きなしで家の中にする。
@@ -1053,6 +1094,8 @@ void Begin(Unit &u, const Order &order) {
     u.walk.Cancel();
     u.walking = order.work == Work::Walk;
     u.spot = order.spot;
+    u.chosen = order.chosen;
+    u.goal = order.to;
     switch (order.work) {
     case Work::Walk: u.walk.Begin(order.to); break;
     case Work::Chop: u.chopping = true; u.chop.Begin(); break;
@@ -1065,28 +1108,38 @@ void Give(Unit &u, const Order &order) {
     if (!Working(u)) return Begin(u, order);
     u.orders[(u.order_first + u.order_count++) % MaxOrders] = order;
 }
-// 「近く」は 1 人だけ: 止めている住民、見えている住民、遠くの住民の順。その中では、待っている仕事の少ない人、近い人の順。
-bool GiveNear(Work work) {
+// 木や掘る物の仕事を配る。「近く」は 1 人だけ、「全員」は ready の全員に start(住民, 頼み) を呼ぶ。
+// 選ぶ順: 「近く」では止めている住民、見えている住民、待っている仕事の少ない住民、その中で一番近い住民。
+// 近さの基準がプレイヤーなら、先にプレイヤーに近い物を決め、その物に一番近い住民に受け持たせる。
+template <class Ready, class Start> bool Deal(Work work, Ready ready, Start start) {
     Candidate list[MaxUnits];
-    const unsigned count = Collect(list, MaxUnits);
-    const Order order{work, {}, PlayerSpot()};
-    int best = -1;
-    unsigned best_rank = 0;
-    bool any = false;
-    for (unsigned i = 0; i < count; ++i) {
-        const auto *u = list[i].unit;
-        if (u && u->homing) continue;
-        any = true;
-        if (u && u->order_count == MaxOrders) continue;
-        if (target == Target::All) {
-            if (auto *unit = Borrow(list[i])) Give(*unit, order);
-            continue;
+    const unsigned count = Collect(list, MaxUnits), wanted = target == Target::Near ? 1 : count;
+    const Spot spot = PlayerSpot();
+    Cell targets[MaxUnits];
+    unsigned target_count = 0;
+    const bool some = std::any_of(list, list + count, ready); // 頼める人がいない時は、探さない
+    if (near_from == NearFrom::Player && spot.known && some) target_count = NearestTo(spot.at, targets, wanted, work == Work::Chop ? Choppable : Diggable);
+    bool taken[MaxUnits]{}, any = false;
+    for (unsigned n = 0; n < wanted; ++n) {
+        int best = -1, best_rank = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto *u = list[i].unit;
+            if (taken[i] || !ready(list[i])) continue;
+            const int waiting = u && Working(*u) ? int(1 + u->order_count + u->count) : 0;
+            const int near = n < target_count ? Steps(targets[n], ToCell(&At<const float>(list[i].object, ActorPosition))) : int(i); // list は自分に近い順
+            const int rank = (target == Target::Near && !(u && u->kept) ? 1 << 20 : 0) + (Far(list[i]) ? 1 << 19 : 0) + (waiting << 10) + near;
+            if (best < 0 || rank < best_rank) { best = int(i); best_rank = rank; }
         }
-        const unsigned rank = (u && u->kept ? 0 : 4096) + (Far(list[i]) ? 2048 : 0) + (u && Working(*u) ? 1 + u->order_count + u->count : 0) * MaxUnits + i;
-        if (best < 0 || rank < best_rank) { best = int(i); best_rank = rank; }
+        if (best < 0) break;
+        taken[best] = any = true;
+        Order order{work, {}, spot};
+        if (n < target_count) { order.to = targets[n]; order.chosen = true; }
+        if (auto *unit = Borrow(list[best])) start(*unit, order);
     }
-    if (best >= 0) if (auto *unit = Borrow(list[best])) Give(*unit, order);
     return any;
+}
+bool GiveNear(Work work) {
+    return Deal(work, [](const Candidate &c) { return !c.unit || (!c.unit->homing && c.unit->order_count < MaxOrders); }, Give);
 }
 bool Resting(std::uint32_t id) {
     for (const auto &rest : rests) if (rest.frames && rest.id == id) return true;
@@ -1102,10 +1155,12 @@ void StepKeep() {
     if (!keep_chopping || ++scan_frames < ScanEvery) return;
     scan_frames = 0;
     if (target == Target::Near) for (const auto &u : units) if (u.keeping) return;
-    Assign([](const Candidate &c) { return Idle(c) && !Resting(At<const std::uint32_t>(c.object, ActorId)); }, [](Unit &u) {
+    Deal(Work::Chop, [](const Candidate &c) { return Idle(c) && !Resting(At<const std::uint32_t>(c.object, ActorId)); }, [](Unit &u, const Order &order) {
         if (u.walking) { Finish(walks, 0, Event::Arrived, Event::None); u.walking = false; }
         u.walk.Cancel();
-        u.spot = {};
+        u.spot = {}; // 1 本ごとに、その時のプレイヤーの所から探す
+        u.chosen = order.chosen;
+        u.goal = order.to;
         u.keeping = true;
         u.chop.Begin(true);
     });
@@ -1126,11 +1181,24 @@ Growth GrowthFor(ItemWord item) {
     });
 }
 bool Outdoors() { return reinterpret_cast<int (*)(unsigned, int)>(Room_HasFlags_addr)(OutdoorRoom, Room()) != 0; }
+std::uint32_t &PlanWord(Cell cell) { return planned_cells[cell.y][cell.x / 32]; }
 Plan *PlanAt(Cell cell) {
-    for (unsigned i = 0; i < plan_count; ++i) if (plans[i].cell == cell) return &plans[i];
+    if (!OnMap(cell) || !(PlanWord(cell) >> (cell.x & 31) & 1u)) return nullptr;
+    for (unsigned i = 0; i < plan_count; ++i) if (plans[i].cell() == cell) return &plans[i];
     return nullptr;
 }
-void RemovePlan(Plan &plan) { plan = plans[--plan_count]; }
+void AddPlan(Cell cell, std::uint16_t item) {
+    plans[plan_count++] = {std::int8_t(cell.x), std::int8_t(cell.y), item};
+    PlanWord(cell) |= 1u << (cell.x & 31);
+}
+void RemovePlan(Plan &plan) {
+    PlanWord(plan.cell()) &= ~(1u << (plan.x & 31));
+    plan = plans[--plan_count];
+}
+void ClearPlans() {
+    plan_count = 0;
+    std::memset(planned_cells, 0, sizeof(planned_cells));
+}
 Unit *Planner(Cell cell) {
     for (auto &u : units) if (u.actor && u.count && u.jobs[u.first].planned && u.jobs[u.first].want == cell) return &u;
     return nullptr;
@@ -1139,7 +1207,7 @@ bool AnyPlanner() {
     for (const auto &u : units) if (u.actor && u.count && u.jobs[u.first].planned) return true;
     return false;
 }
-bool Open(const Plan &plan) { return !plan.wait && !plan.placed && !Planner(plan.cell); }
+bool Open(const Plan &plan) { return !plan.wait && !plan.placed && !Planner(plan.cell()); }
 bool AnyOpenPlan() {
     for (unsigned i = 0; i < plan_count; ++i) if (Open(plans[i])) return true;
     return false;
@@ -1150,12 +1218,12 @@ bool GivePlan(Unit &u) {
     const Cell here = ToCell(&At<const float>(u.actor, ActorPosition));
     const Plan *best = nullptr;
     for (unsigned i = 0; i < plan_count; ++i)
-        if ((!best || Distance(plans[i].cell, here) < Distance(best->cell, here)) && Open(plans[i])) best = &plans[i];
+        if ((!best || Distance(plans[i].cell(), here) < Distance(best->cell(), here)) && Open(plans[i])) best = &plans[i];
     if (!best) return false;
     Job job;
-    job.item = job.show = best->item;
+    job.item = job.show = {best->item, 0};
     job.kind = PlaceGrow;
-    job.want = best->cell;
+    job.want = best->cell();
     job.planned = true;
     if (grow_wired) job.growth = GrowthFor(job.item);
     u.jobs[(u.first + u.count++) % MaxJobs] = job;
@@ -1163,10 +1231,11 @@ bool GivePlan(Unit &u) {
 }
 void PlaceNow(Plan &plan) {
     // 途中でやめた時に残った穴や苗は、置き換える。ほかの人が置いた物は残す。
-    const auto *left = ItemAt(plan.cell);
+    const auto *left = ItemAt(plan.cell());
     const auto id = left ? left->id & 0x7FFF : 0;
-    if (left && (id == HoleItem || (grow_wired && GrowthFor(plan.item).known && id == GrowthFor(plan.item).first.id))) field_items::Put(plan.cell.x, plan.cell.y, plan.item.id);
-    else field_items::Place(plan.cell.x, plan.cell.y, plan.item.id);
+    const auto growth = grow_wired ? GrowthFor({plan.item, 0}) : Growth{};
+    if (left && (id == HoleItem || (growth.known && id == growth.first.id))) field_items::Put(plan.x, plan.y, plan.item);
+    else field_items::Place(plan.x, plan.y, plan.item);
     RemovePlan(plan);
 }
 void SettlePlan(const Job &job, bool placed) {
@@ -1174,19 +1243,21 @@ void SettlePlan(const Job &job, bool placed) {
     auto *plan = PlanAt(job.want);
     if (!plan) return;
     if (placed) { plan->placed = true; plan->wait = PlanSettle; }
-    else if (++plan->tries >= PlanTries) PlaceNow(*plan); // 水の上や囲まれた所など。置いた物として見せているので、直接置く
+    else if (Occupied(job.want)) plan->wait = PlanWait; // 空くまで待つ。回数には入れない
+    else if (++plan->tries >= PlanTries) PlaceNow(*plan); // 海の沖など、投げても届かない所。置いた物として見せているので、直接置く
     else plan->wait = PlanWait;
 }
 void StepPlans() {
     if (!plan_count) return;
     if (!Outdoors()) {
         Post(Event::PlansLost, plan_count);
-        plan_count = 0;
+        ClearPlans();
         return;
     }
     for (unsigned i = plan_count; i--;) {
         if (plans[i].wait) --plans[i].wait;
-        if (const auto *item = ItemAt(plans[i].cell); plans[i].placed && (!plans[i].wait || (item && (item->id & 0x7FFF) != ItemWord{}.id))) RemovePlan(plans[i]);
+        if (!plans[i].placed) continue;
+        if (const auto *item = ItemAt(plans[i].cell()); (!plans[i].wait || (item && (item->id & 0x7FFF) != ItemWord{}.id))) RemovePlan(plans[i]);
     }
     if (!plan_count) return;
     bool working = false;
@@ -1441,12 +1512,12 @@ bool PlaceFor(int x, int y, std::uint16_t item) {
     constexpr std::uint16_t MyDesign = 0x9D; // 模様の番号が要るので、住民には置けない
     if (!drop_on || item == MyDesign || !OnMap({x, y}) || PlanAt({x, y}) || plan_count == MaxPlans || !Outdoors()) return false;
     if (Candidate any[1]; !plan_count && !Collect(any, 1)) return false;
-    plans[plan_count++] = {{x, y}, {item, 0}};
+    AddPlan({x, y}, item);
     return true;
 }
 bool Planned(int x, int y, std::uint32_t &value) {
     const auto *plan = PlanAt({x, y});
-    if (plan) value = plan->item.id;
+    if (plan) value = plan->item;
     return plan != nullptr;
 }
 bool Unplan(int x, int y) {
@@ -1611,7 +1682,7 @@ void Shutdown() {
     pocket_trash::SetGroundDrop(nullptr);
     batch.Shutdown();
     keep_chopping = drop_on = false;
-    plan_count = 0;
+    ClearPlans();
     // 表が gohan のメモリを指したまま終わると、次の更新で落ちる。
     for (auto &u : units) {
         if (!u.actor) continue;

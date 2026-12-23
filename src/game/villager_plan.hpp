@@ -1,6 +1,7 @@
 #pragma once
 #include "game/villager_walk.hpp"
 #include <cstdint>
+#include <initializer_list>
 
 // 住民の仕事の、ゲームに触らない計算: 近いマスの順、オノの打数、通信の知らせの形。PC で試験する。
 namespace gohan::game::villager {
@@ -19,6 +20,20 @@ constexpr Cell Nearby(Cell center, int index) {
     default: return {center.x - ring, center.y + ring - step};
     }
 }
+// 上下左右に何マス分か。
+constexpr int Steps(Cell a, Cell b) { return (a.x > b.x ? a.x - b.x : b.x - a.x) + (a.y > b.y ? a.y - b.y : b.y - a.y); }
+// 対象のとなりの 4 マスのうち、立てる所までの一番短い Steps。どこにも立てなければ Unreachable。
+constexpr int Unreachable = 1023;
+template <class Open> constexpr int Approach(Cell target, Cell from, Open open) {
+    int best = Unreachable;
+    for (const Cell side : {Cell{0, 1}, Cell{-1, 0}, Cell{1, 0}, Cell{0, -1}}) {
+        const Cell cell{target.x + side.x, target.y + side.y};
+        if (const int steps = Steps(cell, from); steps < best && open(cell)) best = steps;
+    }
+    return best;
+}
+// 近い順に並べる値。となりのマスまで、対象のマスまで、の順に比べる。
+template <class Open> constexpr int Nearness(Cell target, Cell from, Open open) { return Approach(target, from, open) * 256 + Steps(target, from); }
 constexpr int Distance(Cell a, Cell b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
 
 // 木ごとの打数は、村の内側（16 マス目から、横 80 マス）を 2 ビットずつ詰めた表にある。
