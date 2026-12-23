@@ -22,23 +22,27 @@ constexpr std::uint32_t HolderStride = 276, AllocatorStride = 8, Allocator = 4;
 // 資源の入れ物の中の、ファイルの読み込み。
 constexpr std::uint32_t Request = 28, RequestHeap = 204, RequestData = 208, RequestSize = 212, RequestChunk = 220, RequestDone = 224, RequestAlign = 228, RequestState = 232;
 constexpr std::uint8_t Loaded = 3;
-constexpr std::uint32_t HeapParent = 36, HeapAllocate = 24, HeapLargest = 64; // 後の 2 つは仮想表の中
+constexpr std::uint32_t HeapAllocate = 24, HeapLargest = 64; // 後の 2 つは仮想表の中
 constexpr Address SetPlace = 0x004EA070; // 頂点と画像の置き場所を決める
 constexpr Address WornPart = 0x0076A2E4, ItemKind = 0x00311938, InTable = 0x002FCB40, IsMiiMask = 0x0076BBFC, IsDesign = 0x0076A390, HasDesign = 0x0076A1FC;
-constexpr Address SharedLuts[] = {0x00AA91A0, 0x00A123BC}; // プレイヤーとアイテムの、共有の LUT の入れ物
+constexpr Address SharedLuts[] = {0x00A123BC, 0x00AA91A0}; // アイテムとプレイヤーの、共有の LUT の入れ物
 constexpr CodeCheck Checks[] = {{0x00270C38, 32, 0x599A78E2}, {0x00270E98, 32, 0xA5FFD7A6}, {0x0023D0E4, 32, 0xCD106384}, {0x0023D528, 32, 0xAC1DD213},
                                 {0x006BDDD0, 32, 0x3B10D9E1}, {0x006C0338, 32, 0xE4968B55}, {0x00569BA0, 32, 0xA0AA56C4}, {0x00139574, 32, 0x298B20B3},
                                 {generated::GpuCache_QueueFlushRange_addr, 32, 0xB19D3837}, {WornPart, 32, 0xA0100795}, {ItemKind, 32, 0x34A2CB78},
                                 {InTable, 32, 0x72C36017}, {IsMiiMask, 32, 0xCA716A9D}, {IsDesign, 32, 0x9140A0A4}, {HasDesign, 32, 0x07F3006D}};
-constexpr std::uint32_t Alignment = 128, KeepFree = 96 * 1024; // KeepFree: 親の置き場に、ほかの物のために残す分
-constexpr std::uint32_t ToolExtra = 3072;                      // 道具だけが置き場に作る、アニメと光の分
+constexpr std::uint32_t Alignment = 128;
+// ゲーム全体の置き場から借りる時に、連続で残す分。場面の始めは、この後にまだ多くの物が読まれる。
+constexpr std::uint32_t KeepFree = 256 * 1024, KeepFreeAtStart = 512 * 1024, MaxBorrowed = 384 * 1024;
+constexpr std::uint32_t ToolExtra = 8 * 1024; // 道具だけが置き場に作る、アニメと光の分
 constexpr int PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
 
 core::SpinMutex mutex;
 std::vector<Model> models;
 bool wired = false;
-Address given[24]{}; // 渡した中身の番地。古い物から上書きする
-unsigned given_next = 0;
+// 渡した中身。読み込みの欄がまだ同じ番地を指している間は、ゲームが使っている。
+struct Given { Address request = 0, data = 0; std::uint32_t borrowed = 0; };
+Given given[24]{};
+bool Live(const Given &g) { return g.request && memory::Readable(g.request, RequestState + 1) && At<const std::uint32_t>(g.request, RequestData) == g.data; }
 struct Note { Trouble trouble; std::uint16_t id; };
 Note notes[8];
 unsigned note_count = 0;
@@ -57,7 +61,7 @@ bool WillLoad(Bank bank, const ItemWord *item) {
     if (bank == Tool) return Value(WornPart, item) == PartTool;
     return !Ask(IsMiiMask, item);
 }
-void Give(Bank bank, Address holder, Address heap, const ItemWord *item) {
+void Give(Bank bank, bool start, Address holder, Address heap, const ItemWord *item) {
     const auto request = holder + Request;
     if (At<const std::uint8_t>(request, RequestState) || At<const std::uint32_t>(holder, 4) || !memory::IsHeapPointer(heap)) return; // もう読み始めている
     const auto model = std::find_if(models.begin(), models.end(), [&](const Model &m) { return m.id == (item->id & 0x7FFF); });
@@ -65,16 +69,22 @@ void Give(Bank bank, Address holder, Address heap, const ItemWord *item) {
     const auto &report = model->report;
     if (bank == Tool) { // 道具は、種類で決まったアニメを確かめずに付ける
         const int kind = Value(ItemKind, item);
-        if (!report.skeletal || (kind == KindTwoModels && report.models < 2) || (kind == KindMaterialAnim && !report.material_anims)) return Post(Trouble::WrongKind, model->id);
+        if (!report.skeletal || report.player_lut || (kind == KindTwoModels && report.models < 2) || (kind == KindMaterialAnim && !report.material_anims)) return Post(Trouble::WrongKind, model->id);
     }
     const auto size = std::uint32_t(model->file.size), need = report.need + (bank == Tool ? ToolExtra : 0);
-    // 組み立ては、元からある部品の置き場で行う。ファイルは、入るならその親へ置く。返すのは、ゲームの後始末がここで書く置き場へ行う。
+    // 組み立ては、部品の置き場で行う。ファイルも入ればそこへ置き、入らなければゲーム全体の置き場から借りる（部品の置き場の親は、ちょうどの大きさで空きが無い）。
+    // 返すのは、ゲームの後始末がここで書く置き場へ行う。
     const std::uint32_t room = Largest(heap);
     if (room < need) return Post(Trouble::NoRoom, model->id);
-    Address owner = At<const std::uint32_t>(heap, HeapParent);
-    if (!memory::IsHeapPointer(owner) || Largest(owner) < size + KeepFree) {
-        if (room < need + size + Alignment) return Post(Trouble::NoRoom, model->id);
-        owner = heap;
+    auto *entry = std::find_if(std::begin(given), std::end(given), [](const Given &g) { return !Live(g); });
+    if (entry == std::end(given)) return Post(Trouble::NoRoom, model->id);
+    Address owner = heap;
+    if (room < need + size + Alignment) {
+        std::uint32_t borrowed = 0;
+        for (const auto &g : given) if (Live(g)) borrowed += g.borrowed;
+        owner = At<const std::uint32_t>(generated::g_ParentHeap_addr, 0);
+        if (!memory::IsHeapPointer(owner) || At<const std::uint32_t>(owner, 0) != generated::vtbl_sead_ExpHeap_addr || borrowed + size > MaxBorrowed ||
+            Largest(owner) < size + (start ? KeepFreeAtStart : KeepFree)) return Post(Trouble::NoRoom, model->id);
     }
     const auto data = reinterpret_cast<Address (*)(Address, std::uint32_t, int)>(At<const std::uint32_t>(At<const std::uint32_t>(owner, 0), HeapAllocate))(owner, size, Alignment);
     if (!data) return Post(Trouble::NoRoom, model->id);
@@ -87,13 +97,18 @@ void Give(Bank bank, Address holder, Address heap, const ItemWord *item) {
     At<std::uint8_t>(request, RequestState + 1) = At<std::uint8_t>(request, RequestState + 2) = 0;
     reinterpret_cast<void (*)(Address)>(At<const std::uint32_t>(At<const std::uint32_t>(request, 0), 8))(request); // 読み終わりの知らせ
     At<std::uint8_t>(request, RequestState) = Loaded;
-    given[given_next++ % std::size(given)] = data;
+    *entry = {request, data, owner == heap ? 0 : size};
 }
+// 待たずに取る。ゲームのスレッドどうしが、同じコアで待ち合うと止まる。
+struct Try {
+    const bool held = mutex.TryLock();
+    ~Try() { if (held) mutex.Unlock(); }
+};
 template <Bank Which, bool First> int Enter(Address bank, const ItemWord *item, unsigned slot) {
     {
-        core::LockGuard lock(mutex);
         const unsigned at = slot < 2 ? slot : 0;
-        if (!models.empty()) Give(Which, bank + banks[Which].holder + HolderStride * at, At<const std::uint32_t>(bank + Allocator + AllocatorStride * at, 4), item);
+        // 待たない。入れ替えの最中なら、今回は元のモデルのまま。
+        if (const Try lock; lock.held && !models.empty()) Give(Which, First, bank + banks[Which].holder + HolderStride * at, At<const std::uint32_t>(bank + Allocator + AllocatorStride * at, 4), item);
     }
     return reinterpret_cast<int (*)(Address, const ItemWord *, unsigned)>(First ? banks[Which].first : banks[Which].load)(bank, item, slot);
 }
@@ -106,7 +121,8 @@ PatchSet patches(NativePatchMemory(), words);
 // 部品ごとの VRAM は数 KB しか無く、ゲームは足りない時を調べずに書き込む。渡した物は、読んだ場所のまま使わせる。
 __attribute__((noinline)) int Place(Address holder, unsigned images, unsigned vertices, unsigned indices) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
-    if (const auto data = At<const std::uint32_t>(holder, 8); data && std::find(std::begin(given), std::end(given), data) != std::end(given)) {
+    const auto data = At<const std::uint32_t>(holder, 8);
+    if (data && std::any_of(std::begin(given), std::end(given), [&](const Given &g) { return g.data == data && g.request == holder + Request; })) {
         constexpr unsigned InPlace = 0x10000;
         return hook.OriginalFunction<int>(holder, InPlace, InPlace, InPlace);
     }
@@ -115,14 +131,15 @@ __attribute__((noinline)) int Place(Address holder, unsigned images, unsigned ve
 const HookSpec hooks[] = {{{SetPlace, 32, 0xB3F9991A}, reinterpret_cast<Address>(Place), HookKind::Mitm}};
 HookBatch batch(NativeHookBackend(), hooks);
 
-bool SharedLut(const char *file, const char *table) {
-    for (const auto holder : SharedLuts) {
-        const auto data = At<const std::uint32_t>(holder, 8);
+// 1 = アイテムの側、2 = プレイヤーの側だけ。道具の組み立ては、プレイヤーの側を見ない。
+int SharedLut(const char *file, const char *table) {
+    for (int i = 0; i < 2; ++i) {
+        const auto data = At<const std::uint32_t>(SharedLuts[i], 8);
         if (!memory::Readable(data, 0x20)) continue;
         const auto size = At<const std::uint32_t>(data, 0x0C);
-        if (memory::Readable(data, size) && Cgfx(reinterpret_cast<const std::uint8_t *>(data), size).HasLut(file, table)) return true;
+        if (memory::Readable(data, size) && Cgfx(reinterpret_cast<const std::uint8_t *>(data), size).HasLut(file, table)) return i + 1;
     }
-    return false;
+    return 0;
 }
 } // namespace
 
@@ -133,24 +150,20 @@ Result Wire() {
 void Inspect(Model &model) { model.report = Check(model.file.data.get(), model.file.size, SharedLut); }
 Result Use(std::vector<Model> next) {
     if (!wired) return Result::Unsupported;
-    if (next.empty()) {
-        const auto result = patches.Set(false);
-        core::LockGuard lock(mutex);
-        models.swap(next);
-        return result;
-    }
+    const bool on = !next.empty();
+    if (!on) if (const auto result = patches.Set(false); result != Result::Ok) return result;
     {
-        core::LockGuard lock(mutex);
+        const Try lock;
+        if (!lock.held) return Result::NotReady; // 読み込みの最中。もう一度頼んでもらう
         models.swap(next);
     }
-    const auto result = patches.Set(true);
-    if (result != Result::Ok) { core::LockGuard lock(mutex); models.clear(); }
-    return result;
+    if (!on) return Result::Ok;
+    return patches.Set(true); // 失敗したら、差し替えの入口が無いので、持っているだけになる
 }
 bool Active() { return patches.IsApplied(); }
 bool Take(Trouble &trouble, std::uint16_t &id) {
-    core::LockGuard lock(mutex);
-    if (!note_count) return false;
+    const Try lock;
+    if (!lock.held || !note_count) return false;
     trouble = notes[--note_count].trouble;
     id = notes[note_count].id;
     return true;
@@ -158,8 +171,7 @@ bool Take(Trouble &trouble, std::uint16_t &id) {
 void Shutdown() {
     patches.Shutdown();
     batch.Shutdown();
-    core::LockGuard lock(mutex);
-    models.clear();
+    if (const Try lock; lock.held) models.clear(); // 止めた間なので、持ち主を待たない
 }
 } // namespace gohan::game::item_model
 #endif

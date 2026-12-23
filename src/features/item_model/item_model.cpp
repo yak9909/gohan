@@ -69,7 +69,7 @@ void Done(void *context) {
     if (job->skipped) menu::PostText(Title, (std::to_string(job->skipped) + "個は、読めないか大きすぎるので使いません").c_str(), true);
     const auto count = good.size();
     if (!count) { on = false; menu::PostText(Title, "使えるファイルがありません", true); return; }
-    if (swap::Use(std::move(good)) != game::Result::Ok) { on = false; menu::PostText(Title, "モデルを替えられません", true); return; }
+    if (swap::Use(std::move(good)) != game::Result::Ok) { swap::Use({}); on = false; menu::PostText(Title, "モデルを替えられません", true); return; }
     menu::PostText(Title, (std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
 }
 menu::Result Set(bool value) {

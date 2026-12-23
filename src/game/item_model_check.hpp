@@ -1,7 +1,9 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 
 // SD から読んだ bcres を、ゲームに渡す前に調べる。ゲームの組み立ては中身を疑わないので、欠けた物や足りないメモリは描画で落ちる。
 // 番号はファイルの先頭からの位置。欄の値は、その欄からの相対。
@@ -9,6 +11,7 @@ namespace gohan::game::item_model {
 struct Report {
     const char *problem = nullptr; // 使えない理由。nullptr なら使える
     bool skeletal = false;
+    bool player_lut = false; // プレイヤーの側の共有の LUT が要る
     unsigned models = 0, meshes = 0, materials = 0, shapes = 0, bones = 0, material_anims = 0;
     std::uint32_t need = 0; // 組み立てに使うメモリの上限（ファイル本体は別）
 };
@@ -22,17 +25,23 @@ class Cgfx {
         if (Fits(at, 4)) std::memcpy(&v, data_ + at, 4);
         return v;
     }
-    // 相対をたどる。0 か、ファイルの外なら 0。
+    unsigned Byte(std::size_t at) const { return Fits(at, 1) ? data_[at] : 0; }
+    unsigned Half(std::size_t at) const { return Byte(at) | Byte(at + 1) << 8; }
+    // 相対をたどる。0 か、4 の倍数でない所・ファイルの外なら 0。後の方は Broken に残る（ゲームは、0 でなければ疑わずにたどる）。
     std::size_t Follow(std::size_t at) const {
         const auto step = static_cast<std::int32_t>(Word(at));
         if (!step) return 0;
         const auto to = static_cast<long long>(at) + step;
-        return to > 0 && Fits(static_cast<std::size_t>(to), 4) ? static_cast<std::size_t>(to) : 0;
+        if (to > 0 && !(to & 3) && Fits(static_cast<std::size_t>(to), 4)) return static_cast<std::size_t>(to);
+        broken_ = true;
+        return 0;
     }
-    const char *Text(std::size_t at) const { // 終わりの 0 まで中にある時だけ
-        const auto start = Follow(at);
-        return start && std::memchr(data_ + start, 0, size_ - start) ? reinterpret_cast<const char *>(data_ + start) : nullptr;
+    const char *Text(std::size_t at) const { // 終わりの 0 まで中にある時だけ。文字は 4 の倍数でない所からも始まる
+        const auto start = static_cast<long long>(at) + static_cast<std::int32_t>(Word(at));
+        if (!Word(at) || start <= 0 || !Fits(static_cast<std::size_t>(start), 1)) return nullptr;
+        return std::memchr(data_ + start, 0, size_ - std::size_t(start)) ? reinterpret_cast<const char *>(data_ + start) : nullptr;
     }
+    bool Broken() const { return broken_; }
     struct Dictionary { std::size_t at = 0; unsigned count = 0; bool ok = true; };
     // field: 個数の欄。次の語が辞書への相対。
     Dictionary Dict(std::size_t field) const {
@@ -45,8 +54,22 @@ class Cgfx {
     }
     const char *Name(const Dictionary &d, unsigned i) const { return Text(d.at + 0x1C + 16 * i + 8); }
     std::size_t Value(const Dictionary &d, unsigned i) const { return Follow(d.at + 0x1C + 16 * i + 12); }
+    // ゲームと同じ、木をたどる探し方。順に比べると、木のこわれた辞書を見落とす。
     std::size_t Find(const Dictionary &d, const char *name) const {
-        if (d.ok && name) for (unsigned i = 0; i < d.count; ++i) if (const char *n = Name(d, i); n && !std::strcmp(n, name)) return Value(d, i);
+        if (!d.ok || !d.count || !name) return 0;
+        const auto length = std::strlen(name);
+        const auto node = [&](unsigned i) { return d.at + 0x0C + 16 * std::size_t(i); }; // 0 番は根
+        const auto next = [&](unsigned i, bool right) { return Word(node(i) + 4) >> (right ? 16 : 0) & 0xFFFF; };
+        unsigned from = 0, to = next(0, false);
+        for (unsigned steps = 0; to <= d.count && steps <= d.count; ++steps) {
+            const auto bit = Word(node(to));
+            if (Word(node(from)) <= bit) {
+                const char *found = to ? Name(d, to - 1) : nullptr;
+                return found && !std::strcmp(found, name) ? Value(d, to - 1) : 0;
+            }
+            from = to;
+            to = next(to, bit / 8 < length && (static_cast<unsigned char>(name[bit / 8]) >> (bit & 7) & 1));
+        }
         return 0;
     }
     // LUT の辞書に、この名前の表があるか。
@@ -59,7 +82,9 @@ class Cgfx {
   private:
     const std::uint8_t *data_;
     std::size_t size_;
+    mutable bool broken_ = false;
 };
+constexpr unsigned MaxUsage = 8; // 頂点の値の用途の番号
 constexpr unsigned MaxMeshes = 16, MaxMaterials = 8, MaxBones = 32;
 
 // 組み立てに使う量。元のモデル 778 本を組み立てて測った値を、どれも上回るように決めた。
@@ -67,7 +92,47 @@ constexpr std::uint32_t Need(unsigned meshes, unsigned materials, unsigned shape
     return 2600 + 420 * shapes + 200 * meshes + 620 * materials + 280 * bones + (skeletal ? 900 : 0);
 }
 
-// shared_lut(ファイル名, 表の名前): ゲームが共有で読んでいる LUT にあるか。
+// アニメを付けるための一覧。ゲームは、書いてある名前の材質や骨が無いと落ちる。
+inline bool GroupsFit(const Cgfx &f, std::size_t model, const Cgfx::Dictionary &materials, const Cgfx::Dictionary &bones, unsigned meshes) {
+    const auto groups = f.Dict(model + 40), nodes = f.Dict(model + 204);
+    if (!groups.ok || !nodes.ok || groups.count > 8) return false;
+    for (unsigned g = 0; g < groups.count; ++g) {
+        const auto group = f.Value(groups, g);
+        if (!group || !f.Name(groups, g) || f.Word(group) != 0x80000000) return false;
+        const auto members = f.Dict(group + 16);
+        const unsigned operations = f.Word(group + 24);
+        const auto list = operations ? f.Follow(group + 28) : 0;
+        if (!members.ok || operations > 16 || (operations && (!list || !f.Fits(list, 4 * operations)))) return false;
+        for (unsigned i = 0; i < members.count; ++i) {
+            const auto member = f.Value(members, i);
+            if (!member || !f.Fits(member, 36) || f.Word(member + 24) || f.Word(member + 12) >= (operations ? operations : 1u)) return false;
+            const auto offset = f.Word(member + 8), type = f.Word(member + 16);
+            constexpr std::uint32_t Forms[] = {0x40000000, 0x08000000, 0, 0x20000000, 0, 0x80000000, 0x10000000, 0x01000000, 0x00080000}; // 0 = 元のモデルに無い種類
+            if (type >= std::size(Forms) || !Forms[type] || f.Word(member) != Forms[type]) return false;
+            switch (type) {
+            case 0: // 骨
+                if (!f.Find(bones, f.Text(member + 28))) return false;
+                break;
+            case 1: case 3: case 5: // 材質の中の値
+                if (const auto material = f.Find(materials, f.Text(member + 28)); !material || offset >= 0x400 || f.Word(member + 20) > 16 ||
+                    (type != 1 && f.Word(member + 32) > 2) || (type == 3 && !f.Follow(material + 628 + 4 * f.Word(member + 32)))) return false;
+                break;
+            case 6: // モデルの表示
+                if (f.Word(member + 20) > 1) return false;
+                break;
+            case 7: // メッシュの表示
+                if (f.Word(member + 28) >= meshes || offset >= 0x100) return false;
+                break;
+            case 8: // 名前つきのメッシュの表示
+                if (!f.Find(nodes, f.Text(member + 28))) return false;
+                break;
+            default: return false;
+            }
+        }
+    }
+    return true;
+}
+// shared_lut(ファイル名, 表の名前): ゲームが共有で読んでいる LUT にあるか。0 = 無い、1 = アイテムの側、2 = プレイヤーの側だけ。
 template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t size, SharedLut shared_lut) {
     Report r;
     const auto bad = [&](const char *why) { r.problem = why; return r; };
@@ -98,12 +163,15 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
         if (!materials.ok || !meshes || !shapes || !materials.count) return bad("形か材質がありません");
         if (meshes > MaxMeshes || shapes > MaxMeshes || materials.count > MaxMaterials) return bad("メッシュは16、材質は8までです");
         unsigned bones = 0;
+        Cgfx::Dictionary bone_names;
         if (skeletal) {
             const auto skeleton = f.Follow(m + 224);
             const auto dict = skeleton ? f.Dict(skeleton + 24) : Cgfx::Dictionary{};
             if (!skeleton || !dict.ok || !dict.count) return bad("骨がありません");
             if (dict.count > MaxBones) return bad("骨は32本までです");
             bones = dict.count;
+            bone_names = dict;
+            for (unsigned i = 0; i < bones; ++i) if (!f.Value(dict, i) || !f.Name(dict, i)) return bad("骨がこわれています");
         }
         const auto mesh_list = f.Follow(m + 184), shape_list = f.Follow(m + 200);
         if (!mesh_list || !shape_list || !f.Fits(mesh_list, 4 * meshes) || !f.Fits(shape_list, 4 * shapes)) return bad("形の一覧がこわれています");
@@ -117,6 +185,25 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
             const unsigned sets = f.Word(shape + 44), streams = f.Word(shape + 56);
             const auto set_list = f.Follow(shape + 48), stream_list = f.Follow(shape + 60);
             if (!sets || !streams || sets > 64 || streams > 16 || !set_list || !stream_list) return bad("頂点がありません");
+            unsigned vertices = 0x10000; // 面の番号は 16 ビットまで
+            for (unsigned k = 0; k < streams; ++k) {
+                const auto stream = f.Follow(stream_list + 4 * k);
+                if (!stream) return bad("頂点の一覧がこわれています");
+                if (f.Word(stream) == 0x80000000) { // 全部の頂点で同じ値の物は、中身を持たない
+                    if (f.Word(stream + 4) > MaxUsage || f.Word(stream + 8) != 1) return bad("頂点の一覧がこわれています");
+                    continue;
+                }
+                const unsigned stride = f.Word(stream + 36);
+                if (f.Word(stream) != 0x40000002 || f.Word(stream + 8) != 2 || !stride || stride > 255) return bad("使えない種類の頂点です");
+                vertices = std::min(vertices, unsigned(f.Word(stream + 20) / stride));
+                if (const auto bytes = f.Follow(stream + 24); !bytes || !f.Fits(bytes, f.Word(stream + 20))) return bad("頂点の中身が足りません");
+                const unsigned parts = f.Word(stream + 40);
+                const auto part_list = f.Follow(stream + 44);
+                if (!parts || parts > 16 || !part_list) return bad("頂点の一覧がこわれています");
+                for (unsigned q = 0; q < parts; ++q)
+                    if (const auto part = f.Follow(part_list + 4 * q); !part || f.Word(part) != 0x40000001 || f.Word(part + 4) > MaxUsage ||
+                        (f.Word(part + 36) != 5126 && f.Word(part + 36) - 5120 > 2) || f.Word(part + 40) - 1 > 3 || f.Word(part + 48) >= stride) return bad("頂点の一覧がこわれています");
+            }
             for (unsigned k = 0; k < sets; ++k) {
                 const auto set = f.Follow(set_list + 4 * k);
                 const auto primitives = set ? f.Follow(set + 16) : 0;
@@ -132,15 +219,12 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                     for (unsigned b = 0; b < buffers; ++b) {
                         const auto buffer = f.Follow(list + 4 * b);
                         const auto indices = buffer ? f.Follow(buffer + 12) : 0;
-                        if (!indices || !f.Fits(indices, f.Word(buffer + 8))) return bad("面の中身が足りません");
+                        const auto bytes = buffer ? f.Word(buffer + 8) : 0, format = buffer ? f.Word(buffer) : 0;
+                        if (!indices || !f.Fits(indices, bytes) || (format != 5121 && format != 5123)) return bad("面の中身が足りません");
+                        for (std::size_t at = 0; at + (format == 5123) < bytes; at += format == 5123 ? 2 : 1)
+                            if ((format == 5123 ? f.Half(indices + at) : f.Byte(indices + at)) >= vertices) return bad("面の番号が、頂点の数を超えています");
                     }
                 }
-            }
-            for (unsigned k = 0; k < streams; ++k) {
-                const auto stream = f.Follow(stream_list + 4 * k);
-                if (!stream) return bad("頂点の一覧がこわれています");
-                if (f.Word(stream) != 0x40000002) continue; // 全部の頂点で同じ値の物は、中身を持たない
-                if (const auto bytes = f.Follow(stream + 24); !bytes || !f.Fits(bytes, f.Word(stream + 20))) return bad("頂点の中身が足りません");
             }
         }
         for (unsigned i = 0; i < materials.count; ++i) {
@@ -150,25 +234,38 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 const auto mapper = f.Follow(material + 628 + 4 * k);
                 if (!mapper) continue;
                 const auto texture = f.Follow(mapper + 8);
-                if (!texture) return bad("材質の画像がありません");
-                if (f.Word(texture) == 0x20000004 && !f.Find(textures, f.Text(texture + 24))) return bad("材質の使う画像が、ファイルに入っていません");
+                if (!texture || !f.Follow(mapper + 12)) return bad("材質の画像がありません");
+                if (f.Word(texture) != 0x20000004 || f.Word(texture + 28)) return bad("材質の画像の書き方が合いません");
+                if (!f.Find(textures, f.Text(texture + 24))) return bad("材質の使う画像が、ファイルに入っていません");
             }
+            // ゲームは共通のシェーダーを名前で探し、無ければ描く時に落ちる。
+            const auto shader = f.Follow(material + 644);
+            const char *shader_name = shader ? f.Text(shader + 24) : nullptr;
+            if (!shader || f.Word(shader) != 0x80000001 || f.Word(shader + 28) || !shader_name || std::strcmp(shader_name, "DefaultShader") || f.Word(material + 652) || f.Word(material + 656))
+                return bad("シェーダーは DefaultShader だけが使えます");
             const auto lighting = f.Follow(material + 648);
             const auto tables = lighting ? f.Follow(lighting + 40) : 0;
             for (unsigned k = 0; tables && k < 6; ++k) {
                 const auto item = f.Follow(tables + 4 * k);
                 const auto reference = item ? f.Follow(item + 8) : 0;
-                if (!reference || f.Word(reference) != 0x40000000) continue;
+                if (!item) continue;
+                if (!reference || f.Word(reference) != 0x40000000 || f.Word(reference + 12)) return bad("光の表（LUT）の書き方が合いません");
                 const char *file = f.Text(reference + 4), *table = f.Text(reference + 8);
-                if (!file || !table || (!f.HasLut(file, table) && !shared_lut(file, table))) return bad("材質の使う光の表（LUT）が見つかりません");
+                if (!file || !table) return bad("光の表（LUT）の書き方が合いません");
+                if (f.HasLut(file, table)) continue;
+                const int where = shared_lut(file, table);
+                if (!where) return bad("材質の使う光の表（LUT）が見つかりません");
+                r.player_lut = r.player_lut || where == 2;
             }
         }
+        if (!GroupsFit(f, m, materials, bone_names, meshes)) return bad("アニメの一覧が、材質や骨の名前と合いません");
         if (!n) { // ゲームが使うのは、はじめのモデル
             r.skeletal = skeletal;
             r.meshes = meshes; r.materials = materials.count; r.shapes = shapes; r.bones = bones;
         }
         r.need += Need(meshes, materials.count, shapes, bones, skeletal);
     }
+    if (f.Broken()) return bad("中の番地がこわれています");
     return r;
 }
 } // namespace gohan::game::item_model
