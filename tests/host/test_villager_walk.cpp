@@ -17,7 +17,7 @@ const WalkPort port{
     [] { return w.moving; },
     [] { ++w.stops; w.moving = false; w.left = 0; },
     [] { return w.left == 0; },
-    [] { ++w.keeps; },
+    [] { ++w.keeps; assert(!(w.stepping == w.to)); }, // 最後のマスへは、続ける印を立てず、ゲームに減速させる
     [] { return w.busy; },
     [](Cell to) { ++w.paths; w.to = to; return w.road; },
     [] { return w.here; },

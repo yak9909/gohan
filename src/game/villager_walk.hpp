@@ -44,10 +44,17 @@ class Walk {
             if (!port.path(to_)) return Finish(port, State::NoPath);
             state_ = State::Walking;
         }
-        if (!port.step_done()) { port.keep_going(); return state_; }
+        if (!port.step_done()) {
+            // 続ける印がある間は減速しない。最後のマスへ向かう間は立てず、ゲームに速さを落として立ち止まらせる。
+            if (heading_ != to_) port.keep_going();
+            return state_;
+        }
         if (port.here() == to_) return Finish(port, State::Arrived); // 先に見る。経路の終わりは「次が無い」と区別できない
         Cell to;
-        if (port.next(to) && port.go(to)) return state_;
+        if (port.next(to) && port.go(to)) {
+            heading_ = to;
+            return state_;
+        }
         // 途中で道がふさがった。立ち止まって引き直す。
         if (++retries_ > RetryLimit) return Finish(port, State::Stuck);
         port.stop();
@@ -61,7 +68,7 @@ class Walk {
         return state_ = state;
     }
     State state_ = State::Idle;
-    Cell to_;
+    Cell to_, heading_{-1, -1}; // heading_ は今向かっているマス
     unsigned frames_ = 0, retries_ = 0, wait_ = 0;
 };
 } // namespace gohan::game::villager
