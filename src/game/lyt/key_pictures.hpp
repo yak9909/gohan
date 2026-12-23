@@ -34,7 +34,7 @@ class KeyPictures {
     Flush flush_ = nullptr;
     Physical physical_ = nullptr;
     bool ready_ = false;
-    generated::NwLytTexMap maps_[Count]{};
+    alignas(8) generated::NwLytTexMap maps_[Count]{};
 };
 KeyPictures &SharedKeyPictures();
 } // namespace gohan::game::lyt

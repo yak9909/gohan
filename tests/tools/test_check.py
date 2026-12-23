@@ -243,3 +243,16 @@ def test_glyph_list_is_read_by_main(tmp_path):
 
 def test_repository_has_glyph_list():
     assert len(check.load_glyphs((Path(__file__).resolve().parents[2] / check.GLYPHS).read_bytes())) > 100
+
+
+def test_game_types_held_by_value_need_alignment():
+    types = check.load_game_types(b'struct Handle;\nstruct Handle\n{\n  int x;\n};\nstruct Rect\n{\n};\n')
+    assert types == {'Handle', 'Rect'}
+
+    def lines(code):
+        return [p.line for p in check.scan('src/game/a.cpp', code.encode(), (), None, types) if p.rule == 'game-value']
+    assert lines('struct S {\n    bool used;\n    Handle fresh{}, old{};\n};') == [3]
+    assert lines('generated::Rect r;\nconst Handle h{1};\nHandle many[2]{};\nif (x) { Rect q; }') == [1, 2, 3, 4]
+    assert lines('using Own = generated::Handle;\nOwn own;') == [2]
+    assert not lines('alignas(8) Handle h{};\nalignas(8) const Rect r{};\nHandle *p = nullptr;\nHandle &r = *p;\n'
+                     'void F(const Handle &h, Rect *r);\nstruct Handle;\n// Handle h;\nreturn Handle{};')

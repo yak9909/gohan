@@ -52,9 +52,9 @@ inline constexpr TextPlan Plan = MakeTextPlan();
 inline constexpr unsigned MaxGlyphs = 896;
 
 struct SharedVariable {
-    generated::NwLytTexMap map;
-    generated::NwLytTexSrt srt;
-    generated::NwLytTexCoordGen coordinateGen;
+    alignas(4) generated::NwLytTexMap map;
+    alignas(4) generated::NwLytTexSrt srt;
+    alignas(4) generated::NwLytTexCoordGen coordinateGen;
 };
 struct FontObjects {
     Aligned<generated::NwFontResFont> resFont[2];
@@ -101,8 +101,8 @@ class Scene {
     Aligned<SharedVariable> keyShared_[2];
     generated::NwLytPicture *KeyPicture(ScreenObjects &screen, Screen which, unsigned index, const Command &command);
 #ifdef __3DS__
-    generated::NwLytPaneVtable streamingPictureTable_;
-    generated::NwLytPaneVtable scissorTable_;
+    alignas(8) generated::NwLytPaneVtable streamingPictureTable_;
+    alignas(8) generated::NwLytPaneVtable scissorTable_;
 #endif
     // シザーを切り替える Pane（scissor_pane.hpp）。切り抜きの区間の始めと終わりに 1 つずつ使う。
     static constexpr unsigned ScissorPanes = 16;

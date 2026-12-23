@@ -37,6 +37,9 @@ inline AcnlPlayerSave *OwnSave() {
     return memory::Readable(reinterpret_cast<std::uintptr_t>(save), sizeof(AcnlPlayerSave)) ? save : nullptr;
 }
 inline bool IsBoy(const AcnlPlayerSave &save) { return !(save.gender_flags & 1u); }
+static_assert(offsetof(AcnlPlayerSave, look) == 4 && offsetof(AcnlPlayerSave, gender_flags) == 21946 && offsetof(AcnlPlayerSave, mii_mask_flags) == 22286);
+static_assert(offsetof(PlayerHeadSlot, swap_count) == 36 && offsetof(PlayerHeadSlot, loading) == 60 && offsetof(PlayerHeadSlot, loaded_keys) == 64 &&
+              offsetof(PlayerHeadSlot, face_slot_a) == 668 && offsetof(PlayerHeadSlot, face_slot_b) == 672);
 inline constexpr unsigned ActorModel = 436; // プレイヤーの実体の中の PlayerModel
 inline PlayerModel &Model(void *actor) { return *reinterpret_cast<PlayerModel *>(static_cast<std::uint8_t *>(actor) + ActorModel); }
 static_assert(sizeof(PlayerModel) == 624 && offsetof(PlayerModel, body_node) == 120 && offsetof(PlayerModel, head) == 348 &&

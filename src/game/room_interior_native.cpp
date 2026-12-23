@@ -34,7 +34,7 @@ bool GetShape(const layout::Record &r, layout::Shape &out) {
     if (!param || !CALL(ItemParam_HasFurnitureActorFamily)(param)) return false;
     out.wall = CALL(ItemParam_IsWallMountedFurniture)(param) != 0;
     out.supports = CALL(FurnitureItem_CanSupportFurniture)(item) != 0;
-    AcnlFurnitureFootprint_F016 footprint{};
+    alignas(8) AcnlFurnitureFootprint_F016 footprint{};
     CALL(FurnitureFootprint_Init)(&footprint, item, r.rotation);
     out.count = CALL(FurnitureFootprint_GetCellCount)(&footprint);
     if (!out.count || out.count > layout::MaxCells) return false;
@@ -126,7 +126,7 @@ class Native {
         });
     }
     bool Spawn(const layout::Record &r) {
-        NativeRecord record{};
+        alignas(8) NativeRecord record{};
         if (CALL(Room_TryPutFurnitureAt)(&record, r.x, r.z, r.rotation, furniture_actor::Native(r.item), r.layer, -1, -1, 0, 0)) return false;
         record.requestKind = 0; // 部屋に入った時と同じ出し方（置く動きを付けない）
         record.reserved[0] = record.reserved[1] = record.reserved[2] = 0;

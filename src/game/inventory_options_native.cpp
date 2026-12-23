@@ -94,7 +94,7 @@ void RunKind(BsMenuItem *screen, Kind kind) {
         return;
     }
     case RepayLoan: {
-        ItemID bag; SetWord(bag, item);
+        alignas(8) ItemID bag; SetWord(bag, item);
         if (Category(bag) != BellBagCategory || !EncryptedValue::ChecksumValid(player->loan) ||
             !EncryptedValue::ChecksumValid(player->bank)) return;
         const auto money = CALL(Item_GetSellPrice)(&bag);

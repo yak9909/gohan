@@ -23,7 +23,7 @@ class Arc {
   private:
     friend class ArcLayout;
     bool Register();
-    generated::ArcResAccReader reader_{};
+    alignas(8) generated::ArcResAccReader reader_{};
     generated::SsysMaAllocator *owner_ = nullptr;
     void *copy_ = nullptr;
     heap::TailBlock tail_;
@@ -45,7 +45,7 @@ class ArcLayout {
     generated::SsysMaLayoutNode *Node() { return made_ ? &node_ : nullptr; }
     bool Ready() const { return built_; }
   private:
-    generated::SsysMaLayoutNode node_{};
+    alignas(8) generated::SsysMaLayoutNode node_{};
     std::vector<std::uint8_t> data_;
     Arc *arc_ = nullptr;
     generated::SsysMaLayoutMgr *manager_ = nullptr;
@@ -65,7 +65,7 @@ class InOut {
     bool Done() const;
     void Reset(); // Layout より先に外す。
   private:
-    generated::UiAnim anim_[2]{};
+    alignas(8) generated::UiAnim anim_[2]{};
     generated::SsysMaLayoutNode *layout_ = nullptr;
     void *group_ = nullptr;
     unsigned made_ = 0;

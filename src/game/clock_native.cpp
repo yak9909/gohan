@@ -36,7 +36,7 @@ bool Read(Date &out) {
 }
 bool Write(const Date &d) {
     if (!ready) return false;
-    GohanNativeDate date{d.year, d.month, d.day, d.weekday, d.hour, d.minute, d.second, d.millis};
+    alignas(8) GohanNativeDate date{d.year, d.month, d.day, d.weekday, d.hour, d.minute, d.second, d.millis};
     CALL(Time_SetFromDate)(&date);
     reinterpret_cast<void (*)()>(Time_StoreToSave_addr)();
     return true;

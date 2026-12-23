@@ -120,7 +120,7 @@ class MapBoard final : public PanelContent {
     lyt::ArcLayout board_;
     lyt::InOut motion_;
     generated::NwLytPane *room_ = nullptr;
-    generated::UiAnim anims_[Anims]{};
+    alignas(8) generated::UiAnim anims_[Anims]{};
     bool anims_made_ = false;
     std::unique_ptr<Chip[]> chips_;
     unsigned made_ = 0;

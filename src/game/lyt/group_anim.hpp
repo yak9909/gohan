@@ -25,7 +25,7 @@ class GroupAnim {
     bool Loaded() const { return made_; }
     void Reset(); // Layout より先に外す。
   private:
-    generated::UiAnim anim_{};
+    alignas(8) generated::UiAnim anim_{};
     generated::SsysMaLayoutNode *layout_ = nullptr;
     void *group_ = nullptr, *second_ = nullptr;
     bool made_ = false, hold_ = false;

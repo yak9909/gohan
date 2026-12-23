@@ -123,7 +123,7 @@ bool BuildParts() {
                                      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(trash.Layout().Node()))};
     reinterpret_cast<void (*)(Group *, const std::uint32_t *)>(DragIconGroup_Setup_addr)(OwnGroup(), setup);
     OwnGroup()->can_start_drag = 0; // ゴミ箱自身は掴めない。押すことと品を受け取ることは残す
-    AcnlButtonNodeSetupF011 button{};
+    alignas(8) AcnlButtonNodeSetupF011 button{};
     button.hit_pane = trash.HitPane();
     button.index = ShortcutNone;
     CALL(ButtonActionNode_SetPanes)(node_storage, &button);
@@ -160,10 +160,10 @@ void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
     background->draw_info.flags = saved | ForceMatrix;
     CALL(vc_ACSYSTEM_DATA2)(background);
     background->draw_info.flags = saved;
-    AcnlUiRectF005 rect;
+    alignas(8) AcnlUiRectF005 rect;
     CALL(nwlyt_Pane_GetLocalRect)(&rect, letter_hit);
-    const AcnlUiPoint3F005 middle{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f, 0.0f};
-    AcnlUiPoint3F005 world;
+    alignas(8) const AcnlUiPoint3F005 middle{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f, 0.0f};
+    alignas(8) AcnlUiPoint3F005 world;
     CALL(Mtx34_TransformPoint)(&world, reinterpret_cast<const AcnlUiMtx34F005 *>(&letter_hit->global_mtx), &middle);
     center_x = world.x;
     center_y = world.y;

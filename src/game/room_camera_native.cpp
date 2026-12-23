@@ -99,7 +99,7 @@ void EnsureContext(const Camera *camera) {
     applied = input_seen = false;
 }
 void ApplyProfile(Camera *camera, const rules::Profile &profile) {
-    RoomCameraProfile20 value;
+    alignas(8) RoomCameraProfile20 value;
     std::memcpy(&value, &profile, sizeof(value));
     CALL(CameraGame_ApplyProfile)(camera, &value);
 }
@@ -107,7 +107,7 @@ void ApplyProfile(Camera *camera, const rules::Profile &profile) {
 void RestoreNativeProfile(Camera *camera) {
     const auto *ids = camera->profileIds;
     if (!memory::Readable(reinterpret_cast<std::uintptr_t>(ids), 3)) return;
-    RoomCameraProfile20 value;
+    alignas(8) RoomCameraProfile20 value;
     CALL(CameraGame_CopyProfileWithYaw)(
         camera, &value, ids[camera->verticalIndex < 3 ? camera->verticalIndex : 1], nullptr);
     CALL(CameraGame_ApplyProfile)(camera, &value);

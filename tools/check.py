@@ -19,7 +19,7 @@ LAYERS = {
     'menu': {'game', 'core'},
     'features': {'ui', 'world', 'menu', 'game', 'core'},
 }
-RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency', 'glyph'}
+RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency', 'glyph', 'game-value'}
 GLYPHS = 'tools/game_glyphs.txt'  # ゲームの書体に字形があると確かめた字。足すのは tools/game_glyphs.py だけ
 PERSONAL = re.compile(
     r'(?i)(?:\b[A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\s\\/]+|'
@@ -40,6 +40,9 @@ TEXTS = re.compile(
     r'"(?P<text>(?:\\.|[^"\\\n])*)"|\'(?P<char>\\[uUx][0-9A-Fa-f]+|\\.|[^\'\\\n])\'', re.DOTALL
 )
 ESCAPE = re.compile(r'\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|((?:\\x[0-9A-Fa-f]{2})+)|\\.', re.DOTALL)
+
+GAME_TYPES = 'src/game/generated/api.hpp'
+ALIAS = re.compile(r'\busing\s+(\w+)\s*=\s*(?:\w+::)*(\w+)\s*;')
 
 
 @dataclass(frozen=True)
@@ -137,12 +140,28 @@ def game_texts(path: str, text: str) -> list[tuple[int, str]]:
     return []
 
 
+def load_game_types(data: bytes) -> frozenset[str]:
+    return frozenset(re.findall(r'^struct (\w+)\s*\{?$', data.decode('utf-8'), re.MULTILINE))
+
+
+def unaligned_values(code: str, types: frozenset[str]) -> list[tuple[int, str]]:
+    """ゲームの型を、境界を書かずに値で持つ宣言。ゲームの型はすき間なしで定義してあり、置き場所が 4 の倍数にならないことがある。"""
+    names = set(types) | {m[1] for m in ALIAS.finditer(code) if m[2] in types}
+    found = []
+    for match in re.finditer(r'(?:^|[;{}(])[ \t]*((?:(?:static|const|constexpr|inline|mutable|alignas\(\d+\))\s+)*)(?:\w+::)*(\w+)\s+(\w+)\s*(?:\[[^\]\n]*\]\s*)*[;{=,]',
+                             code, re.MULTILINE):
+        if match[2] in names and 'alignas' not in match[1] and match[3] not in ('final',):
+            found.append((code.count('\n', 0, match.start(2)) + 1, match[2]))
+    return found
+
+
 def load_glyphs(data: bytes) -> frozenset[str]:
     lines = data.decode('utf-8').splitlines()
     return frozenset(''.join(line for line in lines if not line.startswith('# ')))
 
 
-def scan(path: str, data: bytes, allow: list[dict] = (), glyphs: frozenset[str] | None = None) -> list[Problem]:
+def scan(path: str, data: bytes, allow: list[dict] = (), glyphs: frozenset[str] | None = None,
+         types: frozenset[str] = frozenset()) -> list[Problem]:
     path = normalized(path)
     problems = []
 
@@ -193,6 +212,9 @@ def scan(path: str, data: bytes, allow: list[dict] = (), glyphs: frozenset[str] 
         for match in HEX.finditer(code):
             if 0x00100000 <= int(match[1].replace("'", ''), 16) <= 0x3FFFFFFF:
                 add('address', '番地らしい数値は src/game に集めてください', code.count('\n', 0, match.start()) + 1)
+    if types and path != GAME_TYPES:
+        for n, name in unaligned_values(code, types):
+            add('game-value', f'ゲームの型 {name} を値で持つ時は alignas(8) を付けてください（ゲームの命令は揃っていない番地で落ちる）', n)
     if source_layer != 'core':
         for match in CONCURRENCY.finditer(code):
             add('concurrency', 'スレッド間の受け渡しは core の部品を使ってください', code.count('\n', 0, match.start()) + 1)
@@ -243,12 +265,14 @@ def main(argv: list[str] | None = None) -> int:
             allow = load_allow(read(allow_name)) if allow_name in tracked else []
         else:
             allow = load_allow(read(allow_name)) if (root / allow_name).exists() else []
-        if args.staged and not explicit:
-            listed = GLYPHS in git_bytes(root, 'ls-files', '-z', '--', GLYPHS).decode('utf-8').split('\0')
-        else:
-            listed = (root / GLYPHS).exists()
-        glyphs = load_glyphs(read(GLYPHS)) if listed else None
-        problems = [problem for name in names for problem in scan(name, read(name), allow, glyphs)]
+        def present(name: str) -> bool:
+            if args.staged and not explicit:
+                return name in git_bytes(root, 'ls-files', '-z', '--', name).decode('utf-8').split('\0')
+            return (root / name).exists()
+
+        glyphs = load_glyphs(read(GLYPHS)) if present(GLYPHS) else None
+        types = load_game_types(read(GAME_TYPES)) if present(GAME_TYPES) else frozenset()
+        problems = [problem for name in names for problem in scan(name, read(name), allow, glyphs, types)]
     except (OSError, ValueError) as error:
         print(f'check: エラー: {error}', file=sys.stderr)
         return 2

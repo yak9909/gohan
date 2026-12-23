@@ -4,7 +4,7 @@
 
 namespace gohan::game {
 std::array<std::uint8_t, 40> EncodeNativeTouch(const NativeTouch &v) {
-    generated::AcnlTouchState t{};
+    alignas(8) generated::AcnlTouchState t{};
     t.held = v.down; t.changed = v.changed;
     t.raw_x = v.raw_x; t.raw_y = v.raw_y;
     t.start_x = v.start_x; t.start_y = v.start_y;

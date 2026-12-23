@@ -180,8 +180,8 @@ bool Place(std::uint16_t id, bool wall) {
     if (!origin.valid || origin.scene != Scene() || origin.room != Room()) return false;
     const auto bounds = RoomBounds();
     const bool player_present = player::LocalActor() != nullptr;
-    const ItemID item{id, 0};
-    Record record{};
+    alignas(8) const ItemID item{id, 0};
+    alignas(8) Record record{};
     const auto spot = wall
         ? rules::SearchWall(origin.x, origin.z, bounds, VisibleWalls(),
                             [&](int x, int z, unsigned rotation) { return Try(record, item, x, z, rotation, player_present); })
@@ -191,11 +191,11 @@ bool Place(std::uint16_t id, bool wall) {
 bool PlaceCopy(std::uint16_t id, std::uint16_t flags, unsigned rotation, int x, int z) {
     const auto editor = module::Editor();
     if (rotation > 3 || !CanPlace(editor)) return false;
-    const ItemID item{id, std::uint16_t(flags & 0x3FFF)};
+    alignas(8) const ItemID item{id, std::uint16_t(flags & 0x3FFF)};
     const auto *param = CALL(ItemParam_GetRecord)(&item);
     if (!param) return false;
     const auto bounds = RoomBounds();
-    Record record{};
+    alignas(8) Record record{};
     const auto spot = CALL(ItemParam_IsWallMountedFurniture)(param)
         ? rules::SearchWall(x, z, bounds, 1u << rotation,
                             [&](int cx, int cz, unsigned wall) { return wall == rotation && Try(record, item, cx, cz, wall, false); })
@@ -259,7 +259,7 @@ std::uintptr_t OfflineRoomData() { return wired && Offline() ? OwnRoomData() : 0
 bool HasBothSurfaces() { return HasSurface(false) && HasSurface(true); }
 bool SurfaceAvailable() { return wired && OwnRoomData() && (HasSurface(false) || HasSurface(true)); }
 bool SetSurface(std::uint16_t id, bool floor) {
-    const ItemID item{id, 0};
+    alignas(8) const ItemID item{id, 0};
     const auto data = wired ? OwnRoomData() : 0;
     if (!data || !HasSurface(floor) || CALL(Item_GetParamCategory)(&item) != unsigned(floor ? SurfaceFloor : SurfaceWall)) return false;
     // ゲーム自身の貼り替え（音と通信も）。

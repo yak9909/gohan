@@ -76,8 +76,8 @@ void CatalogContent::Drag(void *scroll) {
     }
     const auto *touch = reinterpret_cast<const AcnlTouchState *>(g_TouchState_addr);
     if (!CALL(Touch_IsDragHoldReady)(touch)) return;
-    const AcnlUiPoint2 pixels{float(touch->start_x), float(touch->start_y)};
-    AcnlUiPoint2 start{}, now{};
+    alignas(8) const AcnlUiPoint2 pixels{float(touch->start_x), float(touch->start_y)};
+    alignas(8) AcnlUiPoint2 start{}, now{};
     CALL(Layout_TransformTouchPixelsToLocal)(&s->layout, &pixels, &start);
     CALL(Layout_TransformTouchPixelsToLocal)(&s->layout, CALL(GameInput_GetTouchPixelPosition)(), &now);
     const float point[] = {HalfDrag(start.x, now.x), HalfDrag(start.y, now.y)};

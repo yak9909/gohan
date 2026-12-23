@@ -187,7 +187,7 @@ bool MapBoard::BuildBoard() {
     if (!motion_.Load(board_, arc_, "chip_room_00_in.bclan", "chip_room_00_out.bclan"))
         return Fail("chip_room_00 の部品がありません");
     // 部屋の大きさを 8×8 に焼く（結ぶ → フレーム → 計算 → 外す）。
-    UiAnim kind{};
+    alignas(8) UiAnim kind{};
     CALL(UiAnim_Ctor)(&kind);
     const bool loaded = CALL(UiAnim_Load)(&kind, "chip_room_00_kind.bclan", arc_.Reader());
     if (loaded) {
