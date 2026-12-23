@@ -1,5 +1,6 @@
 #pragma once
 #include "game/choice_window.hpp"
+#include "game/generated/api.hpp"
 #include "game/patch_set.hpp"
 
 // 持ち物の画面の手紙のボタンを、ハッピーホームデザイナーのゴミ箱に置き換える。
@@ -20,5 +21,8 @@ struct Output {
 };
 // 毎フレーム、ゲームのスレッドから。
 Output Step(const Input &);
+// 品を引いて地面へ落とした時に、ゲームより先に呼ぶ。引き受けたら true（ゲームには渡さない）。ゴミ箱が OFF でも効く。
+using GroundDrop = bool (*)(generated::BsMenuItem *screen, unsigned slot);
+void SetGroundDrop(GroundDrop handler);
 void Shutdown();
 } // namespace gohan::game::pocket_trash

@@ -597,18 +597,27 @@ control = "action"
 behavior = "trigger"
 dev = true
 
-# 屋外の住民 1 人の動きを預かる。
+# 屋外の住民の動きを預かる。
 [[item.item]]
 id = "dev.villager"
 label = "住民を動かす"
-desc = "村の外にいる住民を1人預かって、止めたり歩かせたりします。通信中は使えません。"
+desc = "村の外にいる住民を預かって、止めたり歩かせたりします。"
 control = "folder"
 dev = true
 
 [[item.item.item]]
+id = "dev.villager.target"
+label = "対象"
+desc = "下の項目で動かす住民です。「近く」は一番近い1人、「全員」は外にいる住民みんなです。"
+control = "select"
+source = "setting"
+options = ["近く", "全員"]
+dev = true
+
+[[item.item.item]]
 id = "dev.villager.hold"
-label = "近くの住民を止める"
-desc = "一番近い住民をその場に止めます。OFFにすると、普段の動きに戻ります。"
+label = "住民を止める"
+desc = "対象の住民をその場に止めます。OFFにすると、普段の動きに戻ります。"
 control = "toggle"
 behavior = "state"
 persist = false
@@ -617,7 +626,7 @@ dev = true
 [[item.item.item]]
 id = "dev.villager.walk"
 label = "指定のマスへ歩かせる"
-desc = "止めた住民を、グリッドカーソルの左上のマスへ歩かせます。カーソルを出していなければ今の足元のマスなので、歩き終わるまでに離れてください。"
+desc = "止めた住民を、グリッドカーソルの左上のマスへ歩かせます。2人目からは近くのマスへ行きます。カーソルを出していなければ今の足元のマスなので、歩き終わるまでに離れてください。"
 control = "action"
 behavior = "trigger"
 dev = true
@@ -625,9 +634,27 @@ dev = true
 [[item.item.item]]
 id = "dev.villager.chop"
 label = "近くの木を切らせる"
-desc = "住民がオノに持ち替えて、近くの切れる木まで歩き、1本切り倒します。止めた住民がいなければ、一番近い住民が切ります。切った木は元に戻りません。"
+desc = "対象の住民がオノに持ち替えて、近くの切れる木まで歩き、1人1本ずつ切り倒します。同じ木には行きません。切った木は元に戻りません。"
 control = "action"
 behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.keep"
+label = "木を切り続けさせる"
+desc = "ONの間、対象の住民が近くの木を切り続けます。近くに切れる木が無くなった住民は、しばらく普段の動きに戻ります。切った木は元に戻りません。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.drop"
+label = "代わりに落とさせる"
+desc = "ONの間、持ち物から地面に置こうとしたアイテムを、対象の住民が代わりに置きに行きます。持ち物のアイテムは減りません。場所が空いていなければ、近くに置きます。"
+control = "toggle"
+behavior = "state"
+persist = false
 dev = true
 
 [[item.item.item]]

@@ -40,7 +40,9 @@ constexpr std::uint16_t EmptyItem = 0x7FFE;
 constexpr unsigned RetryFrames = 30, RetireFrames = 3;
 constexpr std::uint32_t SoundOver = 0x0100080B, SoundThrow = 0x01000962, SoundDeleteAll = 0x01000393;
 
+constexpr int GroundTarget = 18; // 落とし先の番号: 地面
 bool wired = false, enabled = false;
+GroundDrop ground_drop = nullptr;
 HhdTrash trash;
 ConfirmChoice confirm;
 bool choosing = false, build_failed = false;
@@ -173,6 +175,13 @@ void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
 // ---- フック ----
 __attribute__((noinline)) int WaitInput(Screen *screen) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (ground_drop && screen == ActivePocketScreen()) {
+        auto *control = &screen->drag_icon_control;
+        auto *ends = reinterpret_cast<AcnlDragEndpointsF008 *>(control);
+        if (CALL(ButtonActionControl_IsDecided)(control) && control->source && control->target && !IsOwn(control->target) &&
+            CALL(DragIconControl_GetTargetIndex)(ends) == GroundTarget &&
+            ground_drop(screen, static_cast<unsigned>(CALL(DragIconControl_GetSourceIndex)(ends)))) return 0;
+    }
     if (linked && screen == linked && screen == ActivePocketScreen()) {
         auto *control = &screen->drag_icon_control;
         const bool decided = CALL(ButtonActionControl_IsDecided)(control);
@@ -257,6 +266,7 @@ Result Wire() {
     wired = result == Result::Ok;
     return result;
 }
+void SetGroundDrop(GroundDrop handler) { ground_drop = handler; }
 void Enable(bool on) {
     enabled = on && wired;
     build_failed = false;
