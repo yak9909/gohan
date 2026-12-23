@@ -174,6 +174,7 @@ unsigned body_count = 0;
 bool wired = false, chop_wired = false, share_wired = false, drop_wired = false, home_wired = false, dig_wired = false;
 bool keep_chopping = false, drop_on = false;
 Target target = Target::Near;
+NearFrom near_from = NearFrom::Villager;
 unsigned scan_frames = 0;
 constexpr unsigned ScanEvery = 30, RestFrames = 600; // 切れる木が無かった住民は、しばらく普段の動きに戻す
 struct Rest { std::uint32_t id = 0; unsigned frames = 0; };
@@ -430,9 +431,10 @@ bool Choppable(Cell tree) {
     alignas(4) ItemWord plain;
     return share_wired && !Bearing(item, plain);
 }
-// good に合うマスを、近い順に。
+// good に合うマスを、基準（住民かプレイヤー）に近い順に。
 template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
-    const Cell here = port.here();
+    Cell here = port.here();
+    if (std::array<float, 3> own; near_from == NearFrom::Player && player::Position(own)) here = ToCell(own.data());
     const auto distance = [&](Cell cell) { return (cell.x - here.x) * (cell.x - here.x) + (cell.y - here.y) * (cell.y - here.y); };
     unsigned count = 0;
     for (int dy = -ChopRange; dy <= ChopRange; ++dy) for (int dx = -ChopRange; dx <= ChopRange; ++dx) {
@@ -979,6 +981,7 @@ Result Wire() {
     dig_wired = chop_wired && VerifyNative(DigChecks);
     return wired ? Result::Ok : Result::Unsupported;
 }
+void SetNearFrom(NearFrom value) { near_from = value; }
 void SetTarget(Target value) {
     target = value;
     if (value == Target::All || !keep_chopping) return;

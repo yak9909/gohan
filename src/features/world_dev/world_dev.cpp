@@ -254,6 +254,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorColour, menu::Trigger{.run = NextColour}),
     GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
     GOHAN_ITEM(menu::MenuId::DevVillagerTarget, menu::SettingValue{.applied = [](s32 v) { game::villager::SetTarget(v ? game::villager::Target::All : game::villager::Target::Near); }}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerNear, menu::SettingValue{.applied = [](s32 v) { game::villager::SetNearFrom(v ? game::villager::NearFrom::Player : game::villager::NearFrom::Villager); }}),
     GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
