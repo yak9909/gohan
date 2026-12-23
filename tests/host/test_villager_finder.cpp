@@ -90,6 +90,11 @@ void Choices() {
     places = {};
     places.targets[0] = {50, 15}; places.targets[1] = {60, 5}; places.count = 2;
     assert(Choose(places, true) == Places::Result::Found && places.Target() == (Cell{50, 15}));
+    // 先の物が道探しの範囲より遠くても、後の近い物を先に選ばない。
+    places = {};
+    places.targets[0] = {90, 5}; places.targets[1] = {60, 5}; places.count = 2;
+    assert(Choose(places, true) == Places::Result::Found && places.Target() == (Cell{90, 5}));
+    assert(Choose(places) == Places::Result::Found && places.Target() == (Cell{60, 5}));
 }
 void Walking() {
     // 広い範囲の道は、ゲームの経路を使わず、まっすぐ着く。

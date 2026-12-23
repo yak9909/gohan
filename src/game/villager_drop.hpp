@@ -24,7 +24,9 @@ class Drop {
     static constexpr int Rings = 4;
     static constexpr unsigned TryLimit = 12, WaitLimit = 300;
 
-    void Begin(Cell want) { *this = {}; want_ = want; state_ = State::Choose; }
+    // exact: 言われたマスだけに置く。ふさがっていても、近くへ替えない。
+    void Begin(Cell want, bool exact = false) { *this = {}; want_ = want; rings_ = exact ? 0 : Rings; state_ = State::Choose; }
+    bool Untouched() const { return state_ < State::Face; } // まだマスに何もしていない
     void Cancel() { *this = {}; }
     const Walk &Walking() const { return walk_; }
     State Get() const { return state_; }
@@ -87,7 +89,7 @@ class Drop {
     void Choose(const DropPort &port) {
         constexpr Cell offsets[] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
         if (++tries_ > TryLimit) return Go(State::NoPlace);
-        for (; index_ < CellsWithin(Rings); ++index_, sides_ = 0) {
+        for (; index_ < CellsWithin(rings_); ++index_, sides_ = 0) {
             const Cell cell = Nearby(want_, index_);
             if (!port.free(cell)) continue;
             int best = -1, best_distance = 0;
@@ -111,7 +113,7 @@ class Drop {
     Walk walk_;
     game::villager::Nurture nurture_;
     Cell want_, cell_, stand_;
-    int index_ = 0;
+    int index_ = 0, rings_ = Rings;
     unsigned sides_ = 0, tries_ = 0, wait_ = 0;
     bool asked_ = false, accepted_ = false;
 };
