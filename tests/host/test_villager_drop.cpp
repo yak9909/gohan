@@ -35,7 +35,12 @@ const WalkPort walk{
         if (to.x != w.to.x) to.x += w.to.x > to.x ? 1 : -1; else to.y += w.to.y > to.y ? 1 : -1;
         return true;
     },
-    [](Cell to) { w.stepping = to; Start(Act::Walk); return true; },
+    [](Cell to) { w.stepping = to; Start(Act::Walk); },
+    [](Cell) { return w.road; },
+    [](Cell) { return false; },
+    [](Cell) { return false; },
+    [](Cell) { return float(w.left); },
+    [] { return 20u; },
 };
 const DropPort port{
     walk,

@@ -29,6 +29,7 @@ class Chop {
     void EndRepeat() { repeat_ = false; } // 今の木で終わる
     void Stop() { stop_ = true; }         // すぐやめて、元の物へ持ち替える
     void Cancel() { *this = {}; }
+    const Walk &Walking() const { return walk_; }
     State Get() const { return state_; }
     bool Busy() const { return state_ != State::Idle && state_ < State::Felled; }
     unsigned Count() const { return felled_count_; } // 倒した本数

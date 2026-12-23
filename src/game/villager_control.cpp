@@ -11,6 +11,7 @@
 #include "game/villager_drop.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -33,9 +34,13 @@ constexpr std::uint32_t ControlActor = 0x1960, ControlRow = 0x1970, ControlKind 
 // 屋外のモジュール（読み込む場所は毎回変わる）の先頭からの位置。
 constexpr std::uint32_t VillagerVtable = 0x98138, VillagerDtor = 0x79918, NormalRow = 0x8DFF4, NormalStep = 0x69C64;
 constexpr std::uint32_t ChangeKind = 0x4109C, MakeRoute = 0x3E100, PeekRoute = 0x3E9D0, TakeRoute = 0x3EC88, RunRow = 0x40F30;
+// 花を植えるふるまい: 目標を向く始めの処理と、向き終わったら考える動作を始めて 90 フレームの待ちを入れる段。
+constexpr std::uint32_t PlantBegin = 0x70590, PlantThink = 0x706FC;
+constexpr std::uint32_t ControlGoal = 0x1964, ControlWait = 0x1978, ControlStage = 0x19A4; // 目標の座標、毎フレーム 1 減る待ち、段の番号
+constexpr int PlantAfter = 30; // 植えた後の待ち
 struct Word { std::uint32_t offset, value; };
 constexpr Word ModuleWords[] = {{ChangeKind, 0xE3510033}, {MakeRoute, 0xE92D45F0}, {PeekRoute, 0xE59F10F4}, {TakeRoute, 0xE59F2094},
-                                {NormalStep, 0xE92D4FF0}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
+                                {NormalStep, 0xE92D4FF0}, {PlantBegin, 0xE92D40F0}, {PlantThink, 0xE2801A01}, {RunRow, 0xE2801B06}, {RunRow + 0xAC, 0xE7912000}, {RunRow + 0xF4, 0xE12FFF11}};
 // 本体の側。歩く速さと、向きの指定なし（0 の語）はゲームの普段の歩きと同じ物。
 constexpr std::uintptr_t StopAction = 0x006E8F48, WalkAction = 0x006E8FA0, CanStand = 0x0051BA60, PlayerOnCell = 0x0051C968, ClearRouteBusy = 0x006A11E0;
 constexpr std::uintptr_t RouteBusy = 0x0094A14C, WalkOption = 0x0094D7D4;
@@ -87,10 +92,11 @@ constexpr CodeCheck ShareChecks[] = {{FindActive, 32, 0xFA4B8961}, {FindRecord, 
 // 品を置く。頼むのはプレイヤーが落とす時と同じ関数で、置けるかの判断と相手への知らせはゲームが行う。
 constexpr std::uintptr_t PlaceItem = 0x0059E5B4, FindTarget = 0x005979E4, CanPlace = 0x00165448, CanPlaceItem = 0x0026FDA8, ToPlanted = 0x00767200;
 constexpr std::uintptr_t GrowEffect = 0x0059A038, ThrowEffect = 0x0059A4A0, PlaceSelected = 0x0019AD30, PlantSelected = 0x0019ACA4;
+constexpr std::uintptr_t ClearGaze = 0x0024FA70; // 目標を見るのをやめる
 constexpr CodeCheck DropChecks[] = {{PlaceItem, 32, 0x3499F201}, {FindTarget, 32, 0x89A9E60C}, {CanPlace, 32, 0xBA74A800},
-                                    {CanPlaceItem, 32, 0x6EDC40BA}, {ToPlanted, 32, 0x5DEF5289}, {ThrowEffect, 32, 0x70A70B00}};
-constexpr int PutDown = 0x25;
-constexpr float PutFrame = 10.0f, HandHeight = 20.0f;
+                                    {CanPlaceItem, 32, 0x6EDC40BA}, {ToPlanted, 32, 0x5DEF5289}, {ThrowEffect, 32, 0x70A70B00}, {ClearGaze, 32, 0x6F29A071}};
+constexpr std::uintptr_t SoundSource = 0x005BFAD4; // 置いた時の音を鳴らすプレイヤーの音源を返す
+constexpr float HandHeight = 20.0f;
 constexpr std::uint32_t DropSound = 0x01000556, IconSound = 0x01000402;
 constexpr std::uint16_t Firework = 0x339F, PlacedFirework = 0x33A0;
 constexpr unsigned OutdoorRoom = 4, PocketSlots = 16;
@@ -109,7 +115,7 @@ struct Unit {
     std::uint32_t id = 0;
     bool kept = false;                                         // 「止める」で預かった。仕事が無くても放さない
     bool walking = false, chopping = false, keeping = false;   // 頼まれた歩き・木 1 本・切り続ける、の結果待ち
-    bool dropping = false, throwing = false, releasing = false;
+    bool dropping = false, throwing = false, settled = false, releasing = false; // settled: 置くと頼めた
     unsigned release_frames = 0;
     Walk walk;
     Chop chop;
@@ -123,6 +129,11 @@ struct Unit {
 };
 Unit units[MaxUnits];
 Unit *self = nullptr; // 今動かしている住民。下の port が見る
+// 外にいる住民の今のマス。毎フレーム 1 回だけ集める。
+struct Body { std::uintptr_t object = 0; Cell at; bool standing = false; };
+constexpr unsigned MaxBodies = 16;
+Body bodies[MaxBodies];
+unsigned body_count = 0;
 bool wired = false, chop_wired = false, share_wired = false, drop_wired = false;
 bool keep_chopping = false, drop_on = false;
 Target target = Target::Near;
@@ -284,6 +295,9 @@ std::uint16_t Angle(const float *from, const float *to) {
     return static_cast<std::uint16_t>(reinterpret_cast<unsigned (*)(const float *, const float *)>(AngleTo)(from, to));
 }
 
+// 仕事ごとに持っている歩きのうち、今使っている物。
+const Walk &WalkOf(const Unit &u) { return u.chop.Busy() ? u.chop.Walking() : u.drop.Busy() ? u.drop.Walking() : u.walk; }
+extern const WalkPort port;
 const WalkPort port{
     [] { return At<const std::uint8_t>(self->actor, ActionKind) != 0; },
     [] { reinterpret_cast<int (*)(std::uintptr_t, unsigned)>(StopAction)(self->actor + Action, 0); },
@@ -309,14 +323,37 @@ const WalkPort port{
         return true;
     },
     [](Cell to) {
-        if (!Free(to)) return false;
         float position[3];
         ToWorld(to, position);
         // 最後から 2 つ目はスタックで渡る 0、速さは小数の引数。
         reinterpret_cast<int (*)(std::uintptr_t, unsigned, const float *, const void *, int, float)>(WalkAction)(
             self->actor + Action, 0, position, reinterpret_cast<const void *>(WalkOption), 0, WalkSpeed);
-        return true;
     },
+    [](Cell cell) { return OnMap(cell) && reinterpret_cast<int (*)(int, int)>(CanStand)(cell.x, cell.y) != 0; },
+    [](Cell cell) {
+        if (reinterpret_cast<int (*)(int, int)>(PlayerOnCell)(cell.x, cell.y)) return true; // 体のかかる 4 マス
+        for (unsigned i = 0; i < body_count; ++i) {
+            const auto &body = bodies[i];
+            if (body.object == self->actor) continue;
+            const auto *unit = UnitOf(body.object);
+            const bool walking = unit && WalkOf(*unit).Heading().x >= 0;
+            if (walking && WalkOf(*unit).Heading() == cell) return true;
+            // 立っている住民はよける。歩いている住民は、こちらへ向かってくる時だけ。ほかはすぐ空く。
+            if (body.at == cell && (walking ? WalkOf(*unit).Heading() == port.here() : body.standing)) return true;
+        }
+        return false;
+    },
+    [](Cell cell) {
+        for (const auto &u : units) if (u.actor && &u != self && WalkOf(u).Wants(cell)) return true;
+        return false;
+    },
+    [](Cell cell) {
+        float position[3];
+        ToWorld(cell, position);
+        const float *at = &At<const float>(self->actor, ActorPosition);
+        return std::hypot(position[0] - at[0], position[2] - at[2]);
+    },
+    [] { return 15 + 10 * unsigned(self - units); },
 };
 
 bool Finished(std::uint8_t kind) { return At<const std::uint8_t>(self->actor, ActionKind) == kind && At<const std::uint8_t>(self->actor, ActionDone); }
@@ -463,24 +500,38 @@ const ChopPort chop_port{
 };
 const Job &CurrentJob() { return self->jobs[self->first]; }
 int PlaceMode(const Job &job) { return job.kind == PlacePlant; } // 0 = 置ける地面か、1 = 植えられる地面か
+int &WaitOf(const Unit &u) { return At<int>(u.actor + Control, ControlWait); }
+// 向く・考える・置く・待つ、の流れは、ゲームの住民が花を植える時と同じ。始めの 2 つはゲームの関数に任せ、植える所だけを頼まれた品と種別に替える。
 const DropPort drop_port{
     port,
     [](Cell cell) {
         return OnMap(cell) && !Claimed(cell) &&
                reinterpret_cast<int (*)(int, int, int, int, int)>(CanPlace)(cell.x, cell.y, RoomHere, PlaceMode(CurrentJob()), 1) != 0;
     },
-    StandFor, FaceCell,
-    [] { return Finished(KindTurn); },
-    [] { Play(PutDown); },
-    [] { return Finished(KindAnim); },
-    [] { return AnimAt(PutDown, PutFrame); },
+    StandFor,
+    [](Cell cell) {
+        self->settled = false;
+        ToWorld(cell, &At<float>(self->actor + Control, ControlGoal));
+        reinterpret_cast<void (*)(std::uintptr_t)>(self->module + PlantBegin)(self->actor + Control);
+    },
+    [] {
+        const auto control = self->actor + Control;
+        if (At<const std::uint8_t>(control, ControlStage) == 0) reinterpret_cast<int (*)(std::uintptr_t)>(self->module + PlantThink)(control);
+        return At<const std::uint8_t>(control, ControlStage) != 0;
+    },
+    [] {}, // 考える動作は、上の段が始めている
+    [] { return self->settled && WaitOf(*self) == 0; },
+    [] { return WaitOf(*self) == 0; },
     [](Cell cell) {
         const Job &job = CurrentJob();
         alignas(4) const ItemWord empty;
         self->throwing = job.kind == PlaceGrow; // 1 人の時は、頼んだ中で演出まで進む
         self->slot = reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(PlaceItem)(
             job.kind, &empty, &job.item, &job.show, cell.x, cell.y, 0, 0, 0, 0, 0);
-        return self->slot < 0 ? Answer::Waiting : Answer::Accepted;
+        if (self->slot < 0) return Answer::Waiting;
+        self->settled = true;
+        WaitOf(*self) = PlantAfter;
+        return Answer::Accepted;
     },
     [] {
         const int answer = Poll(self->slot);
@@ -564,6 +615,16 @@ template <class Ready, class Start> unsigned Assign(Ready ready, Start start) {
     }
     return done;
 }
+void CollectBodies() {
+    body_count = 0;
+    bool any = false;
+    for (const auto &u : units) any = any || u.actor;
+    if (!any) return;
+    EachActor([](std::uintptr_t object) {
+        if (ModuleOf(object)) bodies[body_count++] = {object, ToCell(&At<const float>(object, ActorPosition)), At<const std::uint8_t>(object, ActionKind) == 0};
+        return body_count == MaxBodies;
+    });
+}
 bool Working(const Unit &u) { return u.chop.Busy() || u.drop.Busy() || u.dropping || u.count; }
 bool Idle(const Candidate &c) { return !c.unit || !Working(*c.unit); }
 bool Resting(std::uint32_t id) {
@@ -627,13 +688,14 @@ void StepUnit(Unit &u) {
     if (u.dropping && !u.drop.Busy()) {
         if (u.drop.Get() != Drop::State::Placed) Post(Event::NoPlace);
         Leave(std::exchange(u.slot, -1), false, {});
+        reinterpret_cast<void (*)(std::uintptr_t)>(ClearGaze)(u.actor);
         u.drop.Cancel();
         u.dropping = u.throwing = false;
         u.first = (u.first + 1) % MaxJobs;
         --u.count;
     }
     if (u.count && !u.dropping) {
-        if (u.keeping) u.chop.EndRepeat(); // 今の木を倒してから置きに行く
+        if (u.keeping) u.chop.Stop(); // 切るのをやめて、先に置きに行く。済んだらまた切る
         if (!u.chop.Busy() && !u.walk.Busy()) {
             u.drop.Begin(u.jobs[u.first].want);
             u.dropping = true;
@@ -714,7 +776,15 @@ __attribute__((noinline)) int Grow(const ItemWord *item, int x, int y, int quiet
     }
     return hook.OriginalFunction<int>(item, x, y, quiet);
 }
+// 置く頼みの種別「その場で大きくなって出る」は、模様を貼る時の音が鳴る。自分の住民が置く時は鳴らさず、落とす音を住民の所で鳴らす。
+__attribute__((noinline)) std::uintptr_t FindSource(int player) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (player == reinterpret_cast<vc_A_GETONLINEPLAYERINDEX_t>(vc_A_GETONLINEPLAYERINDEX_addr)())
+        for (const auto &u : units) if (u.throwing) return 0; // 0 なら、呼び手は鳴らさない
+    return hook.OriginalFunction<std::uintptr_t>(player);
+}
 const HookSpec hooks[] = {
+    {{SoundSource, 32, 0xB63F4785}, reinterpret_cast<std::uintptr_t>(FindSource), HookKind::Mitm},
     {{PlaceSelected, 32, 0xA35A68EB}, reinterpret_cast<std::uintptr_t>(Selected), HookKind::Mitm},
     {{PlantSelected, 32, 0xDE32AD3E}, reinterpret_cast<std::uintptr_t>(Selected), HookKind::Mitm},
     {{GrowEffect, 32, 0x9A7857FA}, reinterpret_cast<std::uintptr_t>(Grow), HookKind::Mitm},
@@ -881,6 +951,7 @@ void WatchComingOut(bool stop) {
 void Step() {
     WatchComingOut(false);
     SettleLefts();
+    CollectBodies();
     for (auto &u : units) if (u.actor) StepUnit(u);
     StepKeep();
 }
