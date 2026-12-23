@@ -597,6 +597,31 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+# 屋外の住民 1 人の動きを預かる。
+[[item.item]]
+id = "dev.villager"
+label = "住民を動かす"
+desc = "村の外にいる住民を1人預かって、止めたり歩かせたりします。通信中は使えません。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.hold"
+label = "近くの住民を止める"
+desc = "一番近い住民をその場に止めます。OFFにすると、普段の動きに戻ります。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.villager.walk"
+label = "指定のマスへ歩かせる"
+desc = "止めた住民を、グリッドカーソルの左上のマスへ歩かせます。カーソルを出していなければ今の足元のマスなので、歩き終わるまでに離れてください。"
+control = "action"
+behavior = "trigger"
+dev = true
+
 [[item.item]]
 id = "dev.model"
 label = "モデルビューア"
