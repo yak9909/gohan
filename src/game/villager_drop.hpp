@@ -1,9 +1,8 @@
 #pragma once
-#include "game/villager_plan.hpp"
+#include "game/villager_nurture.hpp"
 
 // 住民 1 人に、決めたマスか一番近い空きマスのとなりまで歩かせ、品を置かせる手順。ゲームの呼び出しは差し替えられるので PC で試験する。
 namespace gohan::game::villager {
-enum class Answer { Waiting, Refused, Accepted };
 struct DropPort {
     const WalkPort &walk;
     bool (*free)(Cell cell);                  // 置けるマスで、ほかの住民が使っていない
@@ -15,10 +14,13 @@ struct DropPort {
     bool (*impact)();        // 置く時になった
     Answer (*ask)(Cell cell); // 置くと頼む。Accepted = 頼めた、Waiting = 今は頼めないので次のフレームに
     Answer (*answer)();      // 頼んだ返事
+    const NurturePort &nurture;
+    bool (*grows)();          // 種や苗から育てて見せる物か
+    bool (*later)();          // 最初の段階より後まで育てる
 };
 class Drop {
   public:
-    enum class State { Idle, Choose, Walk, Face, Put, Placed, NoPlace, Failed };
+    enum class State { Idle, Choose, Walk, Face, Put, Nurture, Placed, NoPlace, Failed };
     static constexpr int Rings = 4;
     static constexpr unsigned TryLimit = 12, WaitLimit = 300;
 
@@ -28,6 +30,7 @@ class Drop {
     State Get() const { return state_; }
     bool Busy() const { return state_ != State::Idle && state_ < State::Placed; }
     Cell Target() const { return cell_; }
+    bool Pouring() const { return state_ == State::Nurture && nurture_.Pouring(); }
     // ほかの住民に使わせないマス。
     bool Claims(Cell cell) const { return Busy() && state_ != State::Choose && (cell == cell_ || cell == stand_); }
 
@@ -42,6 +45,7 @@ class Drop {
             if (walk_.Busy()) break;
             if (walk_.Get() != Walk::State::Arrived) { Go(State::Choose); break; }
             if (!port.free(cell_)) { NextCell(); break; } // 歩いている間にふさがった
+            if (port.grows()) { nurture_.Begin(cell_, port.later()); Go(State::Nurture); break; }
             port.face(cell_);
             Go(State::Face);
             break;
@@ -65,6 +69,12 @@ class Drop {
             else if (wait_ > WaitLimit) Go(accepted_ ? State::Placed : State::Failed);
             break;
         }
+        case State::Nurture: // 長さの上限は Nurture の側にある
+            nurture_.Step(port.nurture);
+            if (nurture_.Busy()) break;
+            if (nurture_.Get() == game::villager::Nurture::State::NoHole) NextCell(); // まだ何も変えていない
+            else Go(nurture_.Get() == game::villager::Nurture::State::Done ? State::Placed : State::Failed);
+            break;
         default: break;
         }
         return state_;
@@ -99,6 +109,7 @@ class Drop {
     }
     State state_ = State::Idle;
     Walk walk_;
+    game::villager::Nurture nurture_;
     Cell want_, cell_, stand_;
     int index_ = 0;
     unsigned sides_ = 0, tries_ = 0, wait_ = 0;
