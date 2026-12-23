@@ -1,0 +1,106 @@
+#pragma once
+#include "game/villager_plan.hpp"
+
+// 住民 1 人に、決めたマスか一番近い空きマスのとなりまで歩かせ、品を置かせる手順。ゲームの呼び出しは差し替えられるので PC で試験する。
+namespace gohan::game::villager {
+enum class Answer { Waiting, Refused, Accepted };
+struct DropPort {
+    const WalkPort &walk;
+    bool (*free)(Cell cell);                  // 置けるマスで、ほかの住民が使っていない
+    bool (*can_stand)(Cell stand, Cell cell); // そこに立てて、マスに手が届く
+    void (*face)(Cell cell);
+    bool (*faced)();
+    void (*put)();           // かがんで置く
+    bool (*played)();        // 頼んだアニメが済んだ
+    bool (*impact)();        // 手が地面に着くコマを過ぎた
+    Answer (*ask)(Cell cell); // 置くと頼む。Accepted = 頼めた、Waiting = 今は頼めないので次のフレームに
+    Answer (*answer)();      // 頼んだ返事
+};
+class Drop {
+  public:
+    enum class State { Idle, Choose, Walk, Face, Put, Placed, NoPlace, Failed };
+    static constexpr int Rings = 4;
+    static constexpr unsigned TryLimit = 12, WaitLimit = 300;
+
+    void Begin(Cell want) { *this = {}; want_ = want; state_ = State::Choose; }
+    void Cancel() { *this = {}; }
+    State Get() const { return state_; }
+    bool Busy() const { return state_ != State::Idle && state_ < State::Placed; }
+    Cell Target() const { return cell_; }
+    // ほかの住民に使わせないマス。
+    bool Claims(Cell cell) const { return Busy() && state_ != State::Choose && (cell == cell_ || cell == stand_); }
+
+    // 住民の更新の中で毎フレーム 1 回。
+    State Step(const DropPort &port) {
+        if (!Busy()) return state_;
+        ++wait_;
+        switch (state_) {
+        case State::Choose: Choose(port); break;
+        case State::Walk: // 長さの上限は Walk の側にある
+            walk_.Step(port.walk);
+            if (walk_.Busy()) break;
+            if (walk_.Get() != Walk::State::Arrived) { Go(State::Choose); break; }
+            if (!port.free(cell_)) { NextCell(); break; } // 歩いている間にふさがった
+            port.face(cell_);
+            Go(State::Face);
+            break;
+        case State::Face:
+            if (port.faced()) { port.put(); asked_ = accepted_ = false; Go(State::Put); }
+            else if (wait_ > WaitLimit) Go(State::Failed);
+            break;
+        case State::Put: {
+            const bool over = port.played();
+            if (!asked_ && (over || port.impact())) { // コマを見逃しても、終わりには頼む
+                const auto asked = port.free(cell_) ? port.ask(cell_) : Answer::Refused;
+                if (asked == Answer::Refused) { NextCell(); break; }
+                asked_ = asked == Answer::Accepted;
+            }
+            if (asked_ && !accepted_) {
+                const auto answer = port.answer();
+                if (answer == Answer::Refused) { NextCell(); break; } // ほかの人が先に置いた
+                accepted_ = answer == Answer::Accepted;
+            }
+            if (accepted_ && over) Go(State::Placed);
+            else if (wait_ > WaitLimit) Go(accepted_ ? State::Placed : State::Failed);
+            break;
+        }
+        default: break;
+        }
+        return state_;
+    }
+
+  private:
+    void Go(State state) { state_ = state; wait_ = 0; }
+    void NextCell() { ++index_; sides_ = 0; Go(State::Choose); }
+    // 近いマスから順に、となりに立てる所を探す。となりは、今いる所に近い方から。
+    void Choose(const DropPort &port) {
+        constexpr Cell offsets[] = {{0, 1}, {-1, 0}, {1, 0}, {0, -1}};
+        if (++tries_ > TryLimit) return Go(State::NoPlace);
+        for (; index_ < CellsWithin(Rings); ++index_, sides_ = 0) {
+            const Cell cell = Nearby(want_, index_);
+            if (!port.free(cell)) continue;
+            int best = -1, best_distance = 0;
+            const Cell here = port.walk.here();
+            for (int side = 0; side < 4; ++side) {
+                const Cell stand{cell.x + offsets[side].x, cell.y + offsets[side].y};
+                if (sides_ >> side & 1 || !port.can_stand(stand, cell)) continue;
+                const int distance = Distance(stand, here);
+                if (best < 0 || distance < best_distance) { best = side; best_distance = distance; }
+            }
+            if (best < 0) continue;
+            sides_ |= 1u << best;
+            cell_ = cell;
+            stand_ = {cell.x + offsets[best].x, cell.y + offsets[best].y};
+            walk_.Begin(stand_);
+            return Go(State::Walk);
+        }
+        Go(State::NoPlace);
+    }
+    State state_ = State::Idle;
+    Walk walk_;
+    Cell want_, cell_, stand_;
+    int index_ = 0;
+    unsigned sides_ = 0, tries_ = 0, wait_ = 0;
+    bool asked_ = false, accepted_ = false;
+};
+} // namespace gohan::game::villager

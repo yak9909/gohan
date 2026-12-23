@@ -21,17 +21,30 @@ struct ChopPort {
 };
 class Chop {
   public:
-    enum class State { Idle, Equip, Walk, Face, Swing, Hit, PutAway, Felled, NoTree, NoPath, Failed };
+    enum class State { Idle, Equip, Walk, Face, Swing, Hit, PutAway, Felled, NoTree, NoPath, Failed, Stopped };
     static constexpr unsigned MaxTrees = 8, SwingLimit = 12, WaitLimit = 300;
 
-    void Begin() { *this = {}; state_ = State::Equip; }
+    // repeat: 倒した後も持ち替えずに、近くに切れる木がある間は続ける。
+    void Begin(bool repeat = false) { *this = {}; repeat_ = repeat; state_ = State::Equip; }
+    void EndRepeat() { repeat_ = false; } // 今の木で終わる
+    void Stop() { stop_ = true; }         // すぐやめて、元の物へ持ち替える
     void Cancel() { *this = {}; }
     State Get() const { return state_; }
     bool Busy() const { return state_ != State::Idle && state_ < State::Felled; }
+    unsigned Count() const { return felled_count_; } // 倒した本数
+    // ほかの住民に使わせないマス（切っている木と、立つ所）。
+    bool Claims(Cell cell) const {
+        return Busy() && state_ != State::PutAway && count_ && tree_ < count_ && (cell == Tree() || (state_ != State::Equip && cell == stand_));
+    }
 
     // 住民の更新の中で毎フレーム 1 回。
     State Step(const ChopPort &port) {
         if (!Busy()) return state_;
+        if (stop_ && state_ != State::PutAway) {
+            if (!asked_) return state_ = State::Stopped; // まだ持ち替えていない
+            Finish(port, State::Stopped);
+            return state_;
+        }
         ++wait_;
         switch (state_) {
         case State::Equip:
@@ -63,7 +76,7 @@ class Chop {
                 struck_ = true;
                 felled_ = port.strike(Tree()) == Strike::Felled;
             }
-            if (over) { if (felled_) Finish(port, State::Felled); else Swing(port); }
+            if (over) { if (felled_) Felled(port); else Swing(port); }
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
         }
@@ -86,11 +99,22 @@ class Chop {
                 const auto side = sides[side_++];
                 const Cell stand{Tree().x + side.x, Tree().y + side.y};
                 if (!port.choppable(Tree()) || !port.can_stand(stand, Tree())) continue;
+                stand_ = stand;
                 walk_.Begin(stand);
                 return Go(State::Walk);
             }
         }
-        Finish(port, State::NoPath);
+        Finish(port, felled_count_ ? State::Felled : State::NoPath);
+    }
+    void Felled(const ChopPort &port) {
+        ++felled_count_;
+        if (repeat_) {
+            tree_ = side_ = swings_ = 0;
+            felled_ = false;
+            count_ = port.trees(trees_, MaxTrees);
+            if (count_) return NextPlace(port);
+        }
+        Finish(port, State::Felled);
     }
     void Swing(const ChopPort &port) {
         if (++swings_ > SwingLimit || !port.choppable(Tree())) return Finish(port, State::Failed);
@@ -104,8 +128,8 @@ class Chop {
     }
     State state_ = State::Idle, result_ = State::Idle;
     Walk walk_;
-    Cell trees_[MaxTrees]{};
-    unsigned count_ = 0, tree_ = 0, side_ = 0, swings_ = 0, wait_ = 0;
-    bool asked_ = false, struck_ = false, felled_ = false;
+    Cell trees_[MaxTrees]{}, stand_;
+    unsigned count_ = 0, tree_ = 0, side_ = 0, swings_ = 0, wait_ = 0, felled_count_ = 0;
+    bool repeat_ = false, stop_ = false, asked_ = false, struck_ = false, felled_ = false;
 };
 } // namespace gohan::game::villager

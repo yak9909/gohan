@@ -82,17 +82,17 @@ def test_generate_writes_product_and_standin(tmp_path):
 
 def test_adopted_fonts_are_reproducible(tmp_path):
     atlas, widths, main, numeric = font.build(ROOT, standin=True)
-    assert (len(atlas), len(widths), len(main), len(numeric)) == (32768, 2154, 689, 28)
+    assert (len(atlas), len(widths), len(main), len(numeric)) == (32768, 2163, 692, 28)
     # CA2 の 23 字の上書きと追加の字を含む、採用した出力。
     # A4 を元の LA4 へ戻した全65,536画素のハッシュを比較する。
     expanded = bytes(((atlas[i // 2] >> ((i & 1) * 4)) & 15) * 17 for i in range(65536))
     assert set(expanded) == {0, 255}
     payloads = [expanded, bytes(widths), b''.join(struct.pack('<HH', *p) for p in main),
                 b''.join(struct.pack('<HH', *p) for p in numeric)]
-    expected = ['d7b7e679a872f84315b2698a2266496438a01e696fb8dacd84a04a68dee1c1e7',
-                'f8d83c2645d8fcf1c37d64671f29eec6dbf19d836c2de5f06679022076de39e0',
-                'a3a951cb15892dedfd3425ce4a97e0ed5e820af4db82dc00e0d10dd52d68c44a',
-                '026a817059b44eaf4f75556348ad6b2622dd0413b45ac683bf41472c15faa932']
+    expected = ['768eb40314e9538cf64984645a7a5ec2180cd0a9a55846397e8c6e7825798f0b',
+                '5d3117fd45575223ecc3107dedf9ae92df3bb59bb7c929c03b08ecd0233a9acd',
+                '6c33b5b35f23a8b598c69730119c44521ff0fad381f904e6b482d76a93f6e7ed',
+                'c93a52793da4b805ed05eacbcffa62e348339fd0fbea6b77b67c480b29fb68e5']
     assert [hashlib.sha256(data).hexdigest() for data in payloads] == expected
     a, b = tmp_path / 'first.hpp', tmp_path / 'second.hpp'
     font.generate(ROOT, a)

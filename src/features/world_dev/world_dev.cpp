@@ -179,8 +179,9 @@ void SetIndex(s32 value) {
 }
 template <unsigned Axis> void SetOffset(s32 value) { pose.offset[Axis] = float(value); world::ModelViewer::SetPose(pose); }
 
-// 住民 1 人の動き。
+// 住民の動き。
 constexpr const char *VillagerTitle = "住民を動かす";
+constexpr const char *NoVillager = "近くに預かれる住民がいません";
 Result Tell(game::Result result, const char *not_ready) {
     switch (result) {
     case game::Result::Ok: return Result::Ok;
@@ -190,38 +191,47 @@ Result Tell(game::Result result, const char *not_ready) {
     }
 }
 Result HoldVillager(bool on) {
-    if (on) return Tell(game::villager::Hold(), "近くに預かれる住民がいません");
+    if (on) return Tell(game::villager::Hold(), NoVillager);
     game::villager::Release();
     return Result::Ok;
 }
 Result WalkVillager() {
     Cursor::Position target = origin;
     if (!cursor_on && !game::player::Position(target)) return Result::NotReady;
-    return Tell(game::villager::WalkTo(target), "先に「近くの住民を止める」をONにしてください");
+    return Tell(game::villager::WalkTo(target), "先に「住民を止める」をONにしてください");
 }
-Result ChopTree() { return Tell(game::villager::ChopTree(), "近くに預かれる住民がいません"); }
+Result ChopTree() { return Tell(game::villager::ChopTree(), NoVillager); }
+Result KeepChopping(bool on) { return Tell(game::villager::KeepChopping(on), NoVillager); }
+Result DropForPlayer(bool on) { return Tell(game::villager::DropForPlayer(on), NoVillager); }
+void Count(unsigned count, const char *text) { menu::PostText(VillagerTitle, (std::to_string(count) + text).c_str()); }
 Result Move(game::Result (*move)(unsigned &), const char *done, const char *nobody) {
     unsigned count = 0;
     const auto result = Tell(move(count), "今は使えません");
     if (result != Result::Ok) return result;
     if (!count) { menu::PostText(VillagerTitle, nobody, true); return Result::Told; }
-    menu::PostText(VillagerTitle, (std::to_string(count) + done).c_str());
+    Count(count, done);
     return Result::Ok;
 }
 Result GatherVillagers() { return Move(game::villager::Gather, "人を呼びました", "呼べる住民がいません"); }
 Result SendVillagersOut() { return Move(game::villager::SendOut, "人が外へ出ます", "外へ出せる住民がいません"); }
 void StepVillager() {
     using game::villager::Event;
-    switch (game::villager::Step()) {
-    case Event::None: break;
-    case Event::Arrived: menu::PostText(VillagerTitle, "着きました"); break;
-    case Event::NoPath: menu::PostText(VillagerTitle, "そのマスへの道がありません", true); break;
-    case Event::Stuck: menu::PostText(VillagerTitle, "途中で進めなくなりました", true); break;
-    case Event::Lost: menu::PostText(VillagerTitle, "住民がほかの動きを始めたので、やめました", true); break;
-    case Event::Felled: menu::PostText(VillagerTitle, "木を切り倒しました"); break;
-    case Event::NoTree: menu::PostText(VillagerTitle, "近くに切れる木がありません", true); break;
-    case Event::TreeNoPath: menu::PostText(VillagerTitle, "木のとなりまで行けません", true); break;
-    case Event::ChopFailed: menu::PostText(VillagerTitle, "木を切れませんでした", true); break;
+    game::villager::Step();
+    for (game::villager::Note note; game::villager::Take(note);) {
+        const auto fail = [](const char *text) { menu::PostText(VillagerTitle, text, true); };
+        switch (note.event) {
+        case Event::None: break;
+        case Event::Arrived: Count(note.count, "人が着きました"); break;
+        case Event::NoPath: fail("そのマスへの道がありません"); break;
+        case Event::Stuck: fail("途中で進めなくなりました"); break;
+        case Event::Lost: fail("住民がほかの動きを始めたので、やめました"); break;
+        case Event::Felled: Count(note.count, "本の木を切り倒しました"); break;
+        case Event::NoTree: fail("近くに切れる木がありません"); break;
+        case Event::TreeNoPath: fail("木のとなりまで行けません"); break;
+        case Event::ChopFailed: fail("木を切れませんでした"); break;
+        case Event::NoPlace: fail("近くに置ける場所がありません"); break;
+        case Event::NoVillager: fail("置きに行ける住民がいません"); break;
+        }
     }
 }
 
@@ -237,9 +247,12 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorMove, menu::SettingValue{.applied = [](s32 v) { move_on = v != 0; }}),
     GOHAN_ITEM(menu::MenuId::DevCursorColour, menu::Trigger{.run = NextColour}),
     GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerTarget, menu::SettingValue{.applied = [](s32 v) { game::villager::SetTarget(v ? game::villager::Target::All : game::villager::Target::Near); }}),
     GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerKeep, menu::Patch{.set = KeepChopping, .is_active = game::villager::KeepingChopping}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerDrop, menu::Patch{.set = DropForPlayer, .is_active = game::villager::DroppingForPlayer}),
     GOHAN_ITEM(menu::MenuId::DevVillagerGather, menu::Trigger{.run = GatherVillagers}),
     GOHAN_ITEM(menu::MenuId::DevVillagerOut, menu::Trigger{.run = SendVillagersOut}),
     GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
