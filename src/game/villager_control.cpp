@@ -130,7 +130,8 @@ constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, Apply
 constexpr std::uintptr_t ResolveTree = 0x00597148, ToStump = 0x005962B4, Records = 0x009AE244;
 constexpr unsigned RecordCount = 32, RecordStride = 22, RecordFlags = 12, RecordKind = 16, RecordState = 17;
 constexpr int KindAxe = 0x0E, RoomHere = 165;
-constexpr CodeCheck ShareChecks[] = {{FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51}, {ApplyRecord, 32, 0xCD8BBCE6},
+constexpr std::uintptr_t ActingPlayer = 0x005C3154; // 同じ場所にいるプレイヤーの実体。いなければ 0
+constexpr CodeCheck ShareChecks[] = {{ActingPlayer, 32, 0xE0281AA2}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51}, {ApplyRecord, 32, 0xCD8BBCE6},
                                      {CancelRecord, 32, 0x85D3E93A}, {Field_MarkDirty_addr, 32, 0x4B1B7E54},
                                      {ResolveTree, 32, 0xA0C0161A}, {ToStump, 32, 0xC85248F2}};
 
@@ -513,11 +514,18 @@ bool RecordLeft() {
     for (unsigned i = 0; i < RecordCount; ++i) if (!At<const std::uint8_t>(Records + RecordStride * i, RecordState)) return true;
     return false;
 }
+// 今この場所にいないプレイヤーの番号。4 人そろっていれば -1。
+int AbsentPlayer() {
+    for (int i = 3; i >= 0; --i) if (!reinterpret_cast<std::uintptr_t (*)(int, int)>(ActingPlayer)(i, 1)) return i;
+    return -1;
+}
 // 「前の品を消して、後の品を置く」を相手へ知らせる。置く知らせだけだと、前の品の絵が残る。
+// 置いた人がその場にいない知らせを受けると、ゲームは演出も音も無しで、品だけをマスに入れる。いる人の番号だと「その場で大きくなって出る」。
 void TellReplaced(ItemWord before, ItemWord after, unsigned player, std::uint8_t room, Cell cell) {
     const auto send = reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket);
     alignas(4) const EraseNotice erase = MakeErase(before, room, cell);
-    alignas(4) const PlaceNotice place = MakePlace(after, player, room, cell);
+    const int absent = AbsentPlayer();
+    alignas(4) const PlaceNotice place = MakePlace(after, absent < 0 ? player : unsigned(absent), room, cell);
     send(PacketErase, Everyone, &erase, sizeof(erase));
     send(PacketPlace, Everyone, &place, sizeof(place));
 }
@@ -765,6 +773,7 @@ void TellErased(ItemWord item, Cell cell) {
 }
 // 置く頼みの枠の返事。
 Answer SlotAnswer() {
+    if (self->slot < 0) return Answer::Accepted; // 頼まずに自分で置いた
     const int answer = Poll(self->slot);
     if (answer == 1) return Answer::Waiting;
     self->slot = -1;
@@ -792,10 +801,7 @@ const NurturePort nurture_port{
             KindDig, player, &empty, &hole, &empty, cell.x, cell.y, Room(), 0, nullptr);
         ApplyAxe(cell);
         if (!RecordAt(cell)) return false; // 演出の枠が無かった
-        if (Multiplayer()) {
-            alignas(4) const PlaceNotice place = MakePlace(hole, unsigned(player), std::uint8_t(Room()), cell);
-            reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &place, sizeof(place));
-        }
+        if (Multiplayer()) TellReplaced({}, hole, unsigned(player), std::uint8_t(Room()), cell);
         return true;
     },
     [](Cell cell) { const auto *item = ItemAt(cell); return item && (item->id & 0x7FFF) == HoleItem && !RecordAt(cell); },
@@ -881,6 +887,20 @@ const DropPort drop_port{
         const Job &job = CurrentJob();
         alignas(4) const ItemWord empty;
         self->throwing = job.kind == PlaceGrow; // 1 人の時は、頼んだ中で演出まで進む
+        if (self->throwing && Multiplayer() && AbsentPlayer() >= 0) {
+            // 普通に頼むと、相手の画面では「その場で大きくなって出る」演出と、模様を貼る音になる。自分の側だけ投げて、相手には品だけを伝える。
+            const auto *item = ItemAt(cell);
+            if (!item || (item->id & 0x7FFF) != ItemWord{}.id || RecordAt(cell) || !RecordLeft() ||
+                reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1) { self->throwing = false; return Answer::Refused; }
+            const int player = reinterpret_cast<vc_A_GETONLINEPLAYERINDEX_t>(vc_A_GETONLINEPLAYERINDEX_addr)();
+            const auto room = std::uint8_t(Room());
+            reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
+                PlaceGrow, player, &empty, &job.item, &job.show, cell.x, cell.y, room, 0, nullptr);
+            TellReplaced({}, job.item, unsigned(player), room, cell);
+            self->settled = true;
+            WaitOf(*self) = PlantAfter;
+            return Answer::Accepted;
+        }
         self->slot = reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(PlaceItem)(
             job.kind, &empty, &job.item, &job.show, cell.x, cell.y, 0, 0, 0, 0, 0);
         if (self->slot < 0) return Answer::Waiting;
