@@ -75,8 +75,8 @@ struct NurturePort {
 class Nurture {
   public:
     using Tool = NurturePort::Tool;
-    enum class State { Idle, Scoop, Face, Swing, Dig, Open, Think, Toss, Cover, Sprout, Can, Pour, Clear, Grow, Rest, PutAway, Done, NoHole, Failed };
-    static constexpr unsigned ThinkFrames = 90, TossFrames = 18, RestFrames = 30, WaitLimit = 300;
+    enum class State { Idle, Scoop, Face, Swing, Dig, Open, Think, Toss, Cover, Can, Pour, Clear, Grow, Rest, PutAway, Done, NoHole, Failed };
+    static constexpr unsigned ThinkFrames = 90, CloseFrames = 34, RestFrames = 30, WaitLimit = 300;
 
     void Begin(Cell cell, bool later) { *this = {}; cell_ = cell; later_ = later; }
     void Cancel() { *this = {}; }
@@ -121,21 +121,24 @@ class Nurture {
         case State::Think:
             if (wait_ < ThinkFrames) break;
             if (!port.opened(cell_)) { Finish(port, State::Failed); break; } // 考えている間に、誰かが埋めた
-            port.toss(cell_);
+            port.toss(cell_); // 飛んでいる間に、もう埋める動きを始めている
+            port.swing();
             Go(State::Toss);
             break;
         case State::Toss:
-            if (wait_ >= TossFrames) { port.cover(); struck_ = false; Go(State::Cover); }
+            if (port.played()) { port.cover(); struck_ = false; Go(State::Cover); }
+            else if (late) Finish(port, State::Failed);
             break;
         case State::Cover: {
             const bool over = port.played();
             port.cover_effects(cell_);
-            if (!struck_ && (over || port.cover_impact())) { struck_ = true; port.close(cell_); }
-            if (over) Go(State::Sprout);
+            if (struck_) ++closing_;
+            else if (over || port.cover_impact()) { struck_ = true; port.close(cell_); }
+            if (closing_ >= CloseFrames && !Place(port, false)) break; // 穴が閉じ終わった所で生える。動きはまだ続いている
+            if (over && placed_) Go(later_ ? State::Can : State::Rest);
             else if (late) Finish(port, State::Failed);
             break;
         }
-        case State::Sprout: Place(port, false, later_ ? State::Can : State::Rest); break;
         case State::Can:
             if (wait_ == 1) port.hold(Tool::Can);
             else if (port.held()) { port.pour(cell_); Go(State::Pour); }
@@ -146,10 +149,12 @@ class Nurture {
             else port.pouring();
             break;
         case State::Clear: // 消すのと同じフレームで、目的の物を頼む
-            if (port.clear(cell_)) { Go(State::Grow); Place(port, true, State::Rest); }
+            if (port.clear(cell_)) { Go(State::Grow); Place(port, true); }
             else if (late) Finish(port, State::Failed);
             break;
-        case State::Grow: Place(port, true, State::Rest); break;
+        case State::Grow:
+            if (Place(port, true)) Go(State::Rest);
+            break;
         case State::Rest:
             if (wait_ >= RestFrames) Finish(port, State::Done);
             break;
@@ -162,15 +167,16 @@ class Nurture {
     }
 
   private:
-    void Go(State state) { state_ = state; wait_ = 0; asked_ = false; }
-    void Place(const NurturePort &port, bool goal, State next) {
+    void Go(State state) { state_ = state; wait_ = closing_ = 0; asked_ = placed_ = false; }
+    // 置けたら true。断られた時と時間切れは、ここで終わりにする。
+    bool Place(const NurturePort &port, bool goal) {
+        if (placed_) return true;
         const auto answer = asked_ ? port.answer() : port.ask(cell_, goal);
-        if (answer == Answer::Refused) return Finish(port, State::Failed);
         if (answer == Answer::Accepted) {
-            if (asked_) return Go(next);
+            placed_ = asked_;
             asked_ = true;
-        }
-        if (wait_ > WaitLimit) Finish(port, State::Failed);
+        } else if (answer == Answer::Refused || wait_ > WaitLimit) Finish(port, State::Failed);
+        return placed_;
     }
     void Finish(const NurturePort &port, State result) {
         port.hold(Tool::None);
@@ -179,7 +185,7 @@ class Nurture {
     }
     State state_ = State::Idle, result_ = State::Idle;
     Cell cell_;
-    unsigned wait_ = 0;
-    bool later_ = false, struck_ = false, asked_ = false;
+    unsigned wait_ = 0, closing_ = 0;
+    bool later_ = false, struck_ = false, asked_ = false, placed_ = false;
 };
 } // namespace gohan::game::villager

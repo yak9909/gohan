@@ -16,7 +16,7 @@ struct World {
     Act act = Act::None;
     int left = 0;
     bool scoop = false, markers = true, miss = false, road = true, far_only = false, stuck_hold = false;
-    int holds = 0, digs = 0, ups = 0, shows = 0, firsts = 0, stows = 0, effects = 0;
+    int holds = 0, digs = 0, ups = 0, shows = 0, carries = 0, stows = 0, stowing = 0, effects = 0, rest = 0;
     bool buried_motion = false;
 } w;
 void Start(Act act) { w.act = act; w.left = 4; }
@@ -57,7 +57,7 @@ const DigPort port{
     [](bool buried) { assert(Done(Act::Swing)); w.buried_motion = buried; ++w.digs; Start(Act::Dig); },
     [](Cell, bool buried) { assert(buried == w.buried_motion); ++w.effects; },
     [] { return Done(Act::Swing) || Done(Act::Dig) || Done(Act::Stow); },
-    [](bool) { return w.markers && w.act == Act::Dig && w.left == 2; },
+    [](bool buried) { return w.markers && w.act == Act::Dig && w.left == (buried ? 3 : 4); },
     [] { return w.markers && w.act == Act::Dig && w.left == 1; },
     [](Cell cell) {
         assert(w.act == Act::Dig);
@@ -66,12 +66,15 @@ const DigPort port{
         w.there[Index(cell)] = false;
         return w.buried[Index(cell)] ? Dug::Found : Dug::Gone;
     },
-    [](bool first) { ++w.shows; w.firsts += first; },
+    [] { assert(!w.shows); ++w.carries; },
+    [] { ++w.shows; },
     [] { ++w.stows; Start(Act::Stow); },
+    [](unsigned frame) { assert(frame == unsigned(++w.stowing)); },
 };
 State Run(Dig &dig, int frames) {
     for (int i = 0; i < frames && dig.Busy(); ++i) {
         dig.Step(port);
+        w.rest += dig.Get() == State::Rest;
         if (w.left && --w.left == 0 && w.act == Act::Walk) w.here = w.stepping;
     }
     return dig.Get();
@@ -83,10 +86,11 @@ int main() {
     for (const bool markers : {true, false}) { // コマを見逃しても、1 回だけ掘る
         // 埋まっていない物: 掘って終わり。
         w = {}; w.markers = markers; dig.Begin();
-        assert(Run(dig, 1000) == State::Done && !w.there[0] && w.there[1] && w.ups == 1 && w.digs == 1 && !w.shows && !w.stows && !w.scoop && w.holds == 2 && w.effects > 0);
+        assert(Run(dig, 1000) == State::Done && !w.there[0] && w.there[1] && w.ups == 1 && w.digs == 1 && !w.shows && !w.carries && w.rest == int(Dig::RestFrames) && !w.stows && !w.scoop && w.holds == 2 && w.effects > 0);
         // 埋まっていた品: 掲げて、3 秒見せて、しまう。
         w = {}; w.markers = markers; w.there[0] = false; dig.Begin();
-        assert(Run(dig, 1000) == State::Done && !w.there[1] && w.buried_motion && w.firsts == 1 && w.stows == 1 && !w.scoop);
+        assert(Run(dig, 1000) == State::Done && !w.there[1] && w.buried_motion && w.stows == 1 && w.stowing > 0 && w.rest == int(Dig::RestFrames) && !w.scoop);
+        assert((w.carries > 0) == markers); // 手へ移る前は、スコップの先に見える
         assert(w.shows >= int(Dig::ShowFrames) - 1 && w.shows <= int(Dig::ShowFrames) + 3);
     }
     // 何も無ければ持ち替えない。

@@ -13,6 +13,7 @@
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -77,14 +78,16 @@ constexpr unsigned MaxOutside = 5, ComeOutWait = 900;
 
 // 掘り起こす。動き・コマ・音は、プレイヤーがスコップで掘る時と同じ。
 constexpr std::uintptr_t ItemKind = 0x002FCCD4, GroundKind = 0x006C4D0C, Particle = 0x00207AD0, ParticleScale = 0x00ADF870;
-constexpr std::uintptr_t HandPosition = 0x00709F84, ShowItem = 0x00599ED0, Unbury = 0x006B8FDC;
+constexpr std::uintptr_t HandPosition = 0x00709F84, ShowItem = 0x00599ED0, Unbury = 0x006B8FDC, ToolOf = 0x007662D8, ToolPoint = 0x0076DA94;
+constexpr std::uint32_t ToolModelSlot = 0xFC, SceneObjects = 0x3598; // 道具を持つ模型を返す仮想関数 / 野外の物の一覧の先頭
+constexpr std::uint32_t UprootedObject = 0x00901EBC, UprootedAnimated = 0x0090207C; // 引き抜かれて飛ぶ物の 2 種類
 constexpr CodeCheck DigChecks[] = {{ItemKind, 32, 0x5B0668C2}, {GroundKind, 32, 0x34D6B201}, {Particle, 32, 0x6032E693}, {Field_TileToWorld_addr, 32, 0xC72B4A52},
-                                   {HandPosition, 32, 0x1D390419}, {ShowItem, 32, 0xA3CE77AB}, {Unbury, 32, 0xBE0FB6D7}};
+                                   {HandPosition, 32, 0x1D390419}, {ShowItem, 32, 0xA3CE77AB}, {Unbury, 32, 0xBE0FB6D7}, {ToolOf, 32, 0x955B0777}, {ToolPoint, 32, 0xECBD7A08}};
 constexpr int KindUnbury = 0x14, KindUproot = 0x1B; // マスの記録の種別: 埋まった品を掘り出す / 木や低木を根ごと掘り起こす
 constexpr std::uint16_t HoleItem = 0x009E, BuriedFlag = 0x8000;
 constexpr int ScoopSwing = 0x47, ScoopUproot = 0x4C, ScoopLift = 0x4D, ScoopStow = 0x4E;
-constexpr float UprootFrame = 30.0f, UnburyFrame = 15.0f, LiftFrame = 35.0f, DigInFrame = 7.0f, UnburyDirtFrame = 5.0f, RootFrame = 16.0f, UprootDirtFrame = 25.0f;
-constexpr std::uint32_t SwingSound = 0x010005C7, DigInSound = 0x01000619, DigOutSound = 0x0100061A, DigItemSound = 0x0100061B, ShowSound = 0x0100055A, StowSound = 0x01000557;
+constexpr float UprootFrame = 30.0f, UnburyFrame = 15.0f, LiftFrame = 35.0f, StowFrame = 9.0f, DigInFrame = 7.0f, UnburyDirtFrame = 5.0f, RootFrame = 16.0f, UprootDirtFrame = 25.0f;
+constexpr std::uint32_t DigInSound = 0x01000619, DigOutSound = 0x0100061A, DigItemSound = 0x0100061B, StowSound = 0x01000557, GrowSound = 0x0100062E;
 constexpr int Sand = 22;                  // 地面の種類: 砂。土とは散る粒が違う
 constexpr std::uint32_t HandBone = 0xA4;  // Model の中: 手の骨の番号
 constexpr std::uint32_t Rotation = 0x2E, RotationTarget = 0x3A;
@@ -155,6 +158,7 @@ struct Unit {
     std::uint32_t id = 0;
     bool kept = false;                                         // 「止める」で預かった。仕事が無くても放さない
     bool walking = false, chopping = false, keeping = false;   // 頼まれた歩き・木 1 本・切り続ける、の結果待ち
+    bool planting = false; // 植える時の音を、住民の所で鳴らす
     bool dropping = false, throwing = false, settled = false, releasing = false; // settled: 置くと頼めた
     bool digging = false;          // 掘り起こす、の結果待ち
     const std::uint16_t *tool = Axe; // 持ち替える道具
@@ -302,7 +306,7 @@ void DropWork(Unit &u, Event why) {
     if (u.walking) Finish(walks, 0, Event::Arrived, why);
     if (u.digging) Finish(digs, u.dig.Get() == Dig::State::Done, Event::Dug, why);
     u.walk.Cancel(); u.chop.Cancel(); u.dig.Cancel(); u.drop.Cancel();
-    u.digging = u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.homing = false;
+    u.digging = u.walking = u.chopping = u.keeping = u.dropping = u.throwing = u.planting = u.homing = false;
     u.first = u.count = 0;
     u.slot = -1;
 }
@@ -557,6 +561,15 @@ bool Held() {
     TellTool(*self);
     return true;
 }
+void Sound(std::uint32_t id) { reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(PlaySound)(self->actor + Voice, id); }
+// 当たった所から散る木くず。竹だけ別の粒。
+void Chips(Cell cell, bool bamboo) {
+    alignas(4) float at[3];
+    ToWorld(cell, at);
+    at[1] = At<const float>(self->actor, ActorPosition + 4) + HandHeight;
+    alignas(4) const std::int16_t angle[4] = {0, std::int16_t(At<const std::int16_t>(self->actor, Rotation) - 30208), 0, 0};
+    reinterpret_cast<int (*)(int, const float *, const void *, const void *, int, int)>(Particle)(bamboo ? 515 : 541, at, angle, reinterpret_cast<const void *>(ParticleScale), 1, 0);
+}
 const ChopPort chop_port{
     port, NearTrees, Choppable, StandFor,
     [](bool axe) { Hold(axe ? Axe : nullptr); },
@@ -567,9 +580,14 @@ const ChopPort chop_port{
     [] { Play(AxeHit); },
     [] { return Finished(KindAnim); },
     [] { return AnimAt(AxeHit, AxeHitFrame); },
-    StrikeTree,
+    [](Cell cell) {
+        const auto *item = ItemAt(cell);
+        const bool bamboo = dig_wired && item && reinterpret_cast<unsigned (*)(const ItemWord *)>(ItemKind)(item) == 25;
+        const auto result = StrikeTree(cell);
+        if (dig_wired && result != Strike::Missed) Chips(cell, bamboo); // 粒の関数は、掘る方の照合で確かめている
+        return result;
+    },
 };
-void Sound(std::uint32_t id) { reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(PlaySound)(self->actor + Voice, id); }
 bool IsBuried(const ItemWord &item) { return (item.flags & BuriedFlag) != 0; }
 bool Buried(Cell cell) { const auto *item = ItemAt(cell); return item && IsBuried(*item); }
 // 掘り起こせる物: 埋まっている品と、枯れ木 1・切り株 2・苗 3 5 7 22 26・低木 23。岩は掘れず、花と雑草は掘ると消えるだけなので入れない。
@@ -597,6 +615,21 @@ void DigEffects(Cell cell, bool buried) {
     }
     if (AnimAt(ScoopUproot, RootFrame)) Dirt(cell, 409, 408);
     if (AnimAt(ScoopUproot, UprootDirtFrame)) Dirt(cell, 351, 352);
+    if (AnimAt(ScoopUproot, UprootFrame)) Sound(DigOutSound); // 物が抜ける時
+}
+// 引き抜かれた物は、掘ったプレイヤーから見て奥へ飛ぶ。掘った住民から見て奥へ、向きを直す。
+void AimUprooted(Cell cell) {
+    const auto scene = At<const std::uintptr_t>(g_FgobjProc_addr, 0);
+    if (!scene) return;
+    float to[3];
+    ToWorld(cell, to);
+    const float angle = float(Angle(&At<const float>(self->actor, ActorPosition), to)) * (3.14159265f / 32768.0f);
+    for (auto object = At<const std::uintptr_t>(scene, SceneObjects); object; object = At<const std::uintptr_t>(object, 0x08)) {
+        const auto kind = At<const std::uint32_t>(object, 0);
+        if ((kind != UprootedObject && kind != UprootedAnimated) || At<const int>(object, 0x28) != cell.x || At<const int>(object, 0x2C) != cell.y) continue;
+        At<float>(object, 0x130) = std::sin(angle);
+        At<float>(object, 0x138) = std::cos(angle);
+    }
 }
 // 1 人の時も多人数の時も、マスの記録を自分の側で作って確定させる。プレイヤーの頼み方だと、持ち物の空きを見る種別に分かれ、相手の側には記録が残る。
 Dug DigUp(Cell cell) {
@@ -611,27 +644,51 @@ Dug DigUp(Cell cell) {
     ApplyAxe(cell);
     if (item = ItemAt(cell); !item || (item->id == before.id && item->flags == before.flags)) return Dug::Missed; // 演出の枠が無かった
     if (Multiplayer()) TellReplaced(before, hole, unsigned(player), room, cell);
-    Sound(buried ? DigItemSound : DigOutSound);
-    if (!buried) return Dug::Gone;
+    if (!buried) { AimUprooted(cell); return Dug::Gone; }
+    Sound(DigItemSound);
     alignas(4) ItemWord found = before;
     reinterpret_cast<void (*)(ItemWord *)>(Unbury)(&found);
     self->found = found;
     return Dug::Found;
 }
-// 掘り出した品を手の先に描き、カメラの方を向く。描くのは 1 フレーム分なので、毎フレーム呼ぶ。
-void ShowFound(bool first) {
-    if (first) Sound(ShowSound);
+// カメラの方へ少しずつ向く。
+void FaceCamera() {
     auto &angle = At<std::int16_t>(self->actor, Rotation);
     angle = std::int16_t(angle > 2048 ? angle - 2048 : angle < -2048 ? angle + 2048 : 0);
     At<std::int16_t>(self->actor, RotationTarget) = angle;
-    const auto model = At<const std::uintptr_t>(self->actor, Model);
-    alignas(4) float at[3];
-    if (!reinterpret_cast<int (*)(std::uintptr_t, float *, int, int)>(HandPosition)(model, at, At<const int>(model, HandBone), 1)) return;
-    at[1] -= 2.0f; at[2] += 6.0f; // 手のひらの分。プレイヤーが見せる時と同じ
+}
+// 掘り出した品を描く。1 フレーム分なので、毎フレーム呼ぶ。同じ持ち主と品で続けて呼ぶ間は、同じ絵を動かす。
+void DrawFound(const float *at, float size) {
     alignas(4) const ItemWord item = self->found;
-    constexpr float scale[3] = {1, 1, 1};
-    // 同じ持ち主と品で続けて呼ぶ間は、同じ絵を動かす。
+    const float scale[3] = {size, size, size};
     reinterpret_cast<int (*)(const ItemWord *, const float *, const float *, std::uintptr_t, int, int, int, int, float)>(ShowItem)(&item, at, scale, self->actor, 1, 0, 0, 0, 8.0f);
+}
+bool HandPoint(float *at) {
+    const auto model = At<const std::uintptr_t>(self->actor, Model);
+    return reinterpret_cast<int (*)(std::uintptr_t, float *, int, int)>(HandPosition)(model, at, At<const int>(model, HandBone), 1) != 0;
+}
+// スコップの先。
+void CarryFound() {
+    FaceCamera();
+    const auto model = reinterpret_cast<std::uintptr_t (*)(std::uintptr_t)>(At<const std::uint32_t>(At<const std::uint32_t>(self->actor, 0), ToolModelSlot))(self->actor);
+    const auto tool = model ? reinterpret_cast<std::uintptr_t (*)(std::uintptr_t)>(ToolOf)(model) : 0;
+    alignas(4) float at[3];
+    alignas(4) const float tip[3] = {0, 0, 16};
+    if (tool && reinterpret_cast<int (*)(std::uintptr_t, float *, const float *, int)>(ToolPoint)(tool, at, tip, 1)) DrawFound(at, 1.0f);
+}
+void ShowFound() {
+    FaceCamera();
+    alignas(4) float at[3];
+    if (!HandPoint(at)) return;
+    at[1] -= 2.0f; at[2] += 6.0f; // 手のひらの分。プレイヤーが見せる時と同じ
+    DrawFound(at, 1.0f);
+}
+// しまう: 9 コマ目に音が鳴り、それまでに縮みながら消える。
+void StowFound(unsigned frame) {
+    if (AnimAt(ScoopStow, StowFrame)) Sound(StowSound);
+    alignas(4) float at[3];
+    if (float(frame) >= StowFrame || !HandPoint(at)) return;
+    DrawFound(at, 1.0f - float(frame) / StowFrame);
 }
 const DigPort dig_port{
     port,
@@ -640,14 +697,16 @@ const DigPort dig_port{
     [](bool scoop) { Hold(scoop ? Scoop : nullptr); },
     Held, FaceCell,
     [] { return Finished(KindTurn); },
-    [] { Play(ScoopSwing); Sound(SwingSound); },
+    [] { Play(ScoopSwing); }, // 音が鳴るのは空振りの時だけ
     [](bool buried) { Play(buried ? ScoopLift : ScoopUproot); },
     DigEffects,
     [] { return Finished(KindAnim); },
-    [](bool buried) { return buried ? AnimAt(ScoopLift, UnburyFrame) : AnimAt(ScoopUproot, UprootFrame); },
+    // 根ごと掘る物は、突き刺すのと同時に動き始める。揺れてから抜けるまでの間は、物の側が持っている。
+    [](bool buried) { return !buried || AnimAt(ScoopLift, UnburyFrame); },
     [] { return AnimAt(ScoopLift, LiftFrame); },
-    DigUp, ShowFound,
-    [] { Play(ScoopStow); Sound(StowSound); },
+    DigUp, CarryFound, ShowFound,
+    [] { Play(ScoopStow); },
+    StowFound,
 };
 const Job &CurrentJob() { return self->jobs[self->first]; }
 int PlaceMode(const Job &job) { return job.kind == PlacePlant || job.growth.known; } // 0 = 置ける地面か、1 = 植えられる地面か
@@ -675,7 +734,7 @@ const NurturePort nurture_port{
     [](NurturePort::Tool tool) { Hold(tool == NurturePort::Tool::Scoop ? Scoop : tool == NurturePort::Tool::Can ? Can : nullptr); },
     Held, FaceCell,
     [] { return Finished(KindTurn); },
-    [] { Play(ScoopSwing); Sound(SwingSound); },
+    [] { Play(ScoopSwing); },
     [] { Play(ScoopDig); },
     [](Cell cell) {
         if (AnimAt(ScoopDig, DigDirtFrame)) Dirt(cell, 351, 352);
@@ -744,11 +803,18 @@ const NurturePort nurture_port{
     [](Cell cell, bool goal) {
         const Job &job = CurrentJob();
         alignas(4) const ItemWord empty, item = goal ? job.item : job.growth.first;
+        self->planting = true; // 1 人の時は、頼んだ中で演出まで進む
         self->slot = reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(PlaceItem)(
             PlacePlant, &empty, &item, &empty, cell.x, cell.y, 0, 0, 0, 0, 0);
-        return self->slot < 0 ? Answer::Waiting : Answer::Accepted;
+        if (self->slot < 0) { self->planting = false; return Answer::Waiting; }
+        return Answer::Accepted;
     },
-    SlotAnswer,
+    [] {
+        const auto answer = SlotAnswer();
+        if (answer != Answer::Waiting) self->planting = false;
+        if (answer == Answer::Accepted) Sound(GrowSound);
+        return answer;
+    },
 };
 // 向く・考える・置く・待つ、の流れは、ゲームの住民が花を植える時と同じ。始めの 2 つはゲームの関数に任せ、植える所だけを頼まれた品と種別に替える。
 const DropPort drop_port{
@@ -1084,7 +1150,7 @@ __attribute__((noinline)) int Grow(const ItemWord *item, int x, int y, int quiet
 __attribute__((noinline)) std::uintptr_t FindSource(int player) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (player == reinterpret_cast<vc_A_GETONLINEPLAYERINDEX_t>(vc_A_GETONLINEPLAYERINDEX_addr)())
-        for (const auto &u : units) if (u.throwing) return 0; // 0 なら、呼び手は鳴らさない
+        for (const auto &u : units) if (u.throwing || u.planting) return 0; // 0 なら、呼び手は鳴らさない
     return hook.OriginalFunction<std::uintptr_t>(player);
 }
 const HookSpec hooks[] = {
