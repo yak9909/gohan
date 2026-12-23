@@ -337,6 +337,7 @@ Result WalkTo(const std::array<float, 3> &position) {
 }
 Result ChopTree() {
     if (!chop_wired) return Result::Unsupported;
+    if (!clock::Offline()) return Result::NotReady;
     if (chop.Busy()) return Result::Ok;
     const bool borrow = !Holding();
     if (borrow) if (const auto result = Hold(); result != Result::Ok) return result;
@@ -439,6 +440,7 @@ Event Step() {
         if (++release_frames > ReleaseWait) { Restore(); Forget(); }
         return Event::None;
     }
+    if (!clock::Offline()) { Release(); return Event::Lost; } // 預かっている間に通信が始まった
     if (!chop_reported && !chop.Busy()) {
         chop_reported = true;
         const auto state = chop.Get();

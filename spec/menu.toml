@@ -633,7 +633,7 @@ dev = true
 [[item.item.item]]
 id = "dev.villager.gather"
 label = "外の住民を呼ぶ"
-desc = "村の外にいる住民を、自分の周りへ移します。家の中や会話の途中の住民は動きません。"
+desc = "村の外にいる住民を、自分の周りへ移します。家の中や会話中の住民は動きません。"
 control = "action"
 behavior = "trigger"
 dev = true
