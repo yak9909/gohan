@@ -11,6 +11,7 @@
 #include "game/villager_chop.hpp"
 #include "game/villager_dig.hpp"
 #include "game/villager_drop.hpp"
+#include "game/villager_match.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cmath>
@@ -189,8 +190,13 @@ struct Unit {
     Order orders[MaxOrders];
     unsigned order_first = 0, order_count = 0;
     Spot spot;           // 今の仕事の「プレイヤーの所」
-    bool chosen = false; // 受け持つ木や掘る物が、始める前から決まっている
+    bool chosen = false; // 受け持つ木や掘る物が決まっている
     Cell goal;           // それのマス
+    // 受け持つ物を決める間。survey は候補への道のり、refused は行けなかった物。
+    bool seeking = false, surveying = false, surveyed = false;
+    unsigned seek_wait = 0, refused_count = 0;
+    Survey survey;
+    Cell refused[8];
     bool asleep = false; // 遠くにいて見えない時の動きのまま。普段の動きに起こしてから使う
     int slot = -1; // 置くと頼んだ枠
 };
@@ -383,7 +389,7 @@ bool Claimed(Cell cell) {
         if (!u.actor) continue;
         for (unsigned i = 0; i < u.order_count; ++i)
             if (const auto &order = u.orders[(u.order_first + i) % MaxOrders]; order.chosen && order.to == cell) return true;
-        if (&u != self && u.chosen && u.goal == cell && (u.chop.Busy() || u.dig.Busy())) return true;
+        if (&u != self && u.chosen && !u.seeking && u.goal == cell && (u.chop.Busy() || u.dig.Busy())) return true;
     }
     for (const auto &u : units)
         if (u.actor && &u != self &&
@@ -501,8 +507,8 @@ Spot PlayerSpot() {
 }
 // good に合うマスを、here に近い順に。物そのものでなく、となりの立てるマスまでの近さで比べる。
 template <class Good> unsigned NearestTo(Cell here, Cell *out, unsigned max, Good good) {
-    int ranks[MaxUnits];
-    static_assert(MaxUnits >= Places::Max);
+    int ranks[Survey::Max];
+    static_assert(Survey::Max >= Places::Max && Survey::Max >= MaxUnits);
     unsigned count = 0;
     for (int dy = -ChopRange; dy <= ChopRange; ++dy) for (int dx = -ChopRange; dx <= ChopRange; ++dx) {
         const Cell cell{here.x + dx, here.y + dy};
@@ -520,16 +526,87 @@ template <class Good> unsigned Nearest(Cell *out, unsigned max, Good good) {
     Cell here = port.here();
     if (near_from == NearFrom::Player)
         if (const Spot spot = self->spot.known ? self->spot : PlayerSpot(); spot.known) here = spot.at;
-    unsigned count = NearestTo(here, out, max, good);
-    self->chosen = self->chosen && good(self->goal); // もう片付いていたら、選び直す
-    if (!self->chosen) return count;
-    // 受け持ちの物を先頭に。
-    unsigned at = 0;
-    while (at < count && !(out[at] == self->goal)) ++at;
-    if (at == count) { if (count < max) ++count; else --at; }
-    for (; at; --at) out[at] = out[at - 1];
-    out[0] = self->goal;
-    return count;
+    return NearestTo(here, out, max, good);
+}
+// ---- 受け持つ物を、手の空いた住民みんなの合計で決める ----
+void Seek(Unit &u) { u.seeking = true; u.surveying = u.surveyed = u.chosen = false; u.seek_wait = 0; }
+bool Refused(const Unit &u, Cell cell) {
+    for (unsigned i = 0; i < u.refused_count; ++i) if (u.refused[i] == cell) return true;
+    return false;
+}
+// まだ受け持ちの決まっていない住民か。やめて片付けている間は入れない。
+bool Seeking(const Unit &u, bool chop) {
+    if (!u.actor || u.releasing || !u.seeking) return false;
+    return chop ? u.chop.Busy() && u.chop.Get() <= Chop::State::Choose : u.dig.Busy() && u.dig.Get() <= Dig::State::Choose;
+}
+bool Diggable(Cell cell);
+bool StandFor(Cell stand, Cell cell);
+// 道のりは 1 人ずつ、持ち替えの間に調べておく。道探しを使えるのは 1 度に 1 人。
+void StepSurvey() {
+    for (auto &u : units) {
+        const bool chop = u.chop.Busy();
+        if (!Seeking(u, chop) || u.surveyed) continue;
+        self = &u;
+        const Cell here = port.here();
+        if (!u.surveying) {
+            u.surveying = true;
+            const auto good = [&](Cell cell) { return !Refused(u, cell) && (chop ? Choppable(cell) : Diggable(cell)); };
+            u.survey.count = Nearest(u.survey.cells, Survey::Max, good);
+            u.survey.Begin(here);
+        }
+        u.surveyed = u.survey.Step(finder, here, port.open, StandFor);
+        self = nullptr;
+        return;
+    }
+}
+constexpr unsigned SeekTogether = 120; // ほかの人の道のりが調べ終わるのを待つフレーム数
+Match<MaxUnits, MaxUnits * Survey::Max> match;
+Cell pool[MaxUnits * Survey::Max];
+long long costs[MaxUnits][MaxUnits * Survey::Max];
+bool solved = false; // 計算は 1 フレームに 1 人分だけ
+// 今決めるのは自分の分だけ。残りの人は、自分の番に同じ計算をする。決まった組を除いても、残りの一番良い組み合わせは変わらない。
+Next NextTarget(Cell &out, bool chop) {
+    auto &me = *self;
+    if (!me.seeking) { me.refused_count = 0; Seek(me); }
+    if (!me.surveyed) return Next::Waiting;
+    const Unit *members[MaxUnits];
+    unsigned count = 0, pooled = 0, mine = 0;
+    ++me.seek_wait;
+    if (solved) return Next::Waiting;
+    for (const auto &u : units) {
+        if (!Seeking(u, chop)) continue;
+        if (!u.surveyed) { if (me.seek_wait < SeekTogether) return Next::Waiting; continue; }
+        if (&u == &me) mine = count;
+        members[count++] = &u;
+        for (unsigned i = 0; i < u.survey.count; ++i) {
+            const Cell cell = u.survey.cells[i];
+            if (std::find(pool, pool + pooled, cell) == pool + pooled && (chop ? Choppable(cell) : Diggable(cell))) pool[pooled++] = cell;
+        }
+    }
+    // 基準がプレイヤーなら、プレイヤーに近い物から片付ける事が先。同じ物を分け合う時に、道のりの合計で比べる。
+    for (unsigned row = 0; row < count; ++row) {
+        const auto &u = *members[row];
+        const bool by_player = near_from == NearFrom::Player && u.spot.known;
+        for (unsigned column = 0; column < pooled; ++column) {
+            const int path = u.survey.To(pool[column]);
+            costs[row][column] = path < 0 || Refused(u, pool[column]) ? match.Never
+                : path + (by_player ? static_cast<long long>(Nearness(pool[column], u.spot.at, port.open)) << 16 : 0);
+        }
+    }
+    int result[MaxUnits];
+    match.Solve(count, pooled, [](unsigned row, unsigned column) { return costs[row][column]; }, result);
+    solved = true;
+    if (result[mine] < 0) { me.seeking = false; return Next::None; }
+    out = me.goal = pool[result[mine]];
+    me.chosen = true;
+    me.seeking = false;
+    return Next::Found;
+}
+void GiveUp(Cell cell) {
+    auto &u = *self;
+    if (u.refused_count == std::size(u.refused)) { u.survey.count = 0; u.seeking = u.surveyed = true; return; } // もう無い事にする
+    u.refused[u.refused_count++] = cell;
+    Seek(u);
 }
 unsigned NearTrees(Cell *out, unsigned max) { return Nearest(out, max, Choppable); }
 void HitSound() { reinterpret_cast<void (*)(std::uintptr_t, std::uint32_t)>(PlaySound)(self->actor + Voice, AxeHitSound); }
@@ -657,6 +734,7 @@ const ChopPort chop_port{
         if (dig_wired && result != Strike::Missed) Chips(cell, bamboo); // 粒の関数は、掘る方の照合で確かめている
         return result;
     },
+    [](Cell &target) { return NextTarget(target, true); }, GiveUp,
     [] { return near_from == NearFrom::Player; },
 };
 bool IsBuried(const ItemWord &item) { return (item.flags & BuriedFlag) != 0; }
@@ -778,6 +856,7 @@ const DigPort dig_port{
     DigUp, CarryFound, ShowFound,
     [] { Play(ScoopStow); },
     StowFound,
+    [](Cell &target) { return NextTarget(target, false); }, GiveUp,
     [] { return near_from == NearFrom::Player; },
 };
 const Job &CurrentJob() { return self->jobs[self->first]; }
@@ -1092,10 +1171,10 @@ bool Far(const Candidate &c) { return !c.unit && At<const std::uint8_t>(c.object
 void Begin(Unit &u, const Order &order) {
     if (u.walking) Finish(walks, 0, Event::Arrived, Event::None);
     u.walk.Cancel();
+    u.refused_count = 0;
+    Seek(u);
     u.walking = order.work == Work::Walk;
     u.spot = order.spot;
-    u.chosen = order.chosen;
-    u.goal = order.to;
     switch (order.work) {
     case Work::Walk: u.walk.Begin(order.to); break;
     case Work::Chop: u.chopping = true; u.chop.Begin(); break;
@@ -1109,34 +1188,40 @@ void Give(Unit &u, const Order &order) {
     u.orders[(u.order_first + u.order_count++) % MaxOrders] = order;
 }
 // 木や掘る物の仕事を配る。「近く」は 1 人だけ、「全員」は ready の全員に start(住民, 頼み) を呼ぶ。
-// 選ぶ順: 「近く」では止めている住民、見えている住民、待っている仕事の少ない住民、その中で一番近い住民。
-// 近さの基準がプレイヤーなら、先にプレイヤーに近い物を決め、その物に一番近い住民に受け持たせる。
+// 「近く」で選ぶ順: 止めている住民、見えている住民、待っている仕事の少ない住民、その中で一番近い住民。
+// 近さの基準がプレイヤーなら、プレイヤーに近い物を先に決め、その物に近い住民へ配る。どの物を受け持つかは、始めた後に NextTarget が決め直す。
 template <class Ready, class Start> bool Deal(Work work, Ready ready, Start start) {
     Candidate list[MaxUnits];
-    const unsigned count = Collect(list, MaxUnits), wanted = target == Target::Near ? 1 : count;
+    unsigned count = Collect(list, MaxUnits);
+    count = unsigned(std::remove_if(list, list + count, [&](const Candidate &c) { return !ready(c); }) - list);
+    if (!count) return false;
+    const bool one = target == Target::Near;
     const Spot spot = PlayerSpot();
     Cell targets[MaxUnits];
     unsigned target_count = 0;
-    const bool some = std::any_of(list, list + count, ready); // 頼める人がいない時は、探さない
-    if (near_from == NearFrom::Player && spot.known && some) target_count = NearestTo(spot.at, targets, wanted, work == Work::Chop ? Choppable : Diggable);
-    bool taken[MaxUnits]{}, any = false;
-    for (unsigned n = 0; n < wanted; ++n) {
-        int best = -1, best_rank = 0;
-        for (unsigned i = 0; i < count; ++i) {
-            const auto *u = list[i].unit;
-            if (taken[i] || !ready(list[i])) continue;
-            const int waiting = u && Working(*u) ? int(1 + u->order_count + u->count) : 0;
-            const int near = n < target_count ? Steps(targets[n], ToCell(&At<const float>(list[i].object, ActorPosition))) : int(i); // list は自分に近い順
-            const int rank = (target == Target::Near && !(u && u->kept) ? 1 << 20 : 0) + (Far(list[i]) ? 1 << 19 : 0) + (waiting << 10) + near;
-            if (best < 0 || rank < best_rank) { best = int(i); best_rank = rank; }
-        }
-        if (best < 0) break;
-        taken[best] = any = true;
-        Order order{work, {}, spot};
-        if (n < target_count) { order.to = targets[n]; order.chosen = true; }
-        if (auto *unit = Borrow(list[best])) start(*unit, order);
+    if (near_from == NearFrom::Player && spot.known) target_count = NearestTo(spot.at, targets, one ? 1 : count, work == Work::Chop ? Choppable : Diggable);
+    const auto rank = [&](unsigned i, int near) {
+        const auto *u = list[i].unit;
+        const int waiting = u && Working(*u) ? int(1 + u->order_count + u->count) : 0;
+        return (one && !(u && u->kept) ? 1 << 20 : 0) + (Far(list[i]) ? 1 << 19 : 0) + (waiting << 10) + near;
+    };
+    const auto give = [&](unsigned i, const Order &order) { if (auto *unit = Borrow(list[i])) start(*unit, order); };
+    if (target_count) { // 行 = 物、列 = 住民
+        int result[MaxUnits];
+        match.Solve(target_count, count, [&](unsigned row, unsigned column) -> long long {
+            return rank(column, Steps(targets[row], ToCell(&At<const float>(list[column].object, ActorPosition))));
+        }, result);
+        for (unsigned n = 0; n < target_count; ++n) if (result[n] >= 0) give(unsigned(result[n]), {work, targets[n], spot, true});
+        return true;
     }
-    return any;
+    if (!one && near_from == NearFrom::Villager) {
+        for (unsigned i = 0; i < count; ++i) give(i, {work, {}, spot});
+        return true;
+    }
+    unsigned best = 0; // 近くに物が無い時も、1 人に頼んで、無い事を知らせる
+    for (unsigned i = 1; i < count; ++i) if (rank(i, int(i)) < rank(best, int(best))) best = i;
+    give(best, {work, {}, spot});
+    return true;
 }
 bool GiveNear(Work work) {
     return Deal(work, [](const Candidate &c) { return !c.unit || (!c.unit->homing && c.unit->order_count < MaxOrders); }, Give);
@@ -1155,12 +1240,12 @@ void StepKeep() {
     if (!keep_chopping || ++scan_frames < ScanEvery) return;
     scan_frames = 0;
     if (target == Target::Near) for (const auto &u : units) if (u.keeping) return;
-    Deal(Work::Chop, [](const Candidate &c) { return Idle(c) && !Resting(At<const std::uint32_t>(c.object, ActorId)); }, [](Unit &u, const Order &order) {
+    Deal(Work::Chop, [](const Candidate &c) { return Idle(c) && !Resting(At<const std::uint32_t>(c.object, ActorId)); }, [](Unit &u, const Order &) {
         if (u.walking) { Finish(walks, 0, Event::Arrived, Event::None); u.walking = false; }
         u.walk.Cancel();
         u.spot = {}; // 1 本ごとに、その時のプレイヤーの所から探す
-        u.chosen = order.chosen;
-        u.goal = order.to;
+        u.refused_count = 0;
+        Seek(u);
         u.keeping = true;
         u.chop.Begin(true);
     });
@@ -1212,14 +1297,22 @@ bool AnyOpenPlan() {
     for (unsigned i = 0; i < plan_count; ++i) if (Open(plans[i])) return true;
     return false;
 }
-// 今頼める物のうち、住民に一番近い物を渡す。渡す相手は、置く仕事を持っていない住民だけ。
-bool GivePlan(Unit &u) {
+// 今頼める物のうち、here に近い物。
+unsigned NearPlans(Cell here, const Plan **out, unsigned max) {
+    unsigned count = 0;
+    for (unsigned i = 0; i < plan_count; ++i) {
+        const int distance = Steps(plans[i].cell(), here);
+        if ((count == max && distance >= Steps(out[count - 1]->cell(), here)) || !Open(plans[i])) continue;
+        unsigned at = count < max ? count++ : count - 1;
+        for (; at && Steps(out[at - 1]->cell(), here) > distance; --at) out[at] = out[at - 1];
+        out[at] = &plans[i];
+    }
+    return count;
+}
+// 置く仕事を渡す。渡す相手は、置く仕事を持っていない住民だけ。best が無ければ、一番近い物。
+bool GivePlan(Unit &u, const Plan *best = nullptr) {
     if (!plan_count || u.count || u.homing || (target == Target::Near && AnyPlanner())) return false;
-    const Cell here = ToCell(&At<const float>(u.actor, ActorPosition));
-    const Plan *best = nullptr;
-    for (unsigned i = 0; i < plan_count; ++i)
-        if ((!best || Distance(plans[i].cell(), here) < Distance(best->cell(), here)) && Open(plans[i])) best = &plans[i];
-    if (!best) return false;
+    if (!best && !NearPlans(ToCell(&At<const float>(u.actor, ActorPosition)), &best, 1)) return false;
     Job job;
     job.item = job.show = {best->item, 0};
     job.kind = PlaceGrow;
@@ -1267,7 +1360,23 @@ void StepPlans() {
     if (scan_plans++ % 8) return;
     if (target == Target::Near && AnyPlanner()) return;
     // 切り続けている住民は、切るのをやめて置きに行く。
-    Assign([](const Candidate &c) { return AnyOpenPlan() && (Idle(c) || (c.unit->keeping && !c.unit->count && !c.unit->order_count)); }, [](Unit &u) { GivePlan(u); });
+    const auto ready = [](const Candidate &c) { return AnyOpenPlan() && (Idle(c) || (c.unit->keeping && !c.unit->count && !c.unit->order_count)); };
+    if (target == Target::Near) { Assign(ready, [](Unit &u) { GivePlan(u); }); return; }
+    // 何人もいる時は、歩数の合計が一番短い組み合わせで分ける。
+    Candidate list[MaxUnits];
+    unsigned count = Collect(list, MaxUnits), pooled = 0;
+    count = unsigned(std::remove_if(list, list + count, [&](const Candidate &c) { return !ready(c); }) - list);
+    static const Plan *near[MaxUnits * MaxUnits];
+    Cell at[MaxUnits];
+    for (unsigned i = 0; i < count; ++i) {
+        at[i] = ToCell(&At<const float>(list[i].object, ActorPosition));
+        const Plan *own[MaxUnits];
+        const unsigned found = NearPlans(at[i], own, count);
+        for (unsigned k = 0; k < found; ++k) if (std::find(near, near + pooled, own[k]) == near + pooled) near[pooled++] = own[k];
+    }
+    int result[MaxUnits];
+    match.Solve(count, pooled, [&](unsigned row, unsigned column) -> long long { return Steps(near[column]->cell(), at[row]); }, result);
+    for (unsigned i = 0; i < count; ++i) if (result[i] >= 0) if (auto *u = Borrow(list[i])) GivePlan(*u, near[result[i]]);
 }
 void StepUnit(Unit &u) {
     const bool alive = Alive(u);
@@ -1668,6 +1777,8 @@ void Step() {
     SettleLefts();
     CollectBodies();
     for (auto &u : units) if (u.actor) StepUnit(u);
+    StepSurvey();
+    solved = false;
     StepPlans();
     StepKeep();
 }

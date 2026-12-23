@@ -1,6 +1,9 @@
 #pragma once
 #include "game/villager_plan.hpp"
 
+// 受け持つ物を、ほかの住民との兼ね合いで決める時の返事。
+namespace gohan::game::villager { enum class Next { Waiting, Found, None }; }
+
 // 木や掘る物のうち、どれの、どちら側に立つかを決める。実際に歩く道のりが一番短い所を選ぶ。
 namespace gohan::game::villager {
 class Places {
@@ -15,6 +18,7 @@ class Places {
     bool Chosen() const { return chosen_; }
     // 並べ直した時や、別の物へ移る時に、選び直しを始める。
     void Restart() { *this = {}; }
+    void Only(Cell target) { *this = {}; targets[0] = target; count = 1; }
     // in_order: 近さの基準が住民でない時。targets の順を守り、立つ側だけを道のりで選ぶ。
     template <class Good, class CanStand> Result Step(const WalkPort &walk, bool in_order, Good good, CanStand can_stand) {
         chosen_ = false;

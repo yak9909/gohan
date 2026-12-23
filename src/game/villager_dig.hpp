@@ -26,6 +26,8 @@ struct DigPort {
     void (*show)();               // 掘り出した品を手に出す。毎フレーム
     void (*stow)();               // 品をしまう
     void (*stowing)(unsigned frame); // しまう間、毎フレーム
+    Next (*next)(Cell &target) = nullptr; // 受け持つ物を決めてもらう。無ければ、上の一覧から自分で選ぶ
+    void (*give_up)(Cell target) = nullptr; // その物へは行けなかった
     bool (*in_order)() = nullptr; // targets の順を守る
 };
 class Dig {
@@ -60,7 +62,19 @@ class Dig {
             else if (wait_ > WaitLimit) Finish(port, State::Failed);
             break;
         case State::Choose: {
-            const auto found = places_.Step(port.walk, port.in_order && port.in_order(), port.diggable, port.can_stand);
+            if (port.next && !given_) { // 物は、ほかの住民と合わせて決めてもらう。ここでは、立つ側だけを選ぶ
+                Cell target;
+                const auto next = port.next(target);
+                if (next == Next::Found) { places_.Only(target); given_ = true; }
+                else if (next == Next::None) { Finish(port, NoneLeft()); break; }
+                else { if (wait_ > ChooseLimit) Finish(port, State::Failed); break; }
+            }
+            auto found = places_.Step(port.walk, given_ || (port.in_order && port.in_order()), port.diggable, port.can_stand);
+            if (given_ && found == Places::Result::None) { // となりへ行けない。別の物にしてもらう
+                port.give_up(places_.targets[0]);
+                given_ = false;
+                break;
+            }
             if (found == Places::Result::None) Finish(port, State::NoPath);
             else if (found == Places::Result::Found) { walk_.Begin(places_.Stand()); Go(State::Walk); }
             else if (wait_ > ChooseLimit) Finish(port, State::Failed);
@@ -119,6 +133,7 @@ class Dig {
     }
 
   private:
+    State NoneLeft() const { return State::NoPath; }
     Cell Target() const { return places_.Target(); }
     void Go(State state) { state_ = state; wait_ = 0; }
     void Finish(const DigPort &port, State result) {
@@ -130,7 +145,7 @@ class Dig {
     Walk walk_;
     Places places_;
     unsigned wait_ = 0;
-    bool asked_ = false, struck_ = false, buried_ = false, lifted_ = false;
+    bool asked_ = false, struck_ = false, buried_ = false, lifted_ = false, given_ = false;
     Dug dug_ = Dug::Missed;
 };
 } // namespace gohan::game::villager

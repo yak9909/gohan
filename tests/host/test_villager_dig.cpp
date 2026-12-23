@@ -113,5 +113,23 @@ int main() {
     w = {}; dig.Begin(); assert(!dig.Claims({8, 5}));
     Run(dig, 7); assert(dig.Claims({8, 5}) && dig.Claims({7, 5}) && !dig.Claims({5, 9}));
     Run(dig, 1000); assert(!dig.Claims({8, 5}));
+    // 物を決めてもらう形: 待つ間は動かず、行けなかった物は返して、次を決めてもらう。
+    static int asked, given_up;
+    static DigPort shared = port;
+    shared.next = [](Cell &target) {
+        if (++asked < 5) return Next::Waiting;
+        if (given_up == 2) return Next::None;
+        target = w.spots[given_up];
+        return Next::Found;
+    };
+    shared.give_up = [](Cell cell) { assert(cell == w.spots[given_up]); ++given_up; };
+    const auto run = [&] {
+        for (int i = 0; i < 1000 && dig.Busy(); ++i) { dig.Step(shared); if (w.left && --w.left == 0 && w.act == Act::Walk) w.here = w.stepping; }
+        return dig.Get();
+    };
+    w = {}; w.far_only = true; asked = given_up = 0; dig.Begin();
+    assert(run() == State::Done && given_up == 1 && w.there[0] && !w.there[1] && asked >= 6);
+    w = {}; w.road = false; asked = given_up = 0; dig.Begin();
+    assert(run() == State::NoPath && given_up == 2 && !w.scoop);
     std::puts("villager dig: ok");
 }

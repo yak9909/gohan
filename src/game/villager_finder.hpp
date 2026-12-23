@@ -34,6 +34,12 @@ class Finder {
         user_ = nullptr;
         return Result::None;
     }
+    // goal の中だけ: 今のマスまでの歩数。
+    unsigned Depth() const {
+        unsigned length = 0;
+        for (int i = queue_[head_]; i != Start; i = Back(i)) ++length;
+        return length;
+    }
     // Found の直後だけ: 着いたマスと、そこまでの道の先頭から max マス。
     Cell Goal() const { return At(found_); }
     template <class Out> unsigned Path(Out *out, unsigned max) const {
