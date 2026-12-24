@@ -12,17 +12,14 @@ const core::Feature &TopOverlayFeature(); // 描画の接続より先に登録�
 
 namespace detail {
 constexpr int LeftEye = 0x400, RightEye = 0x410;
-struct OverlayCalls {
-    void (*record)(generated::SsysMaLayoutList *);
-    void (*viewport)(generated::SsysMaLayoutMgr *, int width, int height);
-    void (*replay)(generated::SsysMaLayoutList *, int display);
-};
 // ゲームが 2D の一覧を描く時と同じ順。左目で記録して描き、右目は描くだけで、済んだら一覧から外す。
-inline void DrawOverlay(generated::SsysMaLayoutList &list, generated::SsysMaLayoutMgr *manager, int display, const OverlayCalls &calls) {
+// Calls は record(一覧)・viewport(管理者, 幅, 高さ)・replay(一覧, 目) を持つ型。ゲームの番地を関数ポインタの値にして渡すと、
+// コンパイラが「関数でない所への呼び出し」とみなして、呼び出しごと消す。型で渡し、番地はその中で直に呼ぶ。
+template <class Calls> void DrawOverlay(generated::SsysMaLayoutList &list, generated::SsysMaLayoutMgr *manager, int display) {
     if (!list.head || !manager || (display != LeftEye && display != RightEye)) return;
-    if (display == LeftEye) calls.record(&list);
-    calls.viewport(manager, 400, 240);
-    calls.replay(&list, display);
+    if (display == LeftEye) Calls::record(&list);
+    Calls::viewport(manager, 400, 240);
+    Calls::replay(&list, display);
     if (display != RightEye) return;
     for (auto *node = list.head; node;) {
         auto *next = node->next;
