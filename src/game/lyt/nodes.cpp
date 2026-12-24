@@ -23,7 +23,9 @@ constexpr std::uint8_t PriorityLast = 0xFF;
 constexpr std::uint8_t ReplayOption = 1;
 constexpr int ScreenHeight = 240;
 
-SsysMaLayoutList *ListOf(SsysMaLayoutMgr *manager, Screen screen) {
+SsysMaLayoutList *Overlay(const ResourceApi &api, Screen screen) { return screen == Screen::Top && api.overlay ? api.overlay() : nullptr; }
+SsysMaLayoutList *ListOf(const ResourceApi &api, SsysMaLayoutMgr *manager, Screen screen) {
+    if (auto *overlay = Overlay(api, screen)) return overlay;
     return screen == Screen::Bottom ? &manager->bottom : &manager->top;
 }
 } // namespace
@@ -80,7 +82,7 @@ bool LayoutNodes::Linked(Screen screen) const {
     if (!manager)
         return false;
     const auto &node = nodes_[static_cast<unsigned>(screen)].value;
-    const SsysMaLayoutList *list = ListOf(const_cast<SsysMaLayoutMgr *>(manager), screen);
+    const SsysMaLayoutList *list = ListOf(*api_, const_cast<SsysMaLayoutMgr *>(manager), screen);
     // 空のリストなら、前の登録の名残の前後の印は無効。
     if (!list->head)
         return false;
@@ -92,7 +94,7 @@ bool LayoutNodes::Register(Screen screen) {
     if (!manager)
         return false;
     auto &node = nodes_[static_cast<unsigned>(screen)].value;
-    SsysMaLayoutList *list = ListOf(manager, screen);
+    SsysMaLayoutList *list = ListOf(*api_, manager, screen);
     if (!list->head) {
         node.prev = nullptr;
         node.next = nullptr;
@@ -100,6 +102,10 @@ bool LayoutNodes::Register(Screen screen) {
         return true;
     }
     node.draw_info.text_work = &manager->text_work;
+    if (Overlay(*api_, screen)) { // 載せるのはこのノードだけ
+        list->head = list->tail = &node;
+        return true;
+    }
     api_->addLayout(manager, &node, static_cast<unsigned>(screen));
     return true;
 }

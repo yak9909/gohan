@@ -2,6 +2,7 @@
 // 実機のゲームの代わりにはならない（番地・GPU・実際の描画は確かめない）。
 #include "game/lyt/engine.hpp"
 #include "game/lyt/key_pictures.hpp"
+#include "game/lyt/top_overlay.hpp"
 #include "lyt_font.hpp"
 #include "lyt_game.hpp"
 #include <cassert>
@@ -515,6 +516,55 @@ void BackgroundLifetime(Engine &engine) {
 
 } // namespace
 
+// 上画面のノードは専用の一覧へ載せ、メニューの 3D の後に、ゲームの 2D と同じ順で両目に描く。
+struct Overlay {
+    static inline generated::SsysMaLayoutList list{};
+    static inline bool available = true;
+    static inline std::string log;
+    static generated::SsysMaLayoutList *Get() { return available ? &list : nullptr; }
+};
+void OverTheMenu3d(const TestFont &font) {
+    static detail::ResourceApi api = fakegame::Api();
+    api.overlay = Overlay::Get;
+    static Engine engine(api);
+    const detail::OverlayCalls calls{
+        [](generated::SsysMaLayoutList *list) { assert(list == &Overlay::list && list->head); Overlay::log += 'r'; },
+        [](generated::SsysMaLayoutMgr *manager, int width, int height) { assert(manager == &Fake::manager && width == 400 && height == 240); Overlay::log += 'v'; },
+        [](generated::SsysMaLayoutList *list, int display) { assert(list == &Overlay::list && list->head); Overlay::log += display == detail::LeftEye ? 'L' : 'R'; }};
+    const auto draw = [&](int display) { detail::DrawOverlay(Overlay::list, &Fake::manager, display, calls); };
+    Fake::Reset();
+    assert(engine.Install(font.resource) == InstallResult::Ready);
+    draw(detail::LeftEye);
+    draw(detail::RightEye);
+    assert(Overlay::log.empty()); // 描く物が無ければ、何もしない
+    const auto drawing = Sample(1);
+    assert(engine.Present(drawing));
+    const auto &top = engine.Nodes().Node(Screen::Top);
+    assert(Overlay::list.head == &top && Overlay::list.tail == &top && !top.prev && !top.next);
+    assert(!Fake::manager.top.head && Fake::manager.bottom.head && Fake::addCalls == 1); // 下画面は今までどおり
+    assert(engine.Present(drawing) && Fake::addCalls == 1 && Overlay::list.head == &top);
+    Fake::EndTop(); // ゲームが自分の一覧を片付けても、まだ載っている
+    assert(engine.Nodes().Linked(Screen::Top));
+    draw(detail::LeftEye);
+    assert(Overlay::log == "rvL" && engine.Nodes().Linked(Screen::Top));
+    draw(detail::RightEye);
+    assert(Overlay::log == "rvLvR" && !engine.Nodes().Linked(Screen::Top) && !Overlay::list.tail);
+    Fake::EndPasses();
+    // 取り外しは、専用の一覧から外れるのも待つ。
+    assert(engine.Present(drawing) && !engine.Detach());
+    Fake::EndPasses();
+    for (unsigned i = 0; i < 2 * Engine::DrainFrames; ++i) assert(!engine.Detach());
+    draw(detail::RightEye);
+    unsigned frames = 0;
+    while (!engine.Detach()) assert(++frames < 100);
+    // 横取りできない時は、ゲームの 2D の一覧へ載せる。
+    Overlay::available = false;
+    assert(engine.Install(font.resource) == InstallResult::Ready && engine.Present(drawing));
+    assert(Fake::manager.top.head == &engine.Nodes().Node(Screen::Top) && !Overlay::list.head);
+    Fake::EndPasses();
+    for (frames = 0; !engine.Detach();) assert(++frames < 100);
+    assert(Fake::Balanced());
+}
 int main() {
     // 長く使うので一度だけ作る。
     static TestFont font;
@@ -528,6 +578,7 @@ int main() {
     Images(engine);
     KeyPicture(engine);
     BackgroundLifetime(engine);
+    OverTheMenu3d(font);
     assert(Fake::Balanced());
     std::puts("lyt engine: ok");
 }

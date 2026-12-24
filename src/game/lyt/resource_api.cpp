@@ -1,4 +1,5 @@
 #include "game/lyt/resource_api.hpp"
+#include "game/lyt/top_overlay.hpp"
 #include <3ds.h>
 
 namespace gohan::game::lyt::detail {
@@ -55,6 +56,7 @@ const ResourceApi &GameResourceApi() {
         reinterpret_cast<generated::nwfont_TextBatch_Init_t>(generated::nwfont_TextBatch_Init_addr),
         reinterpret_cast<generated::nwlyt_TextBox_CalcDrawBufferBytes_t>(generated::nwlyt_TextBox_CalcDrawBufferBytes_addr),
         TextReady,
+        TopOverlay,
     };
     return api;
 }
