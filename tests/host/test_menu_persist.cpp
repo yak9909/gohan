@@ -830,6 +830,27 @@ Bound ValueToggleBinding(u16 item) {
     return bound;
 }
 
+// 次の起動に残せない効果のトグルも固定できるが、固定も ON も保存には書かない。
+void QuietToggleFixedForThisRunOnly() {
+    ItemDef defs[1] = {ValueToggleDef("vt.show", 0, false)};
+    defs[0].behavior = Behavior::State;
+    defs[0].source = Source::None;
+    Engine e(defs, 1);
+    Bound bound{};
+    bound.item = 0;
+    bound.behavior = Behavior::State;
+    bound.source = Source::None;
+    bound.patch.set = ToggleEffect;
+    assert(e.Bind(bound));
+    e.Open(1000);
+    ItemAction out[kMaxActions];
+    assert(e.SetValue(0, 1) && e.Commit(0, 1000) && e.Actions(0, out) >= 1 && out[0].kind == ActionKind::Fix && !out[0].disabled);
+    assert(e.SetFixed(0, true, 1000) && e.State(0).fixed && e.Applied(0) == 1 && e.FixedCount() == 1);
+    persist::Saved saved;
+    e.Capture(saved);
+    assert(saved.count == 0);
+}
+
 // 値のトグルを固定して保存し、読み直すと固定のまま戻る。効果は呼ばない。固定を外して保存すると、次は既定。
 void ValueToggleFixedRoundTrip() {
     ItemDef defs[2] = {ValueToggleDef("vt.lamp", 0, true), ValueToggleDef("vt.quiet", 0, false)};
@@ -982,6 +1003,7 @@ int main() {
     RestoreDoesNotBumpRevision();
     FixedDefaultValueRoundTrips();
     ValueToggleFixedRoundTrip();
+    QuietToggleFixedForThisRunOnly();
     ValueToggleAtDefaultRoundTrip();
     KeyItemsRoundTripWithoutFixing();
     std::puts("menu persist: ok");

@@ -4,6 +4,7 @@
 #include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "features/world_dev/model_list.hpp"
+#include "game/clock.hpp"
 #include "game/grass.hpp"
 #include "game/hook_batch.hpp"
 #include "game/player.hpp"
@@ -209,6 +210,15 @@ Result ShowModel(bool on) {
     world::ModelViewer::Show(model);
     return world::ModelViewer::Shown() ? Result::Ok : Result::Failed;
 }
+const char *WhyModelLost() { return world::ModelViewer::WhyLost() == world::ModelViewer::Lost::Room ? "部屋を移ったので" : "モデルを出せないので"; }
+// 固定の間の出し直し。出せなかった部屋では、くり返し試さない。
+Result ResumeModel() {
+    static std::uint32_t tried = 0;
+    const auto room = game::clock::Room();
+    if (model.path.empty() || (world::ModelViewer::WhyLost() == world::ModelViewer::Lost::Failed && tried == room)) return Result::NotReady;
+    tried = room;
+    return ShowModel(true);
+}
 Result ModelStatus() {
     constexpr const char *stages[] = {"なし", "領域の確保", "読み込み中", "準備", "モデルを探す", "組み立て", "表示中", "失敗"};
     constexpr const char *failures[] = {"", "・指定の誤り", "・メモリ不足", "・領域を作れない", "・準備できない", "・モデルが無い", "・組み立てられない"};
@@ -244,6 +254,14 @@ Result HoldVillager(bool on) {
     if (on) return Tell(game::villager::Hold(), NoVillager);
     game::villager::Release();
     return Result::Ok;
+}
+const char *WhyVillagerLost() { return game::villager::Outside() ? "住民がほかの動きを始めたので" : "外を離れたので"; }
+// 固定の間の止め直し。会話や行事が済んで、普段の動きに戻った住民を待つ。
+Result ResumeVillager() {
+    static unsigned wait = 0;
+    constexpr unsigned Every = 15;
+    if (++wait % Every || !game::villager::Outside()) return Result::NotReady;
+    return game::villager::Hold() == game::Result::Ok ? Result::Ok : Result::NotReady;
 }
 Result WalkVillager() {
     Cursor::Position target = origin;
@@ -311,7 +329,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevGrassRead, menu::Trigger{.run = ReadGrass}),
     GOHAN_ITEM(menu::MenuId::DevVillagerTarget, menu::SettingValue{.applied = [](s32 v) { game::villager::SetTarget(v ? game::villager::Target::All : game::villager::Target::Near); }}),
     GOHAN_ITEM(menu::MenuId::DevVillagerNear, menu::SettingValue{.applied = [](s32 v) { game::villager::SetNearFrom(v ? game::villager::NearFrom::Player : game::villager::NearFrom::Villager); }}),
-    GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding, .why_off = WhyVillagerLost, .resume = ResumeVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
     GOHAN_ITEM(menu::MenuId::DevVillagerKeep, menu::Patch{.set = KeepChopping, .is_active = game::villager::KeepingChopping}),
@@ -323,7 +341,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevModelBuild, menu::Trigger{.run = BuildList}),
     GOHAN_ITEM(menu::MenuId::DevModelFirst, menu::SettingValue{.applied = [](s32 v) { first = unsigned(v); }}),
     GOHAN_ITEM(menu::MenuId::DevModelPick, menu::Trigger{.run = Pick}),
-    GOHAN_ITEM(menu::MenuId::DevModelShow, menu::Patch{.set = ShowModel, .is_active = world::ModelViewer::Shown}),
+    GOHAN_ITEM(menu::MenuId::DevModelShow, menu::Patch{.set = ShowModel, .is_active = world::ModelViewer::Shown, .why_off = WhyModelLost, .resume = ResumeModel}),
     GOHAN_ITEM(menu::MenuId::DevModelIndex, menu::SettingValue{.applied = SetIndex}),
     GOHAN_ITEM(menu::MenuId::DevModelScale, menu::SettingValue{.applied = [](s32 v) { pose.scale = float(v) / 100; world::ModelViewer::SetPose(pose); }}),
     GOHAN_ITEM(menu::MenuId::DevModelX, menu::SettingValue{.applied = SetOffset<0>}),

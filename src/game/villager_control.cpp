@@ -1382,9 +1382,7 @@ void StepUnit(Unit &u) {
     const bool alive = Alive(u);
     if (!alive || !Ours(u)) { // 表の差し替えはもう無い。持ち物の指す先だけは、住民が残っていれば戻す
         if (alive) RestoreHeld(u);
-        const bool kept = u.kept && !u.releasing;
-        Forget(u);
-        if (kept && !Holding()) Post(Event::Lost);
+        Forget(u); // 止めていたなら、項目が理由を知らせる
         return;
     }
     if (u.releasing) {
@@ -1392,9 +1390,7 @@ void StepUnit(Unit &u) {
         return;
     }
     if (!Owned(u.actor)) { // 相手が話しかけたなど。こちらの表は書き直されないので、自分で放す
-        const bool kept = u.kept;
         ReleaseUnit(u, Event::Lost);
-        if (kept && !Holding()) Post(Event::Lost);
         return;
     }
     if ((u.chopping || u.keeping) && !u.chop.Busy()) {
@@ -1568,6 +1564,7 @@ void SetTarget(Target value) {
             if (auto *u = list[i].unit; u && u->keeping && (u->kept || !kept_only)) stay = u;
     for (auto &u : units) if (u.keeping && &u != stay) u.chop.Stop();
 }
+bool Outside() { return Outdoors(); }
 bool Holding() {
     for (const auto &u : units) if (u.kept && !u.releasing) return true;
     return false;

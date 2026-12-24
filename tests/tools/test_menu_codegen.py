@@ -483,8 +483,8 @@ def test_setting_values_are_not_lockable_by_default(tmp_path):
 
 
 def test_fixable_items_follow_the_engine_rules(tmp_path):
-    # 固定できる: 状態・押下中（persist）、設定の数値・選択・複数選択、ゲームの値（lockable）。
-    # 固定できない: 実行・画面・キー・設定画面の行・persist = false の物。
+    # 固定できる: 状態・押下中（persist = false なら起動の間だけ）、設定の数値・選択・複数選択、ゲームの値（lockable）。
+    # 固定できない: 実行・画面・キー・設定画面の行・persist = false の値。
     text = '''
 [[item]]
 id = "t"
@@ -555,7 +555,7 @@ control = "folder"
 '''
     items = load(tmp_path, text)
     fixable = {i.id: menu.can_fix(i) for i in items if i.control != 'folder'}
-    assert fixable == {'t.state': True, 't.hold': True, 't.quiet': False, 't.select': True, 't.multi': True,
+    assert fixable == {'t.state': True, 't.hold': True, 't.quiet': True, 't.select': True, 't.multi': True,
                        't.slider': True, 't.quiet_value': False, 't.key': False, 't.run': False, 't.screen': False,
                        't.value': True, 't.quiet_flag': False}
 

@@ -68,6 +68,12 @@ void NoticeEffect(Notice &notice, const char *label, bool on) {
     core::TextWriter(notice.message, sizeof(notice.message)).Append(label).Append(on ? "を有効にしました" : "を無効にしました");
 }
 
+void NoticeStopped(Notice &notice, const char *label, const char *why, bool kept) {
+    Fill(notice, label, true);
+    core::TextWriter(notice.message, sizeof(notice.message)).Append(why ? why : "続けられなくなったので").Append("「").Append(label)
+        .Append(kept ? "」を中断しました" : "」をOFFにしました");
+}
+
 void NoticeExecuted(Notice &notice, const char *label) {
     Fill(notice, "ACTION", false);
     core::TextWriter(notice.message, sizeof(notice.message)).Append(label).Append("を実行しました");

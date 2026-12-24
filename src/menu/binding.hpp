@@ -17,9 +17,12 @@ namespace gohan::menu {
 enum class Result : u8 { Ok, NotReady, Unsupported, Busy, Failed, Told };
 
 // 状態（state）: 効果を入れる・外す。is_active があれば、効果が入っているかをそれで調べる。
+// 機能が自分で効果を外したら（is_active で分かる）、項目は OFF に戻り、理由を知らせる。固定していれば ON のままで、resume を呼び続ける。
 struct Patch {
     Result (*set)(bool on);
     bool (*is_active)() = nullptr;
+    const char *(*why_off)() = nullptr; // 自分で外した理由。「〜ので」で終わる文
+    Result (*resume)() = nullptr;       // 固定の間の入れ直し。毎フレーム呼ぶので、自分では何も知らせない。無ければ set(true)
 };
 // 押下中（hold）: 有効の間、毎フレーム呼ぶ。ホットキー無しで holding を真にするかは spec が決める。
 // step / step_with のどちらか一方を結ぶ。後者には適用済みのホットキーも渡す。

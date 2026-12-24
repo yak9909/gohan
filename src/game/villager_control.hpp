@@ -36,6 +36,7 @@ void SetNearFrom(NearFrom value); // ChopTree・KeepChopping・DigNearby の探�
 Result Hold();
 void Release();
 bool Holding();
+bool Outside(); // 住民がいる屋外か
 // 止めている住民を、この位置のマスへ歩かせる。2 人目からは近くの別のマスへ。いなければ NotReady。
 Result WalkTo(const std::array<float, 3> &position);
 // 仕事中の住民には、済んだ後の順番待ちとして頼む（WalkTo・ChopTree・DigNearby）。遠くにいて見えない住民にも頼める。

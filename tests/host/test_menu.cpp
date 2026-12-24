@@ -1252,11 +1252,11 @@ void TestItemActionsTable() {
     defs[Idx(MenuId::Num)].control = Control::Slider;
     auto custom = std::make_unique<Engine>(defs.data(), defs.size());
     ItemAction out[kMaxActions];
-    // persist が偽の状態・押下中は固定できない。数値（スライダーに替えた物）は persist が真のままなので固定できる。
+    // persist が偽の状態・押下中も、起動の間だけ固定できる（保存に書かない事は test_menu_persist）。数値（スライダーに替えた物）も固定できる。
     for (auto id : {MenuId::Plain, MenuId::Move, MenuId::Num}) {
         custom->Actions(Idx(id), out);
-        assert(out[0].kind == ActionKind::AddFavorite || id == MenuId::Num);
-        assert(custom->SetFixed(Idx(id), true, 0) == (id == MenuId::Num));
+        assert(out[0].kind == ActionKind::Fix);
+        assert(custom->SetFixed(Idx(id), true, 0));
     }
     assert(e.Actions(kFavoritesFolder, out) == 0 && e.Actions(kNoItem, out) == 0);
     assert(Is(e.Def(kFavoritesFolder).desc, "お気に入りに追加した項目を並べます。中の行の R で、外す・並べ替えができます。"));
@@ -1403,6 +1403,20 @@ void TestEffectTurnedOff() {
     // OFF への変更を編集している間に効果が外れたら、適用待ちは消える。
     e.SetValue(plain, 0); g.plain_state = false; h->Frame();
     assert(!e.Dirty(plain) && e.Applied(plain) == 0);
+    // 機能が自分で外した時は、理由と一緒に知らせる。利用者が切った時は、今までの文。
+    e.SetValue(plain, 1); e.Commit(plain, h->now); h->Frame(); h->notes.clear();
+    g.plain_state = false; h->Frame(); h->Frame();
+    assert(h->notes.size() == 1 && h->notes[0].red && h->notes[0].message == "続けられなくなったので「" + h->notes[0].title + "」をOFFにしました");
+    e.SetValue(plain, 1); e.Commit(plain, h->now); h->Frame(); h->notes.clear();
+    e.SetValue(plain, 0); e.Commit(plain, h->now); h->Frame();
+    assert(h->notes.size() == 1 && h->notes[0].message == h->notes[0].title + "を無効にしました");
+    // 固定していれば ON のまま。すぐ再開できない間だけ、中断と再開を 1 回ずつ知らせる。
+    e.SetValue(plain, 1); assert(e.SetFixed(plain, true, h->now)); h->Frame(); h->notes.clear();
+    g.plain_state = false; g.plain_result = Result::NotReady; h->Frame(); h->Frame(); h->Frame();
+    assert(e.Applied(plain) == 1 && e.State(plain).fixed && h->notes.size() == 1 && h->notes[0].message == "続けられなくなったので「" + h->notes[0].title + "」を中断しました");
+    g.plain_result = Result::Ok; h->Frame(); h->Frame();
+    assert(g.plain_state && h->notes.size() == 2 && h->notes[1].message == h->notes[1].title + "を有効にしました");
+    assert(e.SetFixed(plain, false, h->now)); e.SetValue(plain, 0); e.Commit(plain, h->now); h->Frame();
     // ON にできなかった時も OFF に戻る。
     g.plain_result = Result::Told; e.SetValue(plain, 1); e.Commit(plain, h->now);
     assert(!g.plain_state && e.Applied(plain) == 0 && !e.Dirty(plain));

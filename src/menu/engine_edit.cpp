@@ -174,6 +174,11 @@ bool Engine::SetFixed(u16 item, bool on, u32 now) {
     return true;
 }
 
+Result Engine::Resume(u16 item) {
+    const auto &patch = bound_[item].patch;
+    return patch.resume ? patch.resume() : patch.set ? patch.set(true) : Result::Failed;
+}
+
 void Engine::DriveFixed() {
     for (u16 i = 0; i < count_; ++i) {
         auto &st = state_[i];
@@ -185,7 +190,7 @@ void Engine::DriveFixed() {
         if (!st.fixed || !is_bound_[i]) continue;
         if (defs_[i].behavior == Behavior::State) {
             if (!st.applied || st.applied_hotkey || EffectOn(i)) continue;
-            const auto result = bound_[i].patch.set ? bound_[i].patch.set(true) : Result::Failed;
+            const auto result = Resume(i);
             if (result == Result::Ok) st.effect = true;
             else if (result != Result::NotReady && !st.fixed_failed) {
                 st.fixed_failed = true;

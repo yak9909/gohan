@@ -60,10 +60,12 @@ void Engine::AppendRecord(persist::Saved &out, u16 item) const {
             r.order = static_cast<u16>(n);
             break;
         }
-    if (st.fixed) r.fields |= persist::kFixed;
-    if (d.control == Control::Toggle && (d.behavior == Behavior::State || d.behavior == Behavior::Hold)) {
+    const bool toggle = d.control == Control::Toggle && (d.behavior == Behavior::State || d.behavior == Behavior::Hold);
+    const bool fixed = st.fixed && (!toggle || d.persist); // 次の起動に残せないトグルの固定は、起動の間だけ
+    if (fixed) r.fields |= persist::kFixed;
+    if (toggle) {
         // 固定のトグルは ON/OFF を書く。固定していない物は「トグルを全て保持」の時だけ ON を書く。
-        if (st.applied != 0 && (st.fixed || (keep_toggles_ && d.persist))) r.fields |= persist::kOn;
+        if (st.applied != 0 && (fixed || (keep_toggles_ && d.persist))) r.fields |= persist::kOn;
     } else if (d.behavior == Behavior::Value && d.source == Source::Game) {
         // ゲームの値は固定した物だけ（固定値を書く）。
         if (st.fixed) {
@@ -194,7 +196,7 @@ void Engine::DriveRestore(u16 item) {
         if (bound_[item].game.read && bound_[item].game.read(&value)) FinishRestore(item, true);
         return;
     }
-    const Result result = bound_[item].patch.set ? bound_[item].patch.set(true) : Result::Failed;
+    const Result result = Resume(item);
     if (result == Result::Ok) {
         st.effect = true;
         st.seen = EffectOn(item); // 戻しでは効果の通知を出さない
