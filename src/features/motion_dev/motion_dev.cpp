@@ -2,7 +2,7 @@
 #ifdef GOHAN_DEV
 #include "core/frame.hpp"
 #include "game/hook_batch.hpp"
-#include "game/patch_set.hpp"
+#include "game/menu_motion.hpp"
 #include "game/player_anim.hpp"
 #include "menu/game_result.hpp"
 #include "menu/notice.hpp"
@@ -17,15 +17,6 @@ namespace {
 namespace anim = game::player_anim;
 constexpr const char *Title = "アニメの速さ";
 bool wired = false;
-
-// ---- メニューの動き ----
-// ゲームの 2D のアニメは、1 か所の関数が時刻を進める。くり返さない物は「時刻と、最後のコマの小さい方」を入れるので、
-// いつも最後のコマを入れさせる。終わりの判定・最後の絵・後片付けは、元の順番のまま走る。
-const game::PatchWord instant_words[] = {
-    {0x005689C4, 0xEEB00A60, 0x32511EDA}, // 順再生: vmovcc.f32 s0, s1 → vmov.f32 s0, s1
-    {0x00568984, 0xE1A00000, 0xEEE5658E}, // 逆再生: 途中の枝を通さず、最初のコマへ
-};
-game::PatchSet instant(game::NativePatchMemory(), instant_words);
 
 // ---- 自分のアニメ ----
 int percent = 400;
@@ -86,18 +77,18 @@ bool Wire() {
     if (r != core::frame::Result::Queued && r != core::frame::Result::Unchanged) return false;
     // 使えない版では、その項目だけが「対応していない」になる
     wired = anim::Wire() == game::Result::Ok;
-    instant.Wire();
+    game::menu_motion::Wire();
     return true;
 }
 void Shutdown() {
     core::frame::Global().Remove(Step);
     game::PausedGame pause;
     anim::Shutdown();
-    instant.Shutdown();
+    game::menu_motion::Shutdown();
     wired = false;
 }
 const menu::Bound bindings[] = {
-    GOHAN_ITEM(menu::MenuId::DevMenuInstant, menu::Patch{.set = [](bool on) { return menu::FromGame(instant.Set(on)); }, .is_active = [] { return instant.IsApplied(); }}),
+    GOHAN_ITEM(menu::MenuId::DevMenuInstant, menu::Patch{.set = [](bool on) { return menu::FromGame(game::menu_motion::Set(on)); }, .is_active = game::menu_motion::IsActive}),
     GOHAN_ITEM(menu::MenuId::DevAnimTools, menu::Patch{.set = SetTools, .is_active = anim::QuickToolsActive}),
     GOHAN_ITEM(menu::MenuId::DevAnimRate, menu::SettingValue{.applied = [](menu::s32 v) { percent = v; }}),
     GOHAN_ITEM(menu::MenuId::DevAnimPick, menu::Trigger{.run = Pick}),

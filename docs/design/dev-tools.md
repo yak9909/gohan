@@ -9,7 +9,7 @@
 | グリッドカーソル | `features/world_dev`。描くのは `world/unit_cursor`。出した時の足元を左上のマスとし、横は画面の右（−Z）、縦は画面の下（+X）へ並べる。大きさは行列に掛けるだけ。縞の向きはゲームの向きのアニメを結ぶかどうかで決まるので、変えると 4 フレーム待って組み直す |
 | モデルビューア | `features/world_dev`。一覧は `game/romfs` の `Index::List` がゲームの中のファイルの表を歩いて `.bcres` を集める（作業のスレッド）。出すのは `world/model_viewer` |
 | 住民を動かす | `features/world_dev`。ゲームに触るのは `game/villager_control`。歩く・切る・置く手順は `game/villager_walk`・`villager_chop`・`villager_dig`・`villager_drop`、計算と知らせの形は `villager_plan`（どれも PC で試験する） |
-| メニューの動きを省く・アニメの速さ | `features/motion_dev`。アニメは `game/player_anim`（記録と速さの表は `player_anim_rules`。PC で試験する） |
+| メニューの動きを省く・アニメの速さ | `features/motion_dev`。メニューの動きは `game/menu_motion`、アニメは `game/player_anim`（記録と速さの表は `player_anim_rules`。PC で試験する） |
 | 草の濃さ | `features/world_dev`。ゲームに触るのは `game/grass` |
 | アイテムのモデル | `features/item_model`。ゲームに触るのは `game/item_model`、ファイルの検査は `game/item_model_check`。選ぶ画面は `game/model_catalog`、上画面の見本は `game/model_preview`、割り当ての表は `assignments` |
 | 複製の調整 | `features/hhd_style/clone_tuning`。描くのは HHD 式スタイル変更と同じ `game/player_clone`。複製は 1 体なので、スタイル変更の画面を開いたら譲る |
