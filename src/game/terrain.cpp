@@ -7,7 +7,9 @@
 #include "game/player.hpp"
 #include "game/romfs.hpp"
 #include "game/town_buildings.hpp"
+#include <algorithm>
 #include <cstring>
+#include <string_view>
 
 namespace gohan::game::terrain {
 namespace {
@@ -84,15 +86,23 @@ bool Town(std::array<std::uint8_t, Backup::IdentityBytes> &out) {
     std::memcpy(out.data(), reinterpret_cast<const void *>(save + Identity), out.size());
     return true;
 }
-std::string ModelPath(std::uint16_t number) { return std::string("Bg/Outdoor/Models/") + Name(number) + ".bcres"; }
-std::uint32_t ModelBytes(const char *path) {
-    static romfs::Session session;
-    std::uint32_t bytes = 0;
-    const auto status = session.Visit(path, [](const romfs::Reader &r, void *out) {
-        *static_cast<std::uint32_t *>(out) = std::uint32_t(r.size);
-        return romfs::Failure::None;
-    }, &bytes);
-    return status.ready ? bytes : 0;
+bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out) {
+    struct Wanted { std::span<const std::string> names; std::span<std::uint32_t> out; } wanted{names, out};
+    const auto visit = [](void *context, const char *path, std::uint64_t bytes) {
+        constexpr std::string_view Folder = "Bg/Outdoor/Models/", Suffix = ".bcres";
+        std::string_view name(path);
+        if (!name.starts_with(Folder)) return;
+        name.remove_prefix(Folder.size());
+        name.remove_suffix(Suffix.size());
+        const auto &w = *static_cast<Wanted *>(context);
+        for (std::size_t i = 0; i < w.names.size(); ++i) if (w.names[i] == name) w.out[i] = std::uint32_t(bytes);
+    };
+    std::fill(out.begin(), out.end(), 0u);
+    romfs::Session session;
+    if (names.size() != out.size() || session.List(false, ".bcres", visit, &wanted) != romfs::Failure::None) return false;
+    // 更新にある物は、そちらの大きさ。更新が無いのはよいが、途中で読めなくなったら信じない。
+    const auto update = session.List(true, ".bcres", visit, &wanted);
+    return update == romfs::Failure::None || update == romfs::Failure::Open;
 }
 Refusal Ready() {
     if (!ready) return Refusal::Unsupported;

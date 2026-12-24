@@ -43,7 +43,7 @@ menu::Result Tell(const std::string &text, bool bad = false) {
 struct Job {
     land::Map map{};
     land::Backup now{};
-    std::array<std::string, land::Cells> paths;
+    std::array<std::string, land::Cells> names;
     std::array<std::uint32_t, land::Cells> sizes{};
     bool restore_first = false, restore = false; // 控えから戻す（どちらの控えか）
     bool read = true, kept = false;
@@ -65,7 +65,7 @@ bool WriteBackup(const char *name, const land::Backup &b) {
 }
 void Measure(void *context) {
     auto &job = *static_cast<Job *>(context);
-    for (unsigned i = 0; i < land::Cells; ++i) job.sizes[i] = land::ModelBytes(job.paths[i].c_str());
+    land::ModelBytes(job.names, job.sizes); // 読めなければ 0 が残り、Measured が断る
     // 初めの地形は 1 度だけ残す。前の地形は毎回入れ替える。
     land::Map first;
     job.kept = (ReadBackup(FirstFile, job.now, first) || WriteBackup(FirstFile, job.now)) && WriteBackup(BeforeFile, job.now);
@@ -94,7 +94,7 @@ void Measured(void *context) {
 menu::Result Begin(std::unique_ptr<Job> job) {
     for (unsigned i = 0; i < land::Cells; ++i) {
         if (!land::ForTown(land::Name(job->map[i]))) return Tell(Text(land::Refusal::Unsupported), true);
-        job->paths[i] = land::ModelPath(job->map[i]);
+        job->names[i] = land::Name(job->map[i]);
     }
     return Submit(std::move(job), Measure, Measured) ? menu::Result::Ok : menu::Result::Busy;
 }
@@ -170,10 +170,10 @@ menu::Result Show() {
     auto job = NewJob(result);
     if (!job) return result;
     job->map = job->now.map;
-    for (unsigned i = 0; i < land::Cells; ++i) job->paths[i] = land::ModelPath(job->map[i]);
+    for (unsigned i = 0; i < land::Cells; ++i) job->names[i] = land::Name(job->map[i]);
     return Submit(std::move(job), [](void *p) {
         auto &j = *static_cast<Job *>(p);
-        for (unsigned i = 0; i < land::Cells; ++i) j.sizes[i] = land::ModelBytes(j.paths[i].c_str());
+        land::ModelBytes(j.names, j.sizes);
     }, Sized) ? menu::Result::Ok : menu::Result::Busy;
 }
 void Step() {

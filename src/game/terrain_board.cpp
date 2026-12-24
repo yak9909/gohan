@@ -167,7 +167,6 @@ void Board::Apply() {
         lyt::SetVisible(Find("b%d", i), shown);
         if (!shown) continue;
         lyt::SetTexture(picture, arc_, PictureOf(*assets_, std::uint16_t(item.number)).c_str());
-        picture->pane.alpha = item.fits ? 255 : 95;
     }
     if (all || now.chosen != was.chosen) {
         const bool shown = now.chosen >= 0 && now.chosen < int(View::Shown);

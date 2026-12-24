@@ -277,6 +277,7 @@ menu::Result Open() {
     auto job = std::unique_ptr<Job>(new (std::nothrow) Job{std::move(fresh), ++load_id});
     if (job && core::jobs::Submit({job.get(), [](void *p) { land::Load(*static_cast<Job *>(p)->assets); }, Loaded, [](void *p) { delete static_cast<Job *>(p); }})) {
         job.release();
+        menu::PostText(Title, "読み込んでいます");
         return menu::Result::Ok;
     }
     phase = Phase::Closed;

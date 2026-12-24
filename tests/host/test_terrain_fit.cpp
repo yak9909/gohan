@@ -1,5 +1,6 @@
 // 区画のつながりと、画面の資源の読み書き。
 #include "game/darc.hpp"
+#include "game/romfs.hpp"
 #include "game/terrain_fit.hpp"
 #include <cassert>
 #include <cstdio>
@@ -84,8 +85,27 @@ void TestArchive() {
     head[0] = 'x';
     assert(!darc::Table(head, data.size()).bytes);
 }
+// 近い所の小さい読み取りは、まとめて 1 回にする。
+void TestWindow() {
+    struct File { std::vector<std::uint8_t> data; int reads = 0; } file{std::vector<std::uint8_t>(265 * BlockBytes)};
+    for (std::size_t i = 0; i < file.data.size(); ++i) file.data[i] = std::uint8_t(i * 7 + i / 251);
+    const romfs::Reader reader{&file, file.data.size(), [](void *p, std::uint64_t at, void *out, std::size_t n) {
+        auto &f = *static_cast<File *>(p);
+        ++f.reads;
+        std::memcpy(out, f.data.data() + at, n);
+        return true;
+    }};
+    romfs::Window window(reader);
+    std::vector<std::uint8_t> block(BlockBytes);
+    for (std::size_t n = 0; n < 265; ++n) assert(window.Read(n * BlockBytes, block.data(), BlockBytes) && !std::memcmp(block.data(), file.data.data() + n * BlockBytes, BlockBytes));
+    assert(file.reads <= 12);
+    assert(window.Read(5, block.data(), 9) && !std::memcmp(block.data(), file.data.data() + 5, 9)); // 戻って読む
+    assert(!window.Read(file.data.size() - 4, block.data(), 5) && window.Read(file.data.size() - 4, block.data(), 4) && block[3] == file.data.back());
+    std::vector<std::uint8_t> big(romfs::Window::Bytes + 1);
+    assert(window.Read(3, big.data(), big.size()) && big.back() == file.data[romfs::Window::Bytes + 3]);
+}
 } // namespace
 int main() {
-    TestFits(); TestChoices(); TestArchive();
+    TestFits(); TestChoices(); TestArchive(); TestWindow();
     std::puts("terrain_fit OK");
 }

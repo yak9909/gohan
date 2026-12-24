@@ -1,5 +1,6 @@
 #pragma once
 #include "game/terrain_rules.hpp"
+#include <span>
 #include <string>
 
 // 村の区画の番号を読む・替える。替えるのは、部屋を移る間に 1 回だけ（全部ゲームのスレッドから呼ぶ）。
@@ -11,8 +12,8 @@ const char *Name(std::uint16_t number); // モデルの名前。無ければ ""
 std::uint8_t Kind(std::uint16_t number);
 bool PlayerCell(unsigned &cell);
 bool Town(std::array<std::uint8_t, Backup::IdentityBytes> &out); // 控えに付ける、村の印
-std::string ModelPath(std::uint16_t number);
-std::uint32_t ModelBytes(const char *path); // 作業のスレッドで。読めなければ 0
+// 名前（grd_…）ごとのモデルの大きさ。1 回でまとめて調べる。作業のスレッドで。無い物は 0。一覧を読めなければ false
+bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out);
 Refusal Ready();
 Refusal Apply(const Map &map); // None なら始まった
 Event Step();                  // 毎フレーム
