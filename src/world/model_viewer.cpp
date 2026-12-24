@@ -25,11 +25,13 @@ Model wanted;
 Pose pose;
 bool shown = false, wired = false, registered = false;
 Status status;
+Lost lost = Lost::None;
+void Lose(Lost why) { if (shown) lost = why; shown = false; }
 
 void Step() {
     if (session) {
         auto &s = *session;
-        if (!(s.place == s.native.Current())) shown = false; // 部屋が変わったら消す。出し直すまで作らない
+        if (!(s.place == s.native.Current())) Lose(Lost::Room); // 部屋が変わったら消す。出し直すまで作らない
         if (!shown || !(s.model == wanted) || s.quiet) {
             // 読み込みの途中なら終わるまで進める。後は、資源の段を進めずに（進めると部屋が変わった時にその場で返す）待ってから返す。
             if (s.resources.Loading()) s.resources.Step();
@@ -74,7 +76,7 @@ void Step() {
     session->model = wanted;
     session->place = place;
     status = {};
-    if (!session->resources.Start(std::move(plan), SceneResources::Shortage::Stop)) { session.reset(); shown = false; }
+    if (!session->resources.Start(std::move(plan), SceneResources::Shortage::Stop)) { session.reset(); Lose(Lost::Failed); }
 }
 bool Wire() { return wired = true; }
 void Shutdown() {
@@ -96,10 +98,11 @@ void Show(const Model &model) {
     if (registered) return;
     const auto r = core::frame::Global().Add(Step, order::Preview).result;
     registered = r == core::frame::Result::Queued || r == core::frame::Result::Unchanged;
-    if (!registered) shown = false;
+    if (!registered) Lose(Lost::Failed);
 }
 void Hide() { shown = false; }
 bool Shown() { return shown; }
+Lost WhyLost() { return lost; }
 void SetPose(const Pose &value) { pose = value; }
 Status Get() { return status; }
 const core::Feature &Feature() {

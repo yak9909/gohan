@@ -16,6 +16,8 @@ bool TakeNotice(Notice &notice);
 bool PostText(const char *title, const char *message, bool red = false);
 
 void NoticeEffect(Notice &notice, const char *label, bool on); // 〈名前〉を有効／無効にしました（無効は赤）
+// 機能が自分で外した。why は「〜ので」。kept: 固定か待機で、項目は ON のまま
+void NoticeStopped(Notice &notice, const char *label, const char *why, bool kept);
 void NoticeExecuted(Notice &notice, const char *label);        // ACTION / 〈名前〉を実行しました
 void NoticeFailed(Notice &notice, const char *label, Result result);
 void NoticeHoldCancelled(Notice &notice, bool apply); // HOLD / 全適用（全戻し）をキャンセルしました

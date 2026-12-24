@@ -511,14 +511,14 @@ def mark_settings(item: Item) -> None:
 
 
 def can_fix(item: Item) -> bool:
-    """値の固定ができる項目か（エンジンの CanFix と同じ決まり）。ゲームの値は lockable、設定の値は次の起動に残せる物（キーと設定画面の行を除く。値のトグルも含む）、効果のトグルは次の起動に残せる状態・押下中。"""
+    """値の固定ができる項目か（エンジンの CanFix と同じ決まり）。ゲームの値は lockable、設定の値は次の起動に残せる物（キーと設定画面の行を除く。値のトグルも含む）、効果のトグルは状態・押下中の全部（次の起動に残せない物は、起動の間だけ）。"""
     if item.settings or item.control in ('folder', 'key'):
         return False
     if item.behavior == 'value':
         if item.source == 'game':
             return item.lockable
         return item.persist and item.control in ('number', 'slider', 'select', 'multiselect', 'toggle')
-    return item.control == 'toggle' and item.behavior in ('state', 'hold') and item.persist
+    return item.control == 'toggle' and item.behavior in ('state', 'hold')
 
 
 def settings_root(items: list[Item]) -> Item | None:
@@ -683,7 +683,7 @@ def render_docs(items: list[Item]) -> str:
         if item.control not in ('folder',) and not item.persist:
             notes.append('持ち越さない')
             if item.control == 'toggle' and item.behavior in ('state', 'hold'):
-                notes.append('固定できない')
+                notes.append('固定は起動の間だけ')
         if item.dev:
             notes.append('開発用')
         if item.control in ('number', 'slider'):

@@ -624,7 +624,7 @@ dev = true
 [[item.item.item]]
 id = "dev.item.model"
 label = "選んだモデルを使う"
-desc = "「モデルを選ぶ」で決めたモデルを使います。選んだ物はSDカードに残ります。持ち替えたりつけかえたりした時から替わります。モデルを選ぶとONになります。"
+desc = "「モデルを選ぶ」で決めたモデルを使います。選んだ物はSDカードに残ります。持ち替えたりつけかえたりした時から替わります。使えないモデルは知らせて、元のモデルのままにします。"
 control = "toggle"
 behavior = "state"
 persist = false
@@ -636,6 +636,110 @@ label = "並びを自動で直す"
 desc = "中のデータの並びが合わず、そのまま使うとフリーズするモデルを、読む時に直して使います。SDカードのファイルは変えません。OFFの間は、そのモデルを使わずに知らせます。"
 control = "toggle"
 behavior = "state"
+dev = true
+
+# 自分のアニメの速さと、メニューの動き。
+[[item.item]]
+id = "dev.menu_instant"
+label = "メニューの動きを省く"
+desc = "タブ・持ち物・確認の窓などの、出入りの動きをすぐ終わらせます。画面の読み込みの待ちと、キーボードは変わりません。タブの点滅や、短いお知らせも早く消えます。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item]]
+id = "dev.anim"
+label = "アニメの速さ"
+desc = "自分のプレイヤーのアニメを、選んだ物だけ速くします。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.anim.tools"
+label = "オノとスコップをすぐ当てる"
+desc = "振ってから当たるまでを短くします。通信中は、相手の画面では元の速さに見えます。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item.item]]
+id = "dev.anim.rate"
+label = "速さ"
+desc = "下の項目で選んだアニメの速さです。百分率です。"
+control = "number"
+source = "setting"
+default = 400
+range = [10, 2000]
+step = 50
+dev = true
+
+[[item.item.item]]
+id = "dev.anim.pick"
+label = "最近のアニメから選ぶ"
+desc = "自分が最近したアニメを、新しい順に下画面に出します。選ぶと上の速さになり、もう一度選ぶと元に戻ります。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.anim.clear"
+label = "選んだアニメを全部戻す"
+desc = "選んだアニメを、全部元の速さにします。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+# 地面の草の濃さ。1 マス 1 バイトの表に書く。
+[[item.item]]
+id = "dev.grass"
+label = "草の濃さ"
+desc = "地面の草の濃さを、部屋を読み直さずに変えます。変えた草はセーブに残ります。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.grass.value"
+label = "濃さ"
+desc = "0は土、255は満ちた草です。草の生え方が決まっている地面では、その上限までになります。"
+control = "number"
+source = "setting"
+default = 255
+range = [0, 255]
+step = 5
+dev = true
+
+[[item.item.item]]
+id = "dev.grass.paint"
+label = "カーソルの所を変える"
+desc = "グリッドカーソルのマスを、上の濃さにします。カーソルを出していなければ、足元の1マスです。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.grass.all"
+label = "全体を変える"
+desc = "今いる場所の全部のマスを、上の濃さにします。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.grass.undo"
+label = "元に戻す"
+desc = "最後に変える前の草に戻します。戻せるのは1回分で、場所を移ると戻せません。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item.item]]
+id = "dev.grass.read"
+label = "濃さを調べる"
+desc = "カーソルの左上のマスの濃さを通知します。カーソルを出していなければ、足元のマスです。"
+control = "action"
+behavior = "trigger"
 dev = true
 
 # 屋外の住民の動きを預かる。

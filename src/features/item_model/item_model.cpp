@@ -69,7 +69,8 @@ template <class T, void (*Work)(T &), void (*Done)(T &)> bool Submit(std::unique
 }
 
 // ---- 使うモデル ----
-bool wired = false, on = false, loaded = false, reading = false, again = false;
+// on は利用者が決めた「使ってよいか」。モデルが使えない・読めない時も、こちらからは変えない。
+bool wired = false, on = false, loaded = false, reading = false, stale = false; // stale: 使っているモデルを合わせ直す
 Assignments assignments;
 
 struct Load {
@@ -105,30 +106,26 @@ void ReadModels(Load &job) {
         job.models.push_back(std::move(model));
     }
 }
-bool StartLoad();
 void UseModels(Load &job) {
     reading = false;
-    if (job.with_list) { assignments = std::move(job.list); loaded = true; }
-    if (std::exchange(again, false) && StartLoad()) return; // 読んでいる間に選び直した
-    if (!on) return;
+    if (job.with_list && !loaded) { assignments = std::move(job.list); loaded = true; }
+    if (!on || stale) return; // 読んでいる間に変わった。Refresh がやり直す
     std::vector<swap::Model> good;
+    std::vector<std::pair<std::uint16_t, const char *>> refused;
     for (auto &model : job.models) {
         swap::Inspect(model);
-        if (model.report.problem) { Tell(model.id, Problem(model.report, job.tidy)); continue; }
+        if (model.report.problem) { refused.emplace_back(model.id, Problem(model.report, job.tidy)); continue; }
         model.ids = swap::SameModel(model.id);
         good.push_back(std::move(model));
     }
-    for (const auto &s : job.skipped) Tell(s.id, (std::string(s.why) + ": " + s.file).c_str());
     const auto count = good.size();
-    if (!count && assignments.All().empty()) Tell("先に「モデルを選ぶ」で選んでください", true);
     const auto result = swap::Use(std::move(good));
-    if (!count || result != game::Result::Ok) {
-        if (count) Tell("モデルを替えられません", true);
-        swap::Use({});
-        on = false;
-        return;
-    }
-    Tell((std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
+    if (result == game::Result::NotReady) { stale = true; return; } // ゲームが読み込んでいる最中
+    for (const auto &[id, why] : refused) Tell(id, why);
+    for (const auto &s : job.skipped) Tell(s.id, (std::string(s.why) + ": " + s.file).c_str());
+    if (assignments.All().empty()) Tell("「モデルを選ぶ」で選ぶと替わります");
+    else if (result != game::Result::Ok) Tell("モデルを替えられません", true);
+    else if (count) Tell((std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
 }
 bool StartLoad() {
     auto job = std::unique_ptr<Load>(new (std::nothrow) Load);
@@ -138,24 +135,20 @@ bool StartLoad() {
     job->tidy = tidy;
     return reading = Submit<Load, ReadModels, UseModels>(std::move(job));
 }
+// 項目の ON・OFF と割り当てに、使っているモデルを合わせる。できるまで毎フレーム試し、できなくても項目は変えない。
+void Refresh() {
+    if (!stale || reading) return;
+    stale = on ? !StartLoad() : swap::Use({}) == game::Result::NotReady;
+}
 menu::Result Set(bool value) {
     if (!wired) return menu::Result::Unsupported;
-    if (!value) {
-        const auto result = swap::Use({});
-        if (result == game::Result::Ok) on = false;
-        return result == game::Result::Ok ? menu::Result::Ok : menu::Result::Failed;
-    }
-    if (reading) return menu::Result::Busy;
-    if (!StartLoad()) return menu::Result::Busy;
-    on = true;
+    on = value;
+    stale = true;
     return menu::Result::Ok;
 }
-
-// 使っている間なら、読み直して効かせる。保存した値の戻しは起動の途中に来るので、接続は待たない。
+// 保存した値の戻しは起動の途中に来るので、接続は待たない。
 menu::Result SetTidy(bool value) {
-    if (std::exchange(tidy, value) == value || !on) return menu::Result::Ok;
-    if (reading) again = true;
-    else if (!StartLoad()) Tell("モデルを読み直せませんでした。「選んだモデルを使う」を入れ直してください", true);
+    if (std::exchange(tidy, value) != value && on) stale = true;
     return menu::Result::Ok;
 }
 
@@ -178,11 +171,8 @@ void Assign(std::uint16_t id, const std::string *file) {
     auto job = std::unique_ptr<Save>(new (std::nothrow) Save{assignments.Text()});
     if (!Submit<Save, WriteList, Saved>(std::move(job))) Tell("選んだモデルをSDに残せませんでした", true);
     if (!file) Tell("元のモデルに戻します。持ち替えると戻ります");
-    if (assignments.All().empty()) { if (on && swap::Use({}) == game::Result::Ok) on = false; return; }
-    if (!file && !on) return;
-    on = true;
-    if (reading) again = true;
-    else if (!StartLoad()) { on = false; Tell("モデルを読めませんでした。もう一度ONにしてください", true); }
+    else if (!on) Tell("「選んだモデルを使う」をONにすると替わります");
+    if (on) stale = true;
 }
 
 // ---- モデルを選ぶ画面 ----
@@ -312,7 +302,9 @@ void Step() {
     std::uint16_t id;
     while (swap::Take(trouble, id))
         Tell(id, trouble == swap::Trouble::NoRoom ? "メモリが足りないので、元のモデルのままです" : "この道具に要る骨かアニメが無いので、元のモデルのままです");
-    if (wired) StepScreen();
+    if (!wired) return;
+    Refresh();
+    StepScreen();
 }
 bool Wire() {
     const auto r = core::frame::Global().Add(Step, 46).result;

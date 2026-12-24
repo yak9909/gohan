@@ -4,7 +4,7 @@
 // 効果・実行・画面・ホットキーの発火・毎フレームの処理・排他。
 namespace gohan::menu {
 // 固定できる物（docs/design/menu-item-actions.md の 3.1）。ゲームの値は lockable、設定の値は次の起動に残せる数値・スライダー・選択・複数選択・
-// 値のトグル（persist が真。キーと設定画面の行は除く）、効果のトグルは次の起動に残せる状態・押下中。
+// 値のトグル（persist が真。キーと設定画面の行は除く）、効果のトグルは状態・押下中の全部。
 bool Engine::CanFix(u16 item) const {
     if (!Has(item) || InSettingsTree(item)) return false;
     const auto &d = defs_[item];
@@ -14,7 +14,8 @@ bool Engine::CanFix(u16 item) const {
                              d.control == Control::Select || d.control == Control::Multiselect ||
                              d.control == Control::Toggle);
     }
-    return d.control == Control::Toggle && d.persist &&
+    // 次の起動に残せないトグルも、起動の間だけ固定できる（保存には書かない）。
+    return d.control == Control::Toggle &&
            (d.behavior == Behavior::State || d.behavior == Behavior::Hold);
 }
 
@@ -334,12 +335,20 @@ void Engine::Fire(u16 item, u32 now) {
 void Engine::Poll() {
     for (u16 i = 0; i < count_; ++i) {
         if (defs_[i].behavior != Behavior::State) continue;
+        ItemState &st = state_[i];
         const bool on = EffectOn(i);
-        if (on == state_[i].seen) continue;
-        state_[i].seen = on;
+        if (on == st.seen) continue;
+        // メニューとホットキーで変えた時は effect も変わっている。入れたままになっていれば、機能が自分で外した。
+        const bool stopped = !on && st.effect;
+        st.seen = st.effect = on;
         if (on) TurnedOn(i); else TurnedOff(i);
         Notice notice;
-        NoticeEffect(notice, defs_[i].label, on);
+        if (stopped) {
+            const auto why = is_bound_[i] ? bound_[i].patch.why_off : nullptr;
+            NoticeStopped(notice, defs_[i].label, why ? why() : nullptr, st.applied != 0);
+        } else {
+            NoticeEffect(notice, defs_[i].label, on);
+        }
         Emit(notice);
     }
 }

@@ -234,6 +234,7 @@ class Engine {
     Result SetEffect(u16 item, bool on);
     void Deactivate(u16 item, u32 now);
     void TurnedOff(u16 item);
+    Result Resume(u16 item); // 固定・戻しの入れ直し
     void TurnedOn(u16 item);
     void DeactivateGroup(u16 item, u32 now);
     void RunTrigger(u16 item, u32 input, u32 now);
