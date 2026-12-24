@@ -1158,6 +1158,15 @@ behavior = "trigger"
 dev = true
 
 [[item.item]]
+id = "dev.switch_watch"
+label = "部屋を移る間の値を記録"
+desc = "ONにして部屋を移り、OFFにすると、結果をSDのgohan/common/player_switch.txtに書きます。値を見るだけで、ゲームもセーブも変えません。"
+control = "toggle"
+behavior = "state"
+persist = false
+dev = true
+
+[[item.item]]
 id = "dev.memory"
 label = "メモリの試験"
 desc = "ゲームの画面に使えるメモリの借り方を試します。"
