@@ -55,6 +55,11 @@ $(GEN)/menu_ids.hpp $(GEN)/menu_table.cpp docs/menu.md &: spec/menu.toml tools/g
 	@mkdir -p $(GEN)
 	$(PYTHON) tools/gohan_tools/codegen/menu.py --spec spec/menu.toml --out $(GEN) --docs docs/menu.md
 
+# 地形エディターの下画面のレイアウト。
+$(GEN)/terrain_layout.hpp: tools/gohan_tools/codegen/terrain_layout.py
+	$(PYTHON) $< --out $@
+$(OBJDIR)/src/game/terrain_assets.o $(OBJDIR)/src/game/terrain_board.o: $(GEN)/terrain_layout.hpp
+
 # サブ make 完了後に書庫の更新時刻を判定する。
 $(LIBRARY): libctrpf
 	@test -f $@

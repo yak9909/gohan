@@ -9,7 +9,6 @@ bool Wire(); // 番地の照合。合わなければ何も使えない
 bool Read(Map &out);
 const char *Name(std::uint16_t number); // モデルの名前。無ければ ""
 std::uint8_t Kind(std::uint16_t number);
-bool HasBuilding(unsigned cell);
 bool PlayerCell(unsigned &cell);
 bool Town(std::array<std::uint8_t, Backup::IdentityBytes> &out); // 控えに付ける、村の印
 std::string ModelPath(std::uint16_t number);

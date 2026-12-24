@@ -1,5 +1,7 @@
 #include "features/terrain/terrain.hpp"
 #ifdef GOHAN_DEV
+#include "features/terrain/apply.hpp"
+#include "features/terrain/editor.hpp"
 #include "core/files.hpp"
 #include "core/frame.hpp"
 #include "core/jobs.hpp"
@@ -21,6 +23,7 @@ bool wired = false, working = false;
 int column = 3, row = 3;
 unsigned warned_cell = land::Cells, warned_number = land::Numbers; // 1 度知らせた区画と番号。同じ物をもう一度選んだら替える
 
+} // namespace
 const char *Text(land::Refusal why) {
     using land::Refusal;
     switch (why) {
@@ -32,6 +35,7 @@ const char *Text(land::Refusal why) {
     default: return "部屋の移動を始められませんでした";
     }
 }
+namespace {
 menu::Result Tell(const std::string &text, bool bad = false) {
     menu::PostText(Title, text.c_str(), bad);
     return bad ? menu::Result::Told : menu::Result::Ok;
@@ -105,6 +109,15 @@ std::unique_ptr<Job> NewJob(menu::Result &result) {
     if (!job || !land::Read(job->now.map) || !land::Town(job->now.town)) return nullptr;
     return job;
 }
+} // namespace
+menu::Result ApplyMap(const land::Map &map) {
+    menu::Result result;
+    auto job = NewJob(result);
+    if (!job) return result;
+    job->map = map;
+    return Begin(std::move(job));
+}
+namespace {
 menu::Result Change(menu::u32 number) {
     menu::Result result;
     auto job = NewJob(result);
@@ -113,10 +126,10 @@ menu::Result Change(menu::u32 number) {
     const auto from = job->now.map[cell], to = std::uint16_t(number);
     if (number >= land::Numbers || !land::ForTown(land::Name(to))) return Tell(Text(land::Refusal::Unsupported), true);
     if (from == to) return Tell("今と同じ地形です", true);
-    if (const unsigned why = land::Cautions(cell, from, to, land::Kind, land::HasBuilding(cell)); why && (warned_cell != cell || warned_number != number)) {
+    if (const unsigned why = land::Cautions(cell, from, to, land::Kind); why && (warned_cell != cell || warned_number != number)) {
         warned_cell = cell;
         warned_number = number;
-        return Tell(std::string(why & land::Building ? "建物があります。建物は動きません。" : why & land::Passage ? "ゲームが場所を調べるのに使う区画です。" : "海の向きを決める区画です。") +
+        return Tell(std::string(why & land::Passage ? "ゲームが場所を調べるのに使う区画です。" : "海の向きを決める区画です。") +
                     "もう一度実行すると替えます", true);
     }
     warned_cell = land::Cells;
@@ -172,12 +185,14 @@ void Step() {
     }
 }
 bool Wire() {
+    editor::Wire();
     wired = land::Wire(); // 使えない版では、その項目だけが「対応していない」になる
     const auto r = core::frame::Global().Add(Step, 49).result;
     return r == core::frame::Result::Queued || r == core::frame::Result::Unchanged;
 }
-void Shutdown() { core::frame::Global().Remove(Step); wired = false; }
+void Shutdown() { editor::Shutdown(); core::frame::Global().Remove(Step); wired = false; }
 const menu::Bound bindings[] = {
+    GOHAN_ITEM(menu::MenuId::DevTerrainEditor, menu::Mode{.open = editor::Open, .step = editor::Step, .close = editor::Close}),
     GOHAN_ITEM(menu::MenuId::DevTerrainShow, menu::Trigger{.run = Show}),
     GOHAN_ITEM(menu::MenuId::DevTerrainColumn, menu::SettingValue{.applied = [](menu::s32 v) { column = v; }}),
     GOHAN_ITEM(menu::MenuId::DevTerrainRow, menu::SettingValue{.applied = [](menu::s32 v) { row = v; }}),
