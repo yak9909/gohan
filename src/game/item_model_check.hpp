@@ -12,6 +12,7 @@ struct Report {
     const char *problem = nullptr; // 使えない理由。nullptr なら使える
     bool skeletal = false;
     bool player_lut = false; // プレイヤーの側の共有の LUT が要る
+    bool uneven_stride = false; // 断った理由が頂点の刻みで、直せば使えるかもしれない
     unsigned models = 0, meshes = 0, materials = 0, shapes = 0, bones = 0, material_anims = 0;
     std::uint32_t need = 0; // 組み立てに使うメモリの上限（ファイル本体は別）
 };
@@ -86,6 +87,22 @@ class Cgfx {
 };
 constexpr unsigned MaxUsage = 8; // 頂点の値の用途の番号
 constexpr unsigned MaxMeshes = 16, MaxMaterials = 8, MaxBones = 32;
+
+// 頂点の値の 1 要素の大きさ。知らない種類は 0。
+constexpr unsigned ElementSize(std::uint32_t type) { return type == 5126 ? 4 : type == 5122 ? 2 : type == 5120 || type == 5121 ? 1 : 0; }
+// 1 頂点の中のいちばん大きい型の大きさ。GPU は、どの値もその型の倍数の番地にないと止まる。読めないか、中のずれが半端なら 0。
+inline unsigned VertexUnit(const Cgfx &f, std::size_t stream) {
+    const unsigned parts = f.Word(stream + 40);
+    const auto list = parts && parts <= 16 ? f.Follow(stream + 44) : 0;
+    unsigned unit = 0;
+    for (unsigned q = 0; q < parts; ++q) {
+        const auto part = list ? f.Follow(list + 4 * q) : 0;
+        const unsigned size = part ? ElementSize(f.Word(part + 36)) : 0;
+        if (!size || f.Word(part + 48) % size) return 0;
+        unit = std::max(unit, size);
+    }
+    return unit;
+}
 
 // 組み立てに使う量。元のモデル 778 本を組み立てて測った値を、どれも上回るように決めた。
 constexpr std::uint32_t Need(unsigned meshes, unsigned materials, unsigned shapes, unsigned bones, bool skeletal) {
@@ -203,6 +220,9 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 for (unsigned q = 0; q < parts; ++q)
                     if (const auto part = f.Follow(part_list + 4 * q); !part || f.Word(part) != 0x40000001 || f.Word(part + 4) > MaxUsage ||
                         (f.Word(part + 36) != 5126 && f.Word(part + 36) - 5120 > 2) || f.Word(part + 40) - 1 > 3 || f.Word(part + 48) >= stride) return bad("頂点の一覧がこわれています");
+                const unsigned unit = VertexUnit(f, stream);
+                if (!unit) return bad("頂点の中の並びが半端なので使えません");
+                if (stride % unit) { r.uneven_stride = true; return bad("頂点の並びが半端です"); }
             }
             for (unsigned k = 0; k < sets; ++k) {
                 const auto set = f.Follow(set_list + 4 * k);
@@ -258,7 +278,7 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 r.player_lut = r.player_lut || where == 2;
             }
         }
-        if (!GroupsFit(f, m, materials, bone_names, meshes)) return bad("アニメの一覧が、材質や骨の名前と合いません");
+        if (!GroupsFit(f, m, materials, bone_names, meshes)) return bad("アニメの一覧が、モデルの中の材質・骨・メッシュと合いません");
         if (!n) { // ゲームが使うのは、はじめのモデル
             r.skeletal = skeletal;
             r.meshes = meshes; r.materials = materials.count; r.shapes = shapes; r.bones = bones;

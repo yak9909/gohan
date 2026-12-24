@@ -7,6 +7,7 @@
 #include "game/clock.hpp"
 #include "game/hook_batch.hpp"
 #include "game/item_model.hpp"
+#include "game/item_model_stride.hpp"
 #include "game/item_names.hpp"
 #include "game/model_catalog.hpp"
 #include "game/model_preview.hpp"
@@ -44,6 +45,21 @@ std::string PathOf(const std::string &file) {
     char folder[96];
     return core::files::CommonPath(folder, sizeof(folder), Folder) ? std::string(folder) + "/" + file : std::string{};
 }
+bool tidy = false; // 頂点の並びが半端なモデルを、読む時に直す
+// SD のモデルを読む。作業のスレッドで。直せない物はそのまま返し、後の検査が断る。
+core::files::Buffer ReadModel(const std::string &path, bool straighten) {
+    auto file = core::files::ReadAll(path.c_str(), FileLimit);
+    const auto room = file && straighten ? swap::StraightSize(file.data.get(), file.size) : 0;
+    if (!room) return file;
+    core::files::Buffer out;
+    out.data.reset(new (std::nothrow) std::uint8_t[room]);
+    if (out.data) out.size = swap::Straighten(file.data.get(), file.size, out.data.get(), room);
+    return out.size ? std::move(out) : std::move(file);
+}
+const char *Problem(const swap::Report &report, bool straighten) {
+    if (!report.uneven_stride) return report.problem;
+    return straighten ? "頂点の並びを直せませんでした" : "頂点の並びが半端です。「並びを自動で直す」をONにしてください";
+}
 // 作業のスレッドで work、ゲームのスレッドで done。渡した物は、受け取られなかった時も返る。
 template <class T, void (*Work)(T &), void (*Done)(T &)> bool Submit(std::unique_ptr<T> job) {
     if (!job || !core::jobs::Submit({job.get(), [](void *p) { Work(*static_cast<T *>(p)); },
@@ -53,14 +69,17 @@ template <class T, void (*Work)(T &), void (*Done)(T &)> bool Submit(std::unique
 }
 
 // ---- 使うモデル ----
-bool wired = false, on = false, loaded = false, reading = false, again = false;
+// on は利用者が決めた「使ってよいか」。モデルが使えない・読めない時も、こちらからは変えない。
+bool wired = false, on = false, loaded = false, reading = false, stale = false; // stale: 使っているモデルを合わせ直す
 Assignments assignments;
 
 struct Load {
     bool with_list = false; // 残してある割り当てを先に読む
     Assignments list;
     std::vector<swap::Model> models;
-    std::vector<std::uint16_t> skipped;
+    bool tidy = false;
+    struct Skipped { std::uint16_t id; const char *why; std::string file; };
+    std::vector<Skipped> skipped;
 };
 Assignments ReadList() {
     char path[96];
@@ -74,54 +93,62 @@ void ReadModels(Load &job) {
     for (const auto &a : job.list.All()) {
         swap::Model model;
         model.id = a.id;
-        model.file = core::files::ReadAll(PathOf(a.file).c_str(), FileLimit);
-        if (!model.file || total + model.file.size > TotalLimit) { job.skipped.push_back(a.id); continue; }
+        const auto path = PathOf(a.file);
+        model.file = ReadModel(path, job.tidy);
+        if (!model.file) {
+            std::uint64_t size = 0;
+            core::files::ReadParts(path.c_str(), {}, &size);
+            job.skipped.push_back({a.id, !size ? "SDにファイルがありません" : size > FileLimit ? "256KBより大きいです" : "ファイルを読めません", a.file});
+            continue;
+        }
+        if (total + model.file.size > TotalLimit) { job.skipped.push_back({a.id, "全部で1MBを超えるので使えません", a.file}); continue; }
         total += model.file.size;
         job.models.push_back(std::move(model));
     }
 }
-bool StartLoad();
 void UseModels(Load &job) {
     reading = false;
-    if (job.with_list) { assignments = std::move(job.list); loaded = true; }
-    if (std::exchange(again, false) && StartLoad()) return; // 読んでいる間に選び直した
-    if (!on) return;
+    if (job.with_list && !loaded) { assignments = std::move(job.list); loaded = true; }
+    if (!on || stale) return; // 読んでいる間に変わった。Refresh がやり直す
     std::vector<swap::Model> good;
+    std::vector<std::pair<std::uint16_t, const char *>> refused;
     for (auto &model : job.models) {
         swap::Inspect(model);
-        if (model.report.problem) { Tell(model.id, model.report.problem); continue; }
+        if (model.report.problem) { refused.emplace_back(model.id, Problem(model.report, job.tidy)); continue; }
         model.ids = swap::SameModel(model.id);
         good.push_back(std::move(model));
     }
-    for (const auto id : job.skipped) Tell(id, "ファイルが無いか大きすぎるので、元のモデルのままです");
     const auto count = good.size();
-    if (!count && assignments.All().empty()) Tell("先に「モデルを選ぶ」で選んでください", true);
     const auto result = swap::Use(std::move(good));
-    if (!count || result != game::Result::Ok) {
-        if (count) Tell("モデルを替えられません", true);
-        swap::Use({});
-        on = false;
-        return;
-    }
-    Tell((std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
+    if (result == game::Result::NotReady) { stale = true; return; } // ゲームが読み込んでいる最中
+    for (const auto &[id, why] : refused) Tell(id, why);
+    for (const auto &s : job.skipped) Tell(s.id, (std::string(s.why) + ": " + s.file).c_str());
+    if (assignments.All().empty()) Tell("「モデルを選ぶ」で選ぶと替わります");
+    else if (result != game::Result::Ok) Tell("モデルを替えられません", true);
+    else if (count) Tell((std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
 }
 bool StartLoad() {
     auto job = std::unique_ptr<Load>(new (std::nothrow) Load);
     if (!job) return false;
     job->with_list = !loaded;
     if (loaded) job->list = assignments;
+    job->tidy = tidy;
     return reading = Submit<Load, ReadModels, UseModels>(std::move(job));
+}
+// 項目の ON・OFF と割り当てに、使っているモデルを合わせる。できるまで毎フレーム試し、できなくても項目は変えない。
+void Refresh() {
+    if (!stale || reading) return;
+    stale = on ? !StartLoad() : swap::Use({}) == game::Result::NotReady;
 }
 menu::Result Set(bool value) {
     if (!wired) return menu::Result::Unsupported;
-    if (!value) {
-        const auto result = swap::Use({});
-        if (result == game::Result::Ok) on = false;
-        return result == game::Result::Ok ? menu::Result::Ok : menu::Result::Failed;
-    }
-    if (reading) return menu::Result::Busy;
-    if (!StartLoad()) return menu::Result::Busy;
-    on = true;
+    on = value;
+    stale = true;
+    return menu::Result::Ok;
+}
+// 保存した値の戻しは起動の途中に来るので、接続は待たない。
+menu::Result SetTidy(bool value) {
+    if (std::exchange(tidy, value) != value && on) stale = true;
     return menu::Result::Ok;
 }
 
@@ -144,11 +171,8 @@ void Assign(std::uint16_t id, const std::string *file) {
     auto job = std::unique_ptr<Save>(new (std::nothrow) Save{assignments.Text()});
     if (!Submit<Save, WriteList, Saved>(std::move(job))) Tell("選んだモデルをSDに残せませんでした", true);
     if (!file) Tell("元のモデルに戻します。持ち替えると戻ります");
-    if (assignments.All().empty()) { if (on && swap::Use({}) == game::Result::Ok) on = false; return; }
-    if (!file && !on) return;
-    on = true;
-    if (reading) again = true;
-    else if (!StartLoad()) { on = false; Tell("モデルを読めませんでした。もう一度ONにしてください", true); }
+    else if (!on) Tell("「選んだモデルを使う」をONにすると替わります");
+    if (on) stale = true;
 }
 
 // ---- モデルを選ぶ画面 ----
@@ -223,14 +247,14 @@ void Close() {
 }
 bool StepMode() { return phase != Phase::Off; } // 閉じ終わったら、項目も閉じた扱いになる
 
-struct Look { unsigned session = 0; int row = -1; std::string path; swap::Model model; };
-void ReadLook(Look &job) { job.model.file = core::files::ReadAll(job.path.c_str(), FileLimit); }
+struct Look { unsigned session = 0; int row = -1; bool tidy = false; std::string path; swap::Model model; };
+void ReadLook(Look &job) { job.model.file = ReadModel(job.path, job.tidy); }
 void ShowLook(Look &job) {
     fetching = false;
     if (job.session != session || job.row != catalog::Selected() || !catalog::Live() || !preview::Empty()) return; // 行が変わった
     if (!job.model.file) { Tell("読めないか、256KBより大きいファイルです", true); return; }
     swap::Inspect(job.model);
-    if (job.model.report.problem) { Tell(job.model.report.problem, true); return; }
+    if (job.model.report.problem) { Tell(Problem(job.model.report, job.tidy), true); return; }
     // 使えない組み合わせでも、見本は出す。見本を出せなくても、選ぶ事はできる
     if (swap::Fits(job.model, target)) catalog::Allow(true);
     else Tell("この道具に要る骨かアニメが無いので、使えません", true);
@@ -251,6 +275,7 @@ void StepLook() {
     if (!job) return;
     job->session = session;
     job->row = row;
+    job->tidy = tidy;
     job->path = PathOf(files[std::size_t(row) - 1]);
     if (Submit<Look, ReadLook, ShowLook>(std::move(job))) { fetching = true; ++settle; }
 }
@@ -277,7 +302,9 @@ void Step() {
     std::uint16_t id;
     while (swap::Take(trouble, id))
         Tell(id, trouble == swap::Trouble::NoRoom ? "メモリが足りないので、元のモデルのままです" : "この道具に要る骨かアニメが無いので、元のモデルのままです");
-    if (wired) StepScreen();
+    if (!wired) return;
+    Refresh();
+    StepScreen();
 }
 bool Wire() {
     const auto r = core::frame::Global().Add(Step, 46).result;
@@ -297,6 +324,7 @@ void Shutdown() {
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevItemPick, menu::Mode{.open = Open, .step = StepMode, .close = Close}),
     GOHAN_ITEM(menu::MenuId::DevItemModel, menu::Patch{.set = Set, .is_active = [] { return on; }}),
+    GOHAN_ITEM(menu::MenuId::DevItemTidy, menu::Patch{.set = SetTidy, .is_active = [] { return tidy; }}),
 };
 const core::Feature feature{"item_model", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace
