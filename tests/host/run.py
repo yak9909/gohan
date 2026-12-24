@@ -112,6 +112,7 @@ def main() -> int:
     run(['tests/host/test_villager_finder.cpp'], 'test_villager_finder')
     run(['tests/host/test_villager_match.cpp'], 'test_villager_match')
     run(['tests/host/test_item_model.cpp'], 'test_item_model')
+    run(['tests/host/test_player_anim.cpp'], 'test_player_anim')
     run(['tests/host/test_item_model_pick.cpp', 'src/game/model_preview_math.cpp'], 'test_item_model_pick')
     run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')
     run(['tests/host/test_villager_drop.cpp'], 'test_villager_drop')

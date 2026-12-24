@@ -4,6 +4,7 @@
 #include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "features/world_dev/model_list.hpp"
+#include "game/grass.hpp"
 #include "game/hook_batch.hpp"
 #include "game/player.hpp"
 #include "game/villager_control.hpp"
@@ -88,6 +89,51 @@ void StepMove() {
     origin[0] += float(interval * (bool(held & button::Down) - bool(held & button::Up)));
     origin[2] -= float(interval * (bool(held & button::Right) - bool(held & button::Left)));
     Declare();
+}
+
+// 草の濃さ。塗る所は、出しているカーソルのマス。出していなければ足元の 1 マス。
+constexpr const char *GrassTitle = "草の濃さ";
+unsigned grass_value = 255;
+Result GrassCells(std::vector<game::grass::Cell> &cells) {
+    Cursor::Position at = origin;
+    if (!cursor_on && !game::player::Position(at)) return Result::NotReady;
+    for (int row = 0; row < (cursor_on ? rows : 1); ++row) for (int column = 0; column < (cursor_on ? columns : 1); ++column) {
+        const Cursor::Position world{at[0] + float(row * interval), at[1], at[2] - float(column * interval)};
+        if (game::grass::Cell cell; game::grass::CellAt(world.data(), cell)) cells.push_back(cell);
+    }
+    return cells.empty() ? Result::NotReady : Result::Ok;
+}
+Result GrassDone(game::Result result, const game::grass::Painted &painted) {
+    if (result == game::Result::NotReady) { menu::PostText(GrassTitle, "ここには草の表がありません", true); return Result::Told; }
+    if (result != game::Result::Ok) return result == game::Result::Unsupported ? Result::Unsupported : Result::Failed;
+    if (!painted.cells) { menu::PostText(GrassTitle, "草の生えない地面です", true); return Result::Told; }
+    menu::PostText(GrassTitle, (std::to_string(painted.cells) + "マスを変えました").c_str());
+    return Result::Ok;
+}
+Result PaintGrass() {
+    std::vector<game::grass::Cell> cells;
+    if (const auto result = GrassCells(cells); result != Result::Ok) return result;
+    game::grass::Painted painted;
+    const auto result = game::grass::Paint(cells, grass_value, painted);
+    return GrassDone(result, painted);
+}
+Result PaintAllGrass() {
+    game::grass::Painted painted;
+    const auto result = game::grass::PaintAll(grass_value, painted);
+    return GrassDone(result, painted);
+}
+Result UndoGrass() {
+    const auto result = game::grass::Undo();
+    if (result == game::Result::NotReady) { menu::PostText(GrassTitle, "戻せる物がありません", true); return Result::Told; }
+    return result == game::Result::Ok ? Result::Ok : Result::Unsupported;
+}
+Result ReadGrass() {
+    std::vector<game::grass::Cell> cells;
+    if (const auto result = GrassCells(cells); result != Result::Ok) return result;
+    unsigned value = 0, most = 0;
+    if (!game::grass::Read(cells.front(), value, most)) return Result::NotReady;
+    menu::PostText(GrassTitle, ("濃さ " + std::to_string(value) + "（この地面は " + std::to_string(most) + " まで）").c_str());
+    return Result::Ok;
 }
 
 // モデルの表示。
@@ -258,6 +304,11 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevCursorMove, menu::SettingValue{.applied = [](s32 v) { move_on = v != 0; }}),
     GOHAN_ITEM(menu::MenuId::DevCursorColour, menu::Trigger{.run = NextColour}),
     GOHAN_ITEM(menu::MenuId::DevCursorStatus, menu::Trigger{.run = CursorStatus}),
+    GOHAN_ITEM(menu::MenuId::DevGrassValue, menu::SettingValue{.applied = [](s32 v) { grass_value = unsigned(v); }}),
+    GOHAN_ITEM(menu::MenuId::DevGrassPaint, menu::Trigger{.run = PaintGrass}),
+    GOHAN_ITEM(menu::MenuId::DevGrassAll, menu::Trigger{.run = PaintAllGrass}),
+    GOHAN_ITEM(menu::MenuId::DevGrassUndo, menu::Trigger{.run = UndoGrass}),
+    GOHAN_ITEM(menu::MenuId::DevGrassRead, menu::Trigger{.run = ReadGrass}),
     GOHAN_ITEM(menu::MenuId::DevVillagerTarget, menu::SettingValue{.applied = [](s32 v) { game::villager::SetTarget(v ? game::villager::Target::All : game::villager::Target::Near); }}),
     GOHAN_ITEM(menu::MenuId::DevVillagerNear, menu::SettingValue{.applied = [](s32 v) { game::villager::SetNearFrom(v ? game::villager::NearFrom::Player : game::villager::NearFrom::Villager); }}),
     GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding}),
@@ -285,6 +336,7 @@ bool Wire() {
     const auto r = core::frame::Global().Add(Step, 45).result;
     if (r == core::frame::Result::Queued || r == core::frame::Result::Unchanged) {
         game::villager::Wire(); // 使えない版では、その項目だけが「対応していない」になる
+        game::grass::Wire();
         return true;
     }
     block::Global().Release(input_owner);
@@ -297,6 +349,7 @@ void Shutdown() {
     world::ModelViewer::Hide();
     game::PausedGame pause;
     game::villager::Shutdown();
+    game::grass::Shutdown();
 }
 const core::Feature feature{"world_dev", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace
