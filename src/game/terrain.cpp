@@ -72,12 +72,6 @@ const char *Name(std::uint16_t number) {
     return name ? name : "";
 }
 std::uint8_t Kind(std::uint16_t number) { return ready && number < Numbers ? reinterpret_cast<const std::uint8_t *>(KindTable)[number] : 0; }
-bool HasBuilding(unsigned cell) {
-    town::Slot slots[town::Slots];
-    if (!town::ReadSlots(slots)) return false;
-    for (const auto &s : slots) if (s.id < town::EmptyId && s.x / TilesPerAcre < Width && s.y / TilesPerAcre < Height && At(s.x / TilesPerAcre, s.y / TilesPerAcre) == cell) return true;
-    return false;
-}
 bool PlayerCell(unsigned &cell) {
     unsigned x = 0, y = 0;
     if (!town::PlayerTile(x, y) || x / TilesPerAcre >= Width || y / TilesPerAcre >= Height) return false;

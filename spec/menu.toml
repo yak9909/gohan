@@ -1166,6 +1166,15 @@ control = "folder"
 dev = true
 
 [[item.item.item]]
+id = "dev.terrain.editor"
+label = "地形エディター"
+desc = "下画面の地図で区画を選び、右の一覧から地形を選びます。「けってい」で村に反映します。Xで1つ戻し、長押しで全部戻します。L・Rで種類を変えます。"
+control = "action"
+behavior = "mode"
+group = "editor"
+dev = true
+
+[[item.item.item]]
 id = "dev.terrain.show"
 label = "足元の区画を調べる"
 desc = "足元の区画の列・行・番号と、村の地形の大きさを通知します。"

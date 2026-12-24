@@ -10,6 +10,10 @@ lists::CatalogList catalog;
 GameLabel labels;
 MapPanel map;
 StylePanel style;
+#ifdef GOHAN_DEV
+TerrainPanel terrain;
+bool CleanTerrain() { return terrain.Cleanup(); }
+#endif
 core::input_block::Owner input_owner;
 bool wired = false;
 bool CleanCatalog() { return catalog.Cleanup(); }
@@ -29,6 +33,9 @@ void Step() {
     labels.Step(state);
     map.Step(state);
     style.Step(state);
+#ifdef GOHAN_DEV
+    terrain.Step(state);
+#endif
     core::input_block::Global().Set(input_owner, {catalog.Drained() ? 0u : core::input_block::group::Everything, 0});
 }
 void StopFeature() { Shutdown(); }
@@ -37,6 +44,9 @@ lists::CatalogList &Catalog() { return catalog; }
 GameLabel &Labels() { return labels; }
 MapPanel &Map() { return map; }
 StylePanel &Style() { return style; }
+#ifdef GOHAN_DEV
+TerrainPanel &Terrain() { return terrain; }
+#endif
 bool LeaseOnly(bool shown) {
     if (shown) return bottom_screen_lease::Acquire(4);
     return bottom_screen_lease::Release(4) && bottom_screen_lease::ResourcesReturned(4);
@@ -48,6 +58,9 @@ bool Wire() {
         !bottom_screen_lease::ConfigureCleanup(2, CleanLease) ||
         !bottom_screen_lease::ConfigureCleanup(3, CleanMap) ||
         !bottom_screen_lease::ConfigureCleanup(6, CleanStyle)) return false;
+#ifdef GOHAN_DEV
+    if (!bottom_screen_lease::ConfigureCleanup(8, CleanTerrain)) return false;
+#endif
     if (!game::CatalogContent::Wire()) return false;
     if (!bottom_screen_lease::Wire()) { game::CatalogContent::Shutdown(); return false; }
     if (core::input_block::Global().Acquire("native catalog", input_owner) != core::input_block::Result::Ok) {
@@ -63,7 +76,13 @@ bool Wire() {
 }
 bool Shutdown() {
     catalog.Stop(); labels.Stop(); map.Stop(); style.Stop();
+#ifdef GOHAN_DEV
+    terrain.Stop();
+#endif
     const bool drained = bottom_screen_lease::Shutdown();
+#ifdef GOHAN_DEV
+    if (!terrain.Drained()) return false;
+#endif
     if (!drained || !catalog.Drained() || !labels.Drained() || !map.Drained() || !style.Drained()) return false;
     game::CatalogContent::Shutdown();
     if (wired) {

@@ -23,10 +23,10 @@ inline bool ForTown(const char *name) {
     if (!std::strncmp(k, "O_demo", 6) || !std::strncmp(k, "Ex", 2)) return false;
     return *k == 'F' || *k == 'R' || *k == 'M' || *k == 'E' || *k == 'O';
 }
-enum Caution : unsigned { NoCaution = 0, Passage = 1, SeaSide = 2, Building = 4 };
-// 替える前に知らせる理由。kinds は番号ごとの種類、buildings はその区画に建物があるか。
-template <class KindOf> unsigned Cautions(unsigned cell, std::uint16_t from, std::uint16_t to, KindOf kind, bool building) {
-    unsigned out = building ? Building : NoCaution;
+enum Caution : unsigned { NoCaution = 0, Passage = 1, SeaSide = 2 };
+// 替える前に知らせる理由。kind は番号ごとの種類。建物がある事は知らせない。
+template <class KindOf> unsigned Cautions(unsigned cell, std::uint16_t from, std::uint16_t to, KindOf kind) {
+    unsigned out = NoCaution;
     if (IsPassage(from) != IsPassage(to)) out |= Passage;
     if (cell == SideCell && (kind(from) == EdgeKind) != (kind(to) == EdgeKind)) out |= SeaSide;
     return out;

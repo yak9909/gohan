@@ -4,11 +4,17 @@
 #include "ui/game_label.hpp"
 #include "ui/map_panel.hpp"
 #include "ui/style_panel.hpp"
+#ifdef GOHAN_DEV
+#include "ui/terrain_panel.hpp"
+#endif
 namespace gohan::ui::native_panels {
 lists::CatalogList &Catalog();
 GameLabel &Labels();
 MapPanel &Map();
 StylePanel &Style();
+#ifdef GOHAN_DEV
+TerrainPanel &Terrain();
+#endif
 bool LeaseOnly(bool shown);
 bool Wire();
 bool Shutdown();
