@@ -159,7 +159,7 @@ int main() {
     assert(broken(p.member + 28, 0) && broken(p.member + 16, 12) && broken(p.member + 12, 1));            // アニメの一覧
     assert(broken(p.texture_reference + 28, 6));                                                          // 結び先に余計な値
     assert(Check(good.data(), good.size(), [](auto, auto) { return 2; }).player_lut && !r.player_lut);
-    // 頂点の刻みが、いちばん大きい型（ここでは 4 バイトの小数）の倍数でない物は、GPU が止まるので断る。直せば使える。
+    // 頂点の刻みが、中身をいちばん大きい型にそろえた大きさと違う物は、GPU が止まるので断る。足りなくても、余っても止まる。直せば使える。
     auto uneven = good;
     const auto put = [](std::vector<std::uint8_t> &f, std::size_t at, std::uint32_t v) { std::memcpy(&f[at], &v, 4); };
     const auto get = [](const std::vector<std::uint8_t> &f, std::size_t at) { std::uint32_t v; std::memcpy(&v, &f[at], 4); return v; };
@@ -174,11 +174,38 @@ int main() {
         return out;
     };
     assert(straighten(good).empty()); // 直す物が無ければ、写しを作らない
-    const auto fixed = straighten(uneven);
-    assert(!fixed.empty() && !Run(fixed).problem && get(fixed, p.stream + 36) == 16 && get(fixed, p.stream + 20) == 48 && get(fixed, 12) == fixed.size());
+    const auto fixed = straighten(uneven); // 余った分を詰める
+    assert(!fixed.empty() && !Run(fixed).problem && get(fixed, p.stream + 36) == 12 && get(fixed, p.stream + 20) == 36 && get(fixed, 12) == fixed.size());
     const auto to = p.stream + 24 + get(fixed, p.stream + 24);
     assert(to % 16 == 0 && to >= good.size());
-    for (unsigned v = 0; v < 3; ++v) for (unsigned i = 0; i < 16; ++i) assert(fixed[to + 16 * v + i] == (i < 13 ? 13 * v + i + 1 : 0)); // 値はそのまま、末尾に 0
+    for (unsigned v = 0; v < 3; ++v) for (unsigned i = 0; i < 12; ++i) assert(fixed[to + 12 * v + i] == 13 * v + i + 1);
+    auto padded = good; // 型の倍数でも、4 バイト余っていれば断る
+    put(padded, p.stream + 36, 16);
+    put(padded, p.stream + 20, 32);
+    assert(Run(padded).problem && Run(padded).uneven_stride);
+    auto narrow = uneven; // 1 バイトの値を足して、中身を 13 バイトにする。足りない分に 0 を足す
+    const auto at_part = (narrow.size() + 3) / 4 * 4 + 8;
+    narrow.resize(at_part + 0x38);
+    std::memcpy(&narrow[at_part], &good[p.part], 0x34);
+    put(narrow, at_part + 4, 7);
+    put(narrow, at_part + 36, 5121);
+    put(narrow, at_part + 40, 1);
+    put(narrow, at_part + 48, 12);
+    put(narrow, at_part - 8, std::uint32_t(p.part - (at_part - 8)));
+    put(narrow, at_part - 4, 4);
+    put(narrow, p.stream + 40, 2);
+    put(narrow, p.stream + 44, std::uint32_t(at_part - 8 - (p.stream + 44)));
+    put(narrow, 12, std::uint32_t(narrow.size()));
+    assert(Run(narrow).problem && Run(narrow).uneven_stride);
+    const auto wide = straighten(narrow);
+    assert(!wide.empty() && !Run(wide).problem && get(wide, p.stream + 36) == 16 && get(wide, p.stream + 20) == 48);
+    const auto wide_at = p.stream + 24 + get(wide, p.stream + 24);
+    for (unsigned v = 0; v < 3; ++v) for (unsigned i = 0; i < 16; ++i) assert(wide[wide_at + 16 * v + i] == (i < 13 ? 13 * v + i + 1 : 0)); // 値はそのまま、末尾に 0
+    put(narrow, at_part + 48, 14); // 値と値の間が空いている物は、直さずに断る
+    assert(Run(narrow).problem && !Run(narrow).uneven_stride && straighten(narrow).empty());
+    auto over = good; // 中身が 1 頂点からはみ出す物も
+    put(over, p.stream + 36, 8);
+    assert(Run(over).problem && straighten(over).empty());
     for (std::size_t at = 16; at < good.size(); ++at) assert(fixed[at] == uneven[at] || (at >= p.stream + 20 && at < p.stream + 40)); // ほかは変えない
     assert(straighten(fixed).empty());
     auto shifted = good; // 頂点の中のずれが半端な物は、直さずに断る
@@ -193,6 +220,7 @@ int main() {
     const auto sized = [&](std::uint32_t type, float x, float y, float z) {
         auto f = good;
         put(f, p.part + 36, type);
+        if (type == 5122) { put(f, p.stream + 36, 6); put(f, p.stream + 20, 18); }
         real(f, p.part + 44, 0.5f);
         real(f, p.shape + 32, 2);
         real(f, p.bone + 0x38 + 8, 30);

@@ -90,18 +90,23 @@ constexpr unsigned MaxMeshes = 16, MaxMaterials = 8, MaxBones = 32;
 
 // 頂点の値の 1 要素の大きさ。知らない種類は 0。
 constexpr unsigned ElementSize(std::uint32_t type) { return type == 5126 ? 4 : type == 5122 ? 2 : type == 5120 || type == 5121 ? 1 : 0; }
-// 1 頂点の中のいちばん大きい型の大きさ。GPU は、どの値もその型の倍数の番地にないと止まる。読めないか、中のずれが半端なら 0。
-inline unsigned VertexUnit(const Cgfx &f, std::size_t stream) {
+// 1 頂点の正しい大きさ（刻み）。GPU は並びの一覧から大きさを決めていて、「中身を、いちばん大きい型にそろえた大きさ」と違うと止まる。
+// 余っていても止まるので、倍数であるだけでは足りない。元のモデルは全部この大きさで、中に空きも無い。読めないか、中に空きや重なりがあれば stride は 0。
+struct VertexShape { unsigned stride = 0, end = 0; }; // end: 中身の終わり
+inline VertexShape ReadVertex(const Cgfx &f, std::size_t stream) {
     const unsigned parts = f.Word(stream + 40);
     const auto list = parts && parts <= 16 ? f.Follow(stream + 44) : 0;
-    unsigned unit = 0;
+    unsigned unit = 0, sum = 0, end = 0;
     for (unsigned q = 0; q < parts; ++q) {
         const auto part = list ? f.Follow(list + 4 * q) : 0;
-        const unsigned size = part ? ElementSize(f.Word(part + 36)) : 0;
-        if (!size || f.Word(part + 48) % size) return 0;
+        const unsigned size = part ? ElementSize(f.Word(part + 36)) : 0, count = f.Word(part + 40), offset = f.Word(part + 48);
+        if (!size || count - 1 > 3 || offset > 255 || offset % size) return {};
         unit = std::max(unit, size);
+        sum += size * count;
+        end = std::max(end, offset + size * count);
     }
-    return unit;
+    if (!unit || sum != end) return {};
+    return {(end + unit - 1) / unit * unit, end};
 }
 
 // 組み立てに使う量。元のモデル 778 本を組み立てて測った値を、どれも上回るように決めた。
@@ -220,9 +225,9 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 for (unsigned q = 0; q < parts; ++q)
                     if (const auto part = f.Follow(part_list + 4 * q); !part || f.Word(part) != 0x40000001 || f.Word(part + 4) > MaxUsage ||
                         (f.Word(part + 36) != 5126 && f.Word(part + 36) - 5120 > 2) || f.Word(part + 40) - 1 > 3 || f.Word(part + 48) >= stride) return bad("頂点の一覧がこわれています");
-                const unsigned unit = VertexUnit(f, stream);
-                if (!unit) return bad("頂点の中の並びが半端なので使えません");
-                if (stride % unit) { r.uneven_stride = true; return bad("頂点の並びが半端です"); }
+                const unsigned right = ReadVertex(f, stream).stride;
+                if (!right) return bad("頂点の中の並びが半端なので使えません");
+                if (stride != right) { r.uneven_stride = true; return bad("頂点の並びが半端です"); }
             }
             for (unsigned k = 0; k < sets; ++k) {
                 const auto set = f.Follow(set_list + 4 * k);
