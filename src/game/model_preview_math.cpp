@@ -1,4 +1,5 @@
 #include "game/model_preview.hpp"
+#include "game/item_model_scale.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -34,6 +35,11 @@ Bounds Measure(const std::uint8_t *data, std::size_t size) {
         float far = 0;
         for (unsigned axis = 0; axis < 3; ++axis) far += (balls[i].centre[axis] - out.centre[axis]) * (balls[i].centre[axis] - out.centre[axis]);
         out.radius = std::max(out.radius, std::sqrt(far) + balls[i].radius);
+    }
+    // 見本では、モデル全体の拡大も効く。
+    if (float scale[3]; model && item_model::ReadScale(f, model, scale)) {
+        for (unsigned axis = 0; axis < 3; ++axis) out.centre[axis] *= scale[axis];
+        out.radius *= std::max({scale[0], scale[1], scale[2]});
     }
     if (!(out.radius > 0.01f) || !std::isfinite(out.radius)) out = {{}, 20}; // 箱が無い物は、道具くらいの大きさとみなす
     return out;

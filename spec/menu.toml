@@ -638,6 +638,14 @@ control = "toggle"
 behavior = "state"
 dev = true
 
+[[item.item.item]]
+id = "dev.item.scale"
+label = "モデルの拡大を使う"
+desc = "モデル全体に付いた拡大を、手に持った時やかぶった時にも使います。OFFの間は、ゲームの決まりで元の大きさになります。SDカードのファイルは変えません。"
+control = "toggle"
+behavior = "state"
+dev = true
+
 # 自分のアニメの速さと、メニューの動き。
 [[item.item]]
 id = "dev.menu_instant"
