@@ -113,10 +113,10 @@ menu::Result Change(menu::u32 number) {
     const auto from = job->now.map[cell], to = std::uint16_t(number);
     if (number >= land::Numbers || !land::ForTown(land::Name(to))) return Tell(Text(land::Refusal::Unsupported), true);
     if (from == to) return Tell("今と同じ地形です", true);
-    if (const unsigned why = land::Cautions(cell, from, to, land::Kind, land::HasBuilding(cell)); why && (warned_cell != cell || warned_number != number)) {
+    if (const unsigned why = land::Cautions(cell, from, to, land::Kind); why && (warned_cell != cell || warned_number != number)) {
         warned_cell = cell;
         warned_number = number;
-        return Tell(std::string(why & land::Building ? "建物があります。建物は動きません。" : why & land::Passage ? "ゲームが場所を調べるのに使う区画です。" : "海の向きを決める区画です。") +
+        return Tell(std::string(why & land::Passage ? "ゲームが場所を調べるのに使う区画です。" : "海の向きを決める区画です。") +
                     "もう一度実行すると替えます", true);
     }
     warned_cell = land::Cells;

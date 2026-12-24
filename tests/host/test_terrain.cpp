@@ -63,11 +63,11 @@ void TestNames() {
 void TestCautions() {
     const auto kind = [](std::uint16_t n) { return std::uint8_t(n >= 0x9A && n < 0xA9 ? 14 : 8); };
     const unsigned inner = At(3, 3);
-    assert(Cautions(inner, 1, 0x35, kind, false) == NoCaution && Cautions(inner, 1, 0x35, kind, true) == Building);
-    assert(Cautions(At(0, 3), 0x9B, 0x9A, kind, false) == Passage && Cautions(At(0, 3), 0x9A, 0xA5, kind, false) == Passage);
-    assert(Cautions(At(0, 3), 0x9B, 0xA5, kind, false) == NoCaution); // 通り道どうし
-    assert(Cautions(SideCell, 0x9A, 0xAC, kind, false) == SeaSide && Cautions(SideCell, 0x9A, 0x9C, kind, false) == NoCaution);
-    assert(Cautions(At(0, 2), 0x9A, 0xAC, kind, false) == NoCaution);
+    assert(Cautions(inner, 1, 0x35, kind) == NoCaution);
+    assert(Cautions(At(0, 3), 0x9B, 0x9A, kind) == Passage && Cautions(At(0, 3), 0x9A, 0xA5, kind) == Passage);
+    assert(Cautions(At(0, 3), 0x9B, 0xA5, kind) == NoCaution); // 通り道どうし
+    assert(Cautions(SideCell, 0x9A, 0xAC, kind) == SeaSide && Cautions(SideCell, 0x9A, 0x9C, kind) == NoCaution);
+    assert(Cautions(At(0, 2), 0x9A, 0xAC, kind) == NoCaution);
 }
 void TestMemory() {
     std::array<std::uint32_t, Cells> sizes;
