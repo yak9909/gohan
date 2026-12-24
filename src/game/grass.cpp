@@ -1,8 +1,10 @@
 #include "game/grass.hpp"
 #ifdef GOHAN_DEV
 #include "game/generated/api.hpp"
+#include "game/grass_copies.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include <3ds.h>
 #include <algorithm>
 #include <cstring>
 
@@ -10,7 +12,9 @@ namespace gohan::game::grass {
 namespace {
 using Address = std::uintptr_t;
 constexpr Address WriteCell = 0x006A21FC, ReadCell = 0x00317E80, MostFor = 0x005CD3D8, AttributeAt = 0x00315688;
-constexpr CodeCheck Checks[] = {{WriteCell, 16, 0x94D9D5BF}, {ReadCell, 16, 0x962B38CA}, {MostFor, 16, 0xBA9EA14C}, {AttributeAt, 16, 0x4CF5611E},
+constexpr Address OutdoorView = 0x0094A80C; // 屋外の描画の管理役。区画のモデルの置き場を持つ
+constexpr Address QueueCopy = 0x007B0044;   // GPU の仕事の列に「メモリから VRAM へ写す」を足す
+constexpr CodeCheck Checks[] = {{WriteCell, 16, 0x94D9D5BF}, {ReadCell, 16, 0x962B38CA}, {MostFor, 16, 0xBA9EA14C}, {AttributeAt, 16, 0x4CF5611E}, {QueueCopy, 32, 0xA21954E1},
                                 {generated::Field_GetMapManager_addr, 16, 0x3193F0A9}, {generated::Field_WorldToCellXZ_addr, 16, 0x08A6E646}};
 constexpr unsigned GridField = 0x28, Bytes = Side * Side;
 struct Grid { std::uint8_t *data; int width, height; };
@@ -34,9 +38,20 @@ unsigned Most(Cell c) {
     const auto attribute = reinterpret_cast<unsigned (*)(int, int, int)>(AttributeAt)(c.x, c.z, 1);
     return reinterpret_cast<unsigned (*)(unsigned)>(MostFor)(attribute) & 0xFF;
 }
-void Show(const Grid &grid) {
-    // 描画はメモリの中身を読む。CPU の書き込みを、次の描画までに書き戻させる。
-    reinterpret_cast<generated::GpuCache_QueueFlushRange_t>(generated::GpuCache_QueueFlushRange_addr)(grid.data, Bytes);
+struct Live {
+    static bool Ok(std::uint32_t at, std::uint32_t bytes) { return !(at & 3) && memory::IsHeapPointer(at) && memory::Readable(at, bytes); }
+    static std::uint32_t Word(std::uint32_t at) { return *reinterpret_cast<const std::uint32_t *>(at); }
+};
+// 地面が描くのは、区画ごとに VRAM へ写した表。書き替えた表を、同じ所へ写し直す。戻り値は写した区画の数。
+unsigned Show(const Grid &grid) {
+    const auto source = std::uint32_t(Address(grid.data));
+    svcFlushProcessDataCache(CUR_PROCESS_HANDLE, source, Bytes); // 写すのは GPU なので、先にメモリまで届かせる
+    unsigned count = 0;
+    EachCopy(Live{}, *reinterpret_cast<const std::uint32_t *>(OutdoorView), source, Side, [&](std::uint32_t copy) {
+        reinterpret_cast<int (*)(std::uint32_t, std::uint32_t, std::uint32_t)>(QueueCopy)(source, copy, Bytes);
+        ++count;
+    });
+    return count;
 }
 bool Remember(const Grid &grid) {
     before.assign(grid.data, grid.data + Bytes);
@@ -74,7 +89,7 @@ Result Paint(const std::vector<Cell> &cells, unsigned value, Painted &painted) {
     if (!Current(grid)) return Result::NotReady;
     if (!Remember(grid)) return Result::Failed;
     for (const auto c : cells) Write(grid, c, value, painted);
-    Show(grid);
+    painted.shown = Show(grid);
     return Result::Ok;
 }
 Result PaintAll(unsigned value, Painted &painted) {

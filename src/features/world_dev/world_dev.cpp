@@ -108,7 +108,7 @@ Result GrassDone(game::Result result, const game::grass::Painted &painted) {
     if (result == game::Result::NotReady) { menu::PostText(GrassTitle, "ここには草の表がありません", true); return Result::Told; }
     if (result != game::Result::Ok) return result == game::Result::Unsupported ? Result::Unsupported : Result::Failed;
     if (!painted.cells) { menu::PostText(GrassTitle, "草の生えない地面です", true); return Result::Told; }
-    menu::PostText(GrassTitle, (std::to_string(painted.cells) + "マスを変えました").c_str());
+    menu::PostText(GrassTitle, (std::to_string(painted.cells) + (painted.shown ? "マスを変えました" : "マスを変えました。見た目は、部屋を移ると変わります")).c_str());
     return Result::Ok;
 }
 Result PaintGrass() {
