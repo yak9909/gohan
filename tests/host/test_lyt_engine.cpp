@@ -527,11 +527,12 @@ void OverTheMenu3d(const TestFont &font) {
     static detail::ResourceApi api = fakegame::Api();
     api.overlay = Overlay::Get;
     static Engine engine(api);
-    const detail::OverlayCalls calls{
-        [](generated::SsysMaLayoutList *list) { assert(list == &Overlay::list && list->head); Overlay::log += 'r'; },
-        [](generated::SsysMaLayoutMgr *manager, int width, int height) { assert(manager == &Fake::manager && width == 400 && height == 240); Overlay::log += 'v'; },
-        [](generated::SsysMaLayoutList *list, int display) { assert(list == &Overlay::list && list->head); Overlay::log += display == detail::LeftEye ? 'L' : 'R'; }};
-    const auto draw = [&](int display) { detail::DrawOverlay(Overlay::list, &Fake::manager, display, calls); };
+    struct Calls {
+        static void record(generated::SsysMaLayoutList *list) { assert(list == &Overlay::list && list->head); Overlay::log += 'r'; }
+        static void viewport(generated::SsysMaLayoutMgr *manager, int width, int height) { assert(manager == &Fake::manager && width == 400 && height == 240); Overlay::log += 'v'; }
+        static void replay(generated::SsysMaLayoutList *list, int display) { assert(list == &Overlay::list && list->head); Overlay::log += display == detail::LeftEye ? 'L' : 'R'; }
+    };
+    const auto draw = [&](int display) { detail::DrawOverlay<Calls>(Overlay::list, &Fake::manager, display); };
     Fake::Reset();
     assert(engine.Install(font.resource) == InstallResult::Ready);
     draw(detail::LeftEye);
