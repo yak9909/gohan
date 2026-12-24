@@ -7,6 +7,7 @@
 #include "game/clock.hpp"
 #include "game/hook_batch.hpp"
 #include "game/item_model.hpp"
+#include "game/item_model_scale.hpp"
 #include "game/item_model_stride.hpp"
 #include "game/item_names.hpp"
 #include "game/model_catalog.hpp"
@@ -45,11 +46,14 @@ std::string PathOf(const std::string &file) {
     char folder[96];
     return core::files::CommonPath(folder, sizeof(folder), Folder) ? std::string(folder) + "/" + file : std::string{};
 }
-bool tidy = false; // 頂点の並びが半端なモデルを、読む時に直す
+struct Options { bool tidy = false, scale = false; }; // 頂点の並びが半端なモデルを直す / モデル全体の拡大を頂点へ移す
+Options options;
+constexpr const char *UnevenScale = "縦横で違う拡大は使えないので、等倍になります";
 // SD のモデルを読む。作業のスレッドで。直せない物はそのまま返し、後の検査が断る。
-core::files::Buffer ReadModel(const std::string &path, bool straighten) {
+core::files::Buffer ReadModel(const std::string &path, const Options &use, bool &uneven) {
     auto file = core::files::ReadAll(path.c_str(), FileLimit);
-    const auto room = file && straighten ? swap::StraightSize(file.data.get(), file.size) : 0;
+    uneven = file && use.scale && swap::MoveScale(file.data.get(), file.size) == swap::ScaleResult::Uneven;
+    const auto room = file && use.tidy ? swap::StraightSize(file.data.get(), file.size) : 0;
     if (!room) return file;
     core::files::Buffer out;
     out.data.reset(new (std::nothrow) std::uint8_t[room]);
@@ -77,7 +81,8 @@ struct Load {
     bool with_list = false; // 残してある割り当てを先に読む
     Assignments list;
     std::vector<swap::Model> models;
-    bool tidy = false;
+    Options use;
+    std::vector<std::uint16_t> uneven;
     struct Skipped { std::uint16_t id; const char *why; std::string file; };
     std::vector<Skipped> skipped;
 };
@@ -94,7 +99,9 @@ void ReadModels(Load &job) {
         swap::Model model;
         model.id = a.id;
         const auto path = PathOf(a.file);
-        model.file = ReadModel(path, job.tidy);
+        bool uneven = false;
+        model.file = ReadModel(path, job.use, uneven);
+        if (uneven) job.uneven.push_back(a.id);
         if (!model.file) {
             std::uint64_t size = 0;
             core::files::ReadParts(path.c_str(), {}, &size);
@@ -114,7 +121,7 @@ void UseModels(Load &job) {
     std::vector<std::pair<std::uint16_t, const char *>> refused;
     for (auto &model : job.models) {
         swap::Inspect(model);
-        if (model.report.problem) { refused.emplace_back(model.id, Problem(model.report, job.tidy)); continue; }
+        if (model.report.problem) { refused.emplace_back(model.id, Problem(model.report, job.use.tidy)); continue; }
         model.ids = swap::SameModel(model.id);
         good.push_back(std::move(model));
     }
@@ -122,6 +129,7 @@ void UseModels(Load &job) {
     const auto result = swap::Use(std::move(good));
     if (result == game::Result::NotReady) { stale = true; return; } // ゲームが読み込んでいる最中
     for (const auto &[id, why] : refused) Tell(id, why);
+    for (const auto id : job.uneven) Tell(id, UnevenScale);
     for (const auto &s : job.skipped) Tell(s.id, (std::string(s.why) + ": " + s.file).c_str());
     if (assignments.All().empty()) Tell("「モデルを選ぶ」で選ぶと替わります");
     else if (result != game::Result::Ok) Tell("モデルを替えられません", true);
@@ -132,7 +140,7 @@ bool StartLoad() {
     if (!job) return false;
     job->with_list = !loaded;
     if (loaded) job->list = assignments;
-    job->tidy = tidy;
+    job->use = options;
     return reading = Submit<Load, ReadModels, UseModels>(std::move(job));
 }
 // 項目の ON・OFF と割り当てに、使っているモデルを合わせる。できるまで毎フレーム試し、できなくても項目は変えない。
@@ -147,8 +155,8 @@ menu::Result Set(bool value) {
     return menu::Result::Ok;
 }
 // 保存した値の戻しは起動の途中に来るので、接続は待たない。
-menu::Result SetTidy(bool value) {
-    if (std::exchange(tidy, value) != value && on) stale = true;
+template <bool Options::*Which> menu::Result SetOption(bool value) {
+    if (std::exchange(options.*Which, value) != value && on) stale = true;
     return menu::Result::Ok;
 }
 
@@ -247,14 +255,14 @@ void Close() {
 }
 bool StepMode() { return phase != Phase::Off; } // 閉じ終わったら、項目も閉じた扱いになる
 
-struct Look { unsigned session = 0; int row = -1; bool tidy = false; std::string path; swap::Model model; };
-void ReadLook(Look &job) { job.model.file = ReadModel(job.path, job.tidy); }
+struct Look { unsigned session = 0; int row = -1; Options use; std::string path; swap::Model model; };
+void ReadLook(Look &job) { bool uneven; job.model.file = ReadModel(job.path, job.use, uneven); }
 void ShowLook(Look &job) {
     fetching = false;
     if (job.session != session || job.row != catalog::Selected() || !catalog::Live() || !preview::Empty()) return; // 行が変わった
     if (!job.model.file) { Tell("読めないか、256KBより大きいファイルです", true); return; }
     swap::Inspect(job.model);
-    if (job.model.report.problem) { Tell(Problem(job.model.report, job.tidy), true); return; }
+    if (job.model.report.problem) { Tell(Problem(job.model.report, job.use.tidy), true); return; }
     // 使えない組み合わせでも、見本は出す。見本を出せなくても、選ぶ事はできる
     if (swap::Fits(job.model, target)) catalog::Allow(true);
     else Tell("この道具に要る骨かアニメが無いので、使えません", true);
@@ -275,7 +283,7 @@ void StepLook() {
     if (!job) return;
     job->session = session;
     job->row = row;
-    job->tidy = tidy;
+    job->use = options;
     job->path = PathOf(files[std::size_t(row) - 1]);
     if (Submit<Look, ReadLook, ShowLook>(std::move(job))) { fetching = true; ++settle; }
 }
@@ -324,7 +332,8 @@ void Shutdown() {
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevItemPick, menu::Mode{.open = Open, .step = StepMode, .close = Close}),
     GOHAN_ITEM(menu::MenuId::DevItemModel, menu::Patch{.set = Set, .is_active = [] { return on; }}),
-    GOHAN_ITEM(menu::MenuId::DevItemTidy, menu::Patch{.set = SetTidy, .is_active = [] { return tidy; }}),
+    GOHAN_ITEM(menu::MenuId::DevItemTidy, menu::Patch{.set = SetOption<&Options::tidy>, .is_active = [] { return options.tidy; }}),
+    GOHAN_ITEM(menu::MenuId::DevItemScale, menu::Patch{.set = SetOption<&Options::scale>, .is_active = [] { return options.scale; }}),
 };
 const core::Feature feature{"item_model", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace

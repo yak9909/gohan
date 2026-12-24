@@ -1,6 +1,7 @@
 // 差し替えるモデルの検査（game/item_model_check）。ゲームのデータは使わず、その場で小さなモデルを組み立てる。
 #include "game/item_model_check.hpp"
 #include "game/item_model_meshes.hpp"
+#include "game/item_model_scale.hpp"
 #include "game/item_model_stride.hpp"
 #include <cassert>
 #include <cstdio>
@@ -34,7 +35,7 @@ struct Builder {
     }
     std::size_t List(std::size_t value) { const auto at = Add(4); Link(at, value); return at; }
 };
-struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices, part, lighting, tables; };
+struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices, part, lighting, tables, shape, bone; };
 std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     Builder b;
     b.Add(0x9C);
@@ -76,6 +77,7 @@ std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     b.Link(lut + 8, p.lut_name);
     // 形
     const auto shape = b.Add(0x40), primitive = b.Add(16);
+    p.shape = shape;
     b.Put(shape, 0x10000001);
     p.set = b.Add(0x14);
     b.Put(shape + 44, 1); b.Link(shape + 48, b.List(p.set));
@@ -106,7 +108,7 @@ std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     if (skeletal) {
         const auto skeleton = b.Add(0x24);
         b.Link(p.model + 224, skeleton);
-        b.Dict(skeleton + 24, "root", b.Add(16));
+        b.Dict(skeleton + 24, "root", p.bone = b.Add(0xD4));
     }
     // アニメの一覧: 材質の値を 1 つ
     const auto group = b.Add(0x24), operation = b.Add(4);
@@ -185,6 +187,41 @@ int main() {
     // こわれた物・途中で切れた物を直そうとしても、読み過ぎも書き過ぎもしない。
     for (std::size_t n = 0; n < uneven.size(); ++n) straighten({uneven.begin(), uneven.begin() + long(n)});
     for (std::size_t at = 0; at + 4 <= uneven.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 3u, 0x7FFFFFFFu, 0xFFFFFFF0u}) { auto f = uneven; put(f, at, v); straighten(f); }
+    // モデル全体の拡大を、頂点と骨へ移す。整数の頂点は倍率だけを変える（値に掛けると桁があふれる）。
+    const auto number = [](const std::vector<std::uint8_t> &f, std::size_t at) { float v; std::memcpy(&v, &f[at], 4); return v; };
+    const auto real = [](std::vector<std::uint8_t> &f, std::size_t at, float v) { std::memcpy(&f[at], &v, 4); };
+    const auto sized = [&](std::uint32_t type, float x, float y, float z) {
+        auto f = good;
+        put(f, p.part + 36, type);
+        real(f, p.part + 44, 0.5f);
+        real(f, p.shape + 32, 2);
+        real(f, p.bone + 0x38 + 8, 30);
+        real(f, p.bone + 0x44 + 44, 30);
+        real(f, p.bone + 0xA4 + 44, -30);
+        real(f, p.bone + 0xA4, 1);
+        for (unsigned i = 0; i < 9; ++i) real(f, p.stream + 24 + get(f, p.stream + 24) + 4 * i, float(i));
+        real(f, p.model + 0x30, x); real(f, p.model + 0x34, y); real(f, p.model + 0x38, z);
+        return f;
+    };
+    const auto vertex = p.stream + 24 + get(good, p.stream + 24);
+    for (const std::uint32_t type : {5126u, 5122u}) {
+        auto f = sized(type, 3, 3, 3);
+        const auto before = f;
+        assert(!Run(f).problem && MoveScale(f.data(), f.size()) == ScaleResult::Moved && !Run(f).problem);
+        for (unsigned i = 0; i < 3; ++i) assert(number(f, p.model + 0x30 + 4 * i) == 1);
+        assert(number(f, p.shape + 32) == 6 && number(f, p.bone + 0x40) == 90 && number(f, p.bone + 0x44 + 44) == 90 && number(f, p.bone + 0xA4 + 44) == -90 && number(f, p.bone + 0xA4) == 1);
+        const bool floats = type == 5126;
+        assert(number(f, p.part + 44) == (floats ? 0.5f : 1.5f));
+        for (unsigned i = 0; i < 36; ++i) if (!floats) assert(f[vertex + i] == before[vertex + i]);
+        for (unsigned i = 0; i < 9; ++i) if (floats) assert(number(f, vertex + 4 * i) == 3 * float(i));
+        const auto once = f;
+        assert(MoveScale(f.data(), f.size()) == ScaleResult::None && f == once); // 2 回目は何もしない
+    }
+    for (const auto &f : {sized(5122, 1, 1, 1), sized(5122, 0, 0, 0), sized(5122, 1e9f, 1e9f, 1e9f), sized(5122, std::nanf(""), 1, 1)}) { auto g = f; assert(MoveScale(g.data(), g.size()) == ScaleResult::None && g == f); }
+    { const auto f = sized(5122, 2, 3, 2); auto g = f; assert(MoveScale(g.data(), g.size()) == ScaleResult::Uneven && g == f); }
+    const auto big = sized(5126, 3, 3, 3);
+    for (std::size_t n = 0; n < big.size(); ++n) { std::vector<std::uint8_t> f(big.begin(), big.begin() + long(n)); MoveScale(f.data(), f.size()); }
+    for (std::size_t at = 0; at + 4 <= big.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 0x7FFFFFFFu, 0xFFFFFFF0u}) { auto f = big; put(f, at, v); MoveScale(f.data(), f.size()); }
     // 無くなったメッシュの表示の項目は、そのままだと断る。1 つ目のメッシュに付け替えれば使える。
     auto missing = good;
     put(missing, p.member, 0x01000000);
