@@ -22,7 +22,7 @@ inline constexpr Field Fields[] = {
     {"手紙", 0x97C058, 4}, {"手紙 済", 0x97C054, 1}, {"デザイン", 0x97C080, 4}, {"デザイン 済", 0x97C07C, 1},
 };
 inline constexpr unsigned Count = sizeof(Fields) / sizeof(Fields[0]);
-enum Index : unsigned { Requested = 2, Scene = 3, Making = 4, Actor = 6, FirstBackup = 9 };
+enum Index : unsigned { Room = 0, NextRoom = 1, Requested = 2, Scene = 3, Making = 4, Actor = 6, FirstBackup = 9, ExhibitionFile = 12, FriendFile = 14, MailFile = 16, DesignFile = 18 };
 // 通信の管理役の中の値。管理役が無ければ None。
 inline constexpr std::uint32_t NetManager = 0x94D644, None = 0xFFFFFFFF;
 struct NetField { const char *name; std::uint32_t offset; };

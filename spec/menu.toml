@@ -1158,6 +1158,14 @@ behavior = "trigger"
 dev = true
 
 [[item.item]]
+id = "dev.switch_player"
+label = "プレイヤーを切り替える"
+desc = "村のほかの住人に替わります。選ぶと、その人の家の前へ移ります。村の屋外で使います。セーブに関わるので、先にセーブデータをバックアップしてください。もう一度実行すると一覧を閉じます。"
+control = "action"
+behavior = "trigger"
+dev = true
+
+[[item.item]]
 id = "dev.switch_watch"
 label = "部屋を移る間の値を記録"
 desc = "ONにして部屋を移り、OFFにすると、結果をSDのgohan/common/player_switch.txtに書きます。値を見るだけで、ゲームもセーブも変えません。"
