@@ -19,7 +19,7 @@ struct View {
     std::uint64_t changed = 0, houses = 0; // 区画ごとの印
     int cell = -1;                         // 選んだ区画
     Tab tab = Tab::Fit;
-    struct Item { int number = -1; bool fits = true; bool operator==(const Item &) const = default; } items[Shown];
+    struct Item { int number = -1; bool operator==(const Item &) const = default; } items[Shown];
     int chosen = -1;         // 一覧の中の、選んだ物の位置
     lyt::ScrollKnob knob;    // 送りの棒
     float row = 0;           // 一番上の行（つまみを動かしている間は小数）

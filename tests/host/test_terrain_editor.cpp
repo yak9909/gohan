@@ -65,7 +65,8 @@ void TestSession() {
     s.Turn(1);
     s.Show(land::Tab::River);
     s.Fill(v);
-    assert(v.items[0].number == 23 && !v.items[0].fits && s.Next() == -1); // 合わない物は薄く出す。ボタンでは選ばない
+    assert(v.items[0].number == 23 && s.Next() == -1); // 合わない物も選べる。A で送る時だけ飛ばす
+    assert(s.Put(23) && s.Undo());
     s.Show(land::Tab::Fit);
     assert(s.Next() == 1);
 }

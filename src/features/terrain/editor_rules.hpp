@@ -91,7 +91,7 @@ class Session {
         v.chosen = -1;
         for (int i = 0; i < int(land::View::Shown); ++i) {
             const auto at = std::size_t(row_ * Columns + i);
-            v.items[i] = at < list_.size() ? land::View::Item{int(list_[at].number), list_[at].fits} : land::View::Item{};
+            v.items[i] = at < list_.size() ? land::View::Item{int(list_[at].number)} : land::View::Item{};
             if (at < list_.size() && list_[at].number == map_[std::size_t(cell_)]) v.chosen = i;
         }
         v.knob = Knob();

@@ -5,7 +5,7 @@
 namespace gohan::game::lyt {
 namespace {
 constexpr const char *Colours = "G_btn", *Whole = "G_inout"; // ゲームの、色と形の組・出入りの組
-constexpr unsigned Commands = 0x1400;
+constexpr unsigned Commands = 0x1400, TextRoom = 24; // TextRoom: 文の長さの上限（字）
 }
 bool CommonButton::Build(Arc &arc, const char *text, float x, float y, bool primary, std::uint8_t priority) {
     if (!layout_.Build(arc, "cmn_btn.bclyt", Commands, priority)) return false;
@@ -18,6 +18,11 @@ bool CommonButton::Build(Arc &arc, const char *text, float x, float y, bool prim
     SetPosition(all, x, y);
     SetVisible(all, false);
     for (const char *wide : {"T_btn_W", "S_btn_W"}) SetVisible(layout_.Find(wide), false); // 長い文の時の字
+    // ゲームの部品の文字欄は、文字を入れる領域が 0。確保しないと、入れた文字は捨てられる。
+    for (const char *name : {"T_btn", "S_btn"}) {
+        auto *box = reinterpret_cast<generated::NwLytTextBox *>(layout_.Find(name));
+        reinterpret_cast<generated::nwlyt_TextBox_AllocStringBuffer_0_t>(generated::nwlyt_TextBox_AllocStringBuffer_0_addr)(box, TextRoom, box->batch ? box->batch->flags : 0);
+    }
     primary_ = primary;
     enabled_ = true;
     pressed_ = shown_ = false;
@@ -28,7 +33,7 @@ bool CommonButton::Build(Arc &arc, const char *text, float x, float y, bool prim
 void CommonButton::SetText(const char *text) {
     if (!Ready() || text_ == text) return;
     text_ = text;
-    char16_t wide[24];
+    char16_t wide[TextRoom];
     const auto n = core::ToUtf16(text_, wide, std::size(wide)).written;
     for (const char *name : {"T_btn", "S_btn"})
         reinterpret_cast<generated::nwlyt_TextBox_SetString_t>(generated::nwlyt_TextBox_SetString_addr)(

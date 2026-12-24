@@ -2,7 +2,9 @@
 #ifdef GOHAN_DEV
 #include "game/darc.hpp"
 #include "game/romfs.hpp"
+#include "game/terrain.hpp"
 #include "terrain_layout.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 
@@ -32,12 +34,20 @@ romfs::Failure TakePictures(const romfs::Reader &r, void *context) {
     if (!at.bytes) return romfs::Failure::Darc;
     std::vector<std::uint8_t> table(at.bytes);
     if (!r.Read(at.offset, table.data(), table.size())) return romfs::Failure::Read;
+    struct Found { darc::Entry entry; const std::string *name; };
+    std::vector<Found> found;
     for (const auto &name : *take.wanted) {
         darc::Entry e;
         if (!darc::Find(table, name, r.size, e) || e.bytes > PictureLimit) { take.missing = name.c_str(); return romfs::Failure::Darc; }
-        std::vector<std::uint8_t> data(e.bytes);
-        if (!r.Read(e.offset, data.data(), data.size())) return romfs::Failure::Read;
-        take.out->Add(name, std::move(data));
+        found.push_back({e, &name});
+    }
+    // 資源の中の順に読むと、まとめて読める。
+    std::sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.entry.offset < b.entry.offset; });
+    romfs::Window window(r);
+    for (const auto &f : found) {
+        std::vector<std::uint8_t> data(f.entry.bytes);
+        if (!window.Read(f.entry.offset, data.data(), data.size())) return romfs::Failure::Read;
+        take.out->Add(*f.name, std::move(data));
     }
     return romfs::Failure::None;
 }
@@ -64,22 +74,16 @@ void Load(Assets &a) {
     const auto ground = session.Visit(GroundFile, [](const romfs::Reader &r, void *context) {
         auto &assets = *static_cast<Assets *>(context);
         const auto block = std::make_unique<std::uint8_t[]>(BlockBytes);
+        romfs::Window window(r);
         for (std::size_t n = 0; n < assets.names.size(); ++n) {
-            if (!r.Read(n * BlockBytes, block.get(), BlockBytes)) return romfs::Failure::Read;
+            if (!window.Read(n * BlockBytes, block.get(), BlockBytes)) return romfs::Failure::Read;
             assets.shapes[n] = Describe(block.get(), assets.names[n].c_str());
         }
         return romfs::Failure::None;
     }, &a);
     if (!ground.ready) { a.failure = "地形のデータを読めませんでした"; return; }
-    for (std::size_t n = 0; n < a.names.size(); ++n) {
-        if (!a.shapes[n].town) continue;
-        const auto path = "Bg/Outdoor/Models/" + a.names[n] + ".bcres";
-        session.Visit(path.c_str(), [](const romfs::Reader &r, void *out) {
-            *static_cast<std::uint32_t *>(out) = std::uint32_t(r.size);
-            return romfs::Failure::None;
-        }, &a.bytes[n]);
-        if (!a.bytes[n]) a.shapes[n].town = false; // 大きさが分からない物は出さない
-    }
+    if (!ModelBytes(a.names, a.bytes)) { a.failure = "地形のモデルの大きさを調べられませんでした"; return; }
+    for (std::size_t n = 0; n < a.names.size(); ++n) if (!a.bytes[n]) a.shapes[n].town = false; // 大きさが分からない物は出さない
     darc::Writer out;
     for (const auto &image : layout::Images) out.Add(image.name, {image.data, image.data + image.bytes});
     const auto take = [&](const char *arc, const std::vector<std::string> &names) {
