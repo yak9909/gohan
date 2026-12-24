@@ -4,7 +4,7 @@
 #include "game/lyt/scene.hpp"
 
 namespace gohan::game::lyt::detail {
-// 上・下の画面それぞれの Layout ノード。ゲームの管理者の上下のリストに毎フレーム登録する
+// 上・下の画面それぞれの Layout ノード。ゲームの管理者の上下のリスト（上は top_overlay の一覧があればそちら）に毎フレーム登録する
 // （ゲームは描画のあと、リストの全ノードを外す）。ノードと仮想表はプラグインのメモリに置く。
 class LayoutNodes {
   public:

@@ -30,6 +30,7 @@
 #include "features/keep_items/keep_items.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "game/input_hook.hpp"
+#include "game/lyt/top_overlay.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/native_panels.hpp"
 #include "world/fgobj_draw_hook.hpp"
@@ -107,6 +108,7 @@ int main() {
     features.Add(gohan::game::InputPadFeature());
     features.Add(gohan::game::InputControllerFeature());
     features.Add(gohan::game::memory::Feature());
+    features.Add(gohan::game::lyt::TopOverlayFeature());
     features.Add(gohan::ui::renderer::RendererFeature());
     features.Add(gohan::ui::native_panels::Feature());
     features.Add(gohan::world::FgobjDrawHook::Feature());

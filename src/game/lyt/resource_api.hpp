@@ -31,6 +31,8 @@ struct ResourceApi {
     generated::nwlyt_TextBox_CalcDrawBufferBytes_t bufferBytes;
     // ゲームが用意する既定の文字の処理器が使えるか。
     bool (*textReady)();
+    // 上画面の、メニューの 3D より後に描く一覧。無ければゲームの 2D の一覧を使う。
+    generated::SsysMaLayoutList *(*overlay)() = nullptr;
 };
 // VerifyRenderer が成功した後にだけ使用する。
 const ResourceApi &GameResourceApi();
