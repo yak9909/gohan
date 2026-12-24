@@ -1,5 +1,6 @@
 // 差し替えるモデルの検査（game/item_model_check）。ゲームのデータは使わず、その場で小さなモデルを組み立てる。
 #include "game/item_model_check.hpp"
+#include "game/item_model_stride.hpp"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -32,7 +33,7 @@ struct Builder {
     }
     std::size_t List(std::size_t value) { const auto at = Add(4); Link(at, value); return at; }
 };
-struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices; };
+struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices, part; };
 std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     Builder b;
     b.Add(0x9C);
@@ -87,10 +88,10 @@ std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     b.Link(primitive + 12, b.Add(4));
     p.stream = b.Add(0x34);
     const auto part = b.Add(0x34);
-    b.Put(part, 0x40000001); b.Put(part + 36, 5126); b.Put(part + 40, 3);
+    p.part = part; b.Put(part, 0x40000001); b.Put(part + 36, 5126); b.Put(part + 40, 3);
     b.Put(p.stream + 8, 2); b.Put(p.stream + 36, 12);
     b.Put(p.stream + 40, 1); b.Link(p.stream + 44, b.List(part));
-    b.Put(p.stream, 0x40000002); b.Put(p.stream + 20, 36); b.Link(p.stream + 24, b.Add(36));
+    b.Put(p.stream, 0x40000002); b.Put(p.stream + 20, 36); b.Link(p.stream + 24, b.Add(40));
     b.Put(shape + 56, 1); b.Link(shape + 60, b.List(p.stream));
     p.mesh = b.Add(0x24);
     // モデル
@@ -152,6 +153,34 @@ int main() {
     assert(broken(p.member + 28, 0) && broken(p.member + 16, 12) && broken(p.member + 12, 1));            // アニメの一覧
     assert(broken(p.texture_reference + 28, 6));                                                          // 結び先に余計な値
     assert(Check(good.data(), good.size(), [](auto, auto) { return 2; }).player_lut && !r.player_lut);
+    // 頂点の刻みが、いちばん大きい型（ここでは 4 バイトの小数）の倍数でない物は、GPU が止まるので断る。直せば使える。
+    auto uneven = good;
+    const auto put = [](std::vector<std::uint8_t> &f, std::size_t at, std::uint32_t v) { std::memcpy(&f[at], &v, 4); };
+    const auto get = [](const std::vector<std::uint8_t> &f, std::size_t at) { std::uint32_t v; std::memcpy(&v, &f[at], 4); return v; };
+    put(uneven, p.stream + 36, 13);
+    put(uneven, p.stream + 20, 39);
+    const auto from = p.stream + 24 + get(uneven, p.stream + 24);
+    for (unsigned i = 0; i < 39; ++i) uneven[from + i] = std::uint8_t(i + 1);
+    assert(Run(uneven).problem && Run(uneven).uneven_stride && !r.uneven_stride);
+    const auto straighten = [](const std::vector<std::uint8_t> &f) {
+        std::vector<std::uint8_t> out(StraightSize(f.data(), f.size()));
+        if (!out.empty()) { const auto used = Straighten(f.data(), f.size(), out.data(), out.size()); assert(used && used <= out.size()); out.resize(used); }
+        return out;
+    };
+    assert(straighten(good).empty()); // 直す物が無ければ、写しを作らない
+    const auto fixed = straighten(uneven);
+    assert(!fixed.empty() && !Run(fixed).problem && get(fixed, p.stream + 36) == 16 && get(fixed, p.stream + 20) == 48 && get(fixed, 12) == fixed.size());
+    const auto to = p.stream + 24 + get(fixed, p.stream + 24);
+    assert(to % 16 == 0 && to >= good.size());
+    for (unsigned v = 0; v < 3; ++v) for (unsigned i = 0; i < 16; ++i) assert(fixed[to + 16 * v + i] == (i < 13 ? 13 * v + i + 1 : 0)); // 値はそのまま、末尾に 0
+    for (std::size_t at = 16; at < good.size(); ++at) assert(fixed[at] == uneven[at] || (at >= p.stream + 20 && at < p.stream + 40)); // ほかは変えない
+    assert(straighten(fixed).empty());
+    auto shifted = good; // 頂点の中のずれが半端な物は、直さずに断る
+    put(shifted, p.part + 48, 2);
+    assert(Run(shifted).problem && !Run(shifted).uneven_stride && straighten(shifted).empty());
+    // こわれた物・途中で切れた物を直そうとしても、読み過ぎも書き過ぎもしない。
+    for (std::size_t n = 0; n < uneven.size(); ++n) straighten({uneven.begin(), uneven.begin() + long(n)});
+    for (std::size_t at = 0; at + 4 <= uneven.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 3u, 0x7FFFFFFFu, 0xFFFFFFF0u}) { auto f = uneven; put(f, at, v); straighten(f); }
     // どの 1 語を壊しても、読み過ぎない（範囲外の読み取りは、検査の道具で見つける）。
     for (std::size_t at = 0; at + 4 <= good.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 0x7FFFFFFFu, 0xFFFFFFF0u}) broken(at, v);
     std::puts("item model: ok");

@@ -630,6 +630,14 @@ behavior = "state"
 persist = false
 dev = true
 
+[[item.item.item]]
+id = "dev.item.tidy"
+label = "並びを自動で直す"
+desc = "中のデータの並びが合わず、そのまま使うとフリーズするモデルを、読む時に直して使います。SDカードのファイルは変えません。OFFの間は、そのモデルを使わずに知らせます。"
+control = "toggle"
+behavior = "state"
+dev = true
+
 # 屋外の住民の動きを預かる。
 [[item.item]]
 id = "dev.villager"
