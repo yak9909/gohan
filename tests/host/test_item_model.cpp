@@ -1,5 +1,6 @@
 // 差し替えるモデルの検査（game/item_model_check）。ゲームのデータは使わず、その場で小さなモデルを組み立てる。
 #include "game/item_model_check.hpp"
+#include "game/item_model_meshes.hpp"
 #include "game/item_model_stride.hpp"
 #include <cassert>
 #include <cstdio>
@@ -181,6 +182,21 @@ int main() {
     // こわれた物・途中で切れた物を直そうとしても、読み過ぎも書き過ぎもしない。
     for (std::size_t n = 0; n < uneven.size(); ++n) straighten({uneven.begin(), uneven.begin() + long(n)});
     for (std::size_t at = 0; at + 4 <= uneven.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 3u, 0x7FFFFFFFu, 0xFFFFFFF0u}) { auto f = uneven; put(f, at, v); straighten(f); }
+    // 無くなったメッシュの表示の項目は、そのままだと断る。1 つ目のメッシュに付け替えれば使える。
+    auto missing = good;
+    put(missing, p.member, 0x01000000);
+    put(missing, p.member + 8, 0x24);
+    put(missing, p.member + 16, 7);
+    put(missing, p.member + 28, 0);
+    assert(!Run(missing).problem && TieMissingMeshes(missing.data(), missing.size()) == 0); // ある物は変えない
+    const auto present = missing;
+    put(missing, p.member + 28, 1);
+    assert(Run(missing).problem && TieMissingMeshes(missing.data(), missing.size()) == 1 && missing == present && !Run(missing).problem);
+    auto untouched = good; // ほかの種類の項目は、名前への相対なので触らない
+    assert(TieMissingMeshes(untouched.data(), untouched.size()) == 0 && untouched == good);
+    put(missing, p.member + 28, 1);
+    for (std::size_t n = 0; n < missing.size(); ++n) { std::vector<std::uint8_t> f(missing.begin(), missing.begin() + long(n)); TieMissingMeshes(f.data(), f.size()); }
+    for (std::size_t at = 0; at + 4 <= missing.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 0x7FFFFFFFu, 0xFFFFFFF0u}) { auto f = missing; put(f, at, v); TieMissingMeshes(f.data(), f.size()); }
     // どの 1 語を壊しても、読み過ぎない（範囲外の読み取りは、検査の道具で見つける）。
     for (std::size_t at = 0; at + 4 <= good.size(); at += 4) for (const std::uint32_t v : {0u, 1u, 0x7FFFFFFFu, 0xFFFFFFF0u}) broken(at, v);
     std::puts("item model: ok");

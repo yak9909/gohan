@@ -278,7 +278,7 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 r.player_lut = r.player_lut || where == 2;
             }
         }
-        if (!GroupsFit(f, m, materials, bone_names, meshes)) return bad("アニメの一覧が、材質や骨の名前と合いません");
+        if (!GroupsFit(f, m, materials, bone_names, meshes)) return bad("アニメの一覧が、モデルの中の材質・骨・メッシュと合いません");
         if (!n) { // ゲームが使うのは、はじめのモデル
             r.skeletal = skeletal;
             r.meshes = meshes; r.materials = materials.count; r.shapes = shapes; r.bones = bones;

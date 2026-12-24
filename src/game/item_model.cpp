@@ -3,6 +3,7 @@
 #include "core/sync.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
+#include "game/item_model_meshes.hpp"
 #include "game/memory.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
@@ -177,7 +178,10 @@ Result Wire() {
     wired = VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
     return wired ? Result::Ok : Result::Unsupported;
 }
-void Inspect(Model &model) { model.report = Check(model.file.data.get(), model.file.size, SharedLut); }
+void Inspect(Model &model) {
+    if (model.file) TieMissingMeshes(model.file.data.get(), model.file.size);
+    model.report = Check(model.file.data.get(), model.file.size, SharedLut);
+}
 Result Use(std::vector<Model> next) {
     if (!wired) return Result::Unsupported;
     const bool on = !next.empty();
