@@ -1,5 +1,5 @@
-// メニューが描くすべての文字に、字形の表（ui::renderer の書体）があるかを確かめる。
-// 字形の無い文字は幅も無く、実機では何も出ない。見本の画面を一通り描いて、無い文字を集める。
+// 見本の画面を一通り描き、狙いの場面が出る事、指示が捨てられず予算に収まる事、数字の書体（自前）に字がある事を確かめる。
+// 日本語の字はゲームの書体で描く。字があるかは tools/game_glyphs.py と tools/check.py が見る。
 #include "menu/sample_items.hpp"
 #include "menu_ids.hpp"
 #include "menu_rig.hpp"
@@ -29,16 +29,15 @@ u16 Idx(MenuId id) { return static_cast<u16>(id); }
 std::set<std::string> missing;
 std::string seen; // 描いた文字列をすべて連ねた物（場面が狙いどおりに出たかの確認用）
 
-// 描く文字を 1 字ずつ書体に問い合わせる。
+// 数字の書体で描く文字を、1 字ずつ書体に問い合わせる。
 class AuditSurface final : public RecordingSurface {
   public:
     void Text(int x, int y, std::string_view text, u32 color, bool numeric = false, unsigned scale = 1) override {
-        const auto font = numeric ? gohan::ui::renderer::Font::Numeric : gohan::ui::renderer::Font::Main;
-        for (std::size_t i = 0; i < text.size();) {
+        for (std::size_t i = 0; numeric && i < text.size();) {
             const unsigned char lead = static_cast<unsigned char>(text[i]);
             const std::size_t length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : 4;
             const std::string_view one = text.substr(i, length);
-            if (gohan::ui::renderer::MeasureText(one, 1, font) == 0) missing.insert(std::string(one));
+            if (gohan::ui::renderer::MeasureText(one, 1, gohan::ui::renderer::Font::Numeric) == 0) missing.insert(std::string(one));
             i += length;
         }
         seen.append(text).push_back('\n');
@@ -81,13 +80,6 @@ void Audit(Rig &rig) {
 }
 
 void Scenes() {
-    // ゲームの項目を含め、定義中の全ての文言に字形があることも確かめる。
-    AuditSurface definitions;
-    for (const auto &item : kMenuItems) {
-        definitions.Text(0, 0, item.label, 0);
-        definitions.Text(0, 0, item.desc, 0);
-        for (unsigned i = 0; i < item.option_count; ++i) definitions.Text(0, 0, item.options[i], 0);
-    }
     sample::Get() = sample::State{};
     Rig rig(kMenuItems, kMenuItemCount);
     assert(rig.engine.BindAll(sample::kBindings, sample::kBindingCount));
@@ -362,6 +354,6 @@ int main() {
         std::printf("字形が無い文字: %s\n", one.c_str());
     }
     assert(missing.empty());
-    std::puts("menu glyphs: ok");
+    std::puts("menu scenes: ok");
     return 0;
 }

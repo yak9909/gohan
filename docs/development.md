@@ -131,6 +131,8 @@ CTRPF のメニューを閉じて再開した周に押されているボタン�
 （SELECT で閉じても自前のメニューは開閉しません）。Rosalina の画面から戻った時の特別な扱いはありません。
 PC 試験は表の競合・規則の参照モデルと乱数 300 系列 × 400 フレーム・メニューの要求を確認します。
 `build/host/test_input_filter --trace`（Windows は `.exe`）で入力列を表として表示できます。
+古くなった試験は、名前の頭に `OBSOLETE_` を付け、先頭を `#error`（Python は `raise SystemExit`）にし、理由と代わりを書きます。一部だけが古い時は、その部分を切り出します。参照すると `tools/check.py` と `tests/host/run.py` がエラーにします。
+
 主要な条件を壊す検査は `python tests/host/check_input_mutations.py --evidence <作業ツリー外の保存先>` です。
 未変更の版が成功し、各変異版がコンパイル後の assert で失敗することを確認します。
 

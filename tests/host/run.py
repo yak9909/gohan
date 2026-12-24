@@ -40,6 +40,8 @@ class BuildPlan:
         objects = []
         options = [self.compiler, *self.flags, *defines, *(f'-I{i}' for i in includes), '-Ibuild/gen', '-Itests/host']
         for source in sources:
+            if Path(source).name.startswith('OBSOLETE_'):
+                raise SystemExit(f'古い試験は動かせません: {source}（理由はファイルの先頭）')
             # 区切り文字が違う同じソースも共有する。include は順序ごと区別する。
             source = str((self.root / source).resolve())
             key = (*options, source)
@@ -294,9 +296,9 @@ def main() -> int:
                      'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire'):
         executions.append([str(persist_exe), scenario])
     # 描く文字がすべて字形の表にあるか（無い文字は実機で何も出ない）。
-    run(['tests/host/test_menu_glyphs.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen,
+    run(['tests/host/test_menu_scenes.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen,
          'tests/host/menu/sample_items.cpp', *renderer, 'build/host/gen-sample/menu_table.cpp'],
-        'test_menu_glyphs', ('src', 'tests/host', 'build/host/gen-sample', 'build/gen'))
+        'test_menu_scenes', ('src', 'tests/host', 'build/host/gen-sample', 'build/gen'))
     print(f'PC 試験 生成・計画: {time.perf_counter() - started:.2f} 秒', flush=True)
     plan.build(args.jobs)
     stage = time.perf_counter()
