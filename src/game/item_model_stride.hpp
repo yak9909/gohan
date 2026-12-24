@@ -1,9 +1,8 @@
 #pragma once
 #include "game/item_model_check.hpp"
 
-// 頂点の刻み（1 頂点の大きさ）が、中のいちばん大きい型の倍数でないモデルを、使える形の写しにする。
-// 半端な刻みだと、2 つ目の頂点から小数が半端な番地に来て、描く時に GPU が止まる。市販の道具で作ったモデルにある。
-// 頂点の値は変えず、1 頂点ごとに末尾へ 0 を足して、ファイルの後ろに置き直す。
+// 頂点の刻み（1 頂点の大きさ）が中身に合わないモデルを、使える形の写しにする。合わないと、描く時に GPU が止まる。市販の道具で作ったモデルにある。
+// 頂点の値は変えず、1 頂点ごとに末尾へ 0 を足すか、余りを詰めて、ファイルの後ろに置き直す。
 namespace gohan::game::item_model {
 namespace stride {
 constexpr std::size_t Align = 16;
@@ -12,10 +11,10 @@ struct Plan { std::size_t source = 0, bytes = 0; unsigned from = 0, to = 0, coun
 // 直せる頂点の並びなら true。検査の前の中身なので、何も信じない。
 inline bool Read(const Cgfx &f, std::size_t stream, Plan &out) {
     if (!f.Fits(stream, 0x34) || f.Word(stream) != 0x40000002) return false;
-    const auto size = VertexUnit(f, stream);
+    const auto shape = ReadVertex(f, stream);
+    out.to = shape.stride;
     out.from = f.Word(stream + 36);
-    if (size < 2 || !out.from || out.from > 255 || out.from % size == 0) return false;
-    out.to = unsigned(Up(out.from, size));
+    if (!out.to || !out.from || out.from > 255 || out.from == out.to || out.from < shape.end) return false;
     out.source = f.Follow(stream + 24);
     out.count = f.Word(stream + 20) / out.from;
     if (out.to > 255 || !out.source || !out.count || !f.Fits(out.source, std::size_t(out.count) * out.from)) return false;
@@ -62,7 +61,7 @@ inline std::size_t Straighten(const std::uint8_t *data, std::size_t size, std::u
         if (!ok || !stride::Read(f, stream, p)) return;
         const auto to = stride::Up(end, stride::Align);
         if (to > room || p.bytes > room - to) { ok = false; return; }
-        for (unsigned v = 0; v < p.count; ++v) std::memcpy(out + to + std::size_t(v) * p.to, data + p.source + std::size_t(v) * p.from, p.from);
+        for (unsigned v = 0; v < p.count; ++v) std::memcpy(out + to + std::size_t(v) * p.to, data + p.source + std::size_t(v) * p.from, std::min(p.from, p.to));
         put(stream + 20, p.bytes);
         put(stream + 24, to - (stream + 24));
         put(stream + 36, p.to);
