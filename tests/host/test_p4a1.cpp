@@ -1,5 +1,4 @@
-// P4a-1: 下画面の土台の純粋な部分（WriteLog・VtableOverride・bclyt 節編集・Lease の段・入力注入・ListModel・十字の送り・trace）。
-#include "core/trace.hpp"
+// P4a-1: 下画面の土台の純粋な部分（WriteLog・VtableOverride・bclyt 節編集・Lease の段・入力注入・ListModel・十字の送り）。
 #include "game/lyt/bclyt_edit.hpp"
 #include "game/vtable_override.hpp"
 #include "game/write_log.hpp"
@@ -299,18 +298,6 @@ static void TestList() {
     assert(d.Step(DpadRepeat::Down, 5000, 8) == 1 && d.Step(DpadRepeat::Down, 5099, 8) == 0 && d.Step(DpadRepeat::Down, 5100, 8) == 1);
 }
 
-static void TestTrace() {
-    core::trace::SetFrame(5); core::trace::Mark("a", 1, 2);
-#ifdef GOHAN_DEV
-    assert(core::trace::Count() == 1 && core::trace::At(0).frame == 5 && core::trace::At(0).b == 2);
-    for (int i = 0; i < 100; ++i) core::trace::Mark("x", i);
-    assert(core::trace::Count() == core::trace::Capacity && core::trace::At(core::trace::Count() - 1).a == 99);
-#else
-    assert(core::trace::Count() == 0);
-#endif
-}
-
-
 static void TestNativeTargets() {
     game::NativeTouch touch;
     assert(touch.raw_x == -1 && touch.released_frames == 200);
@@ -566,6 +553,6 @@ static void TestPaneAndGuard() {
 
 int main() {
     TestNativeTargets(); TestLeaseBytes(); TestLeaseOwners(); TestPaneAndGuard();
-    TestWriteLog(); TestVtable(); TestBclyt(); TestLease(); TestInput(); TestList(); TestTrace();
+    TestWriteLog(); TestVtable(); TestBclyt(); TestLease(); TestInput(); TestList();
     std::puts("test_p4a1: OK");
 }

@@ -256,3 +256,13 @@ def test_game_types_held_by_value_need_alignment():
     assert lines('using Own = generated::Handle;\nOwn own;') == [2]
     assert not lines('alignas(8) Handle h{};\nalignas(8) const Rect r{};\nHandle *p = nullptr;\nHandle &r = *p;\n'
                      'void F(const Handle &h, Rect *r);\nstruct Handle;\n// Handle h;\nreturn Handle{};')
+
+
+def test_obsolete_tests_cannot_be_used():
+    name = 'OBSOLETE_' + 'sample'
+    assert rules('tests/host/run.py', f"run(['tests/host/{name}.cpp'])") == {'obsolete'}
+    assert rules('tests/host/test_a.cpp', f'#include "{name}.cpp"') == {'obsolete'}
+    assert rules(f'tests/host/{name}.cpp', 'int main() {}') == {'obsolete'}  # 止める印が無い
+    assert not rules(f'tests/host/{name}.cpp', f'#error "古い"\n// {name}\n')
+    assert not rules(f'tests/tools/{name}.py', "raise SystemExit('古い')\n")
+    assert not rules('docs/a.md', '名前の頭に `OBSOLETE_` を付ける')

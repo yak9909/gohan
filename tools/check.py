@@ -19,8 +19,9 @@ LAYERS = {
     'menu': {'game', 'core'},
     'features': {'ui', 'world', 'menu', 'game', 'core'},
 }
-RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency', 'glyph', 'game-value'}
+RULES = {'game-format', 'generated', 'size', 'personal-path', 'include', 'address', 'concurrency', 'glyph', 'game-value', 'obsolete'}
 GLYPHS = 'tools/game_glyphs.txt'  # ゲームの書体に字形があると確かめた字。足すのは tools/game_glyphs.py だけ
+OBSOLETE = re.compile(r'\bOBSOLETE_\w+')  # 古い試験の名前の印。どこからも参照させない
 PERSONAL = re.compile(
     r'(?i)(?:\b[A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\s\\/]+|'
     r'(?<![\w:])/(?:home|Users)/[^\s/]+|/' r'root(?:/|\b))'
@@ -186,6 +187,11 @@ def scan(path: str, data: bytes, allow: list[dict] = (), glyphs: frozenset[str] 
     for n, line in enumerate(text.splitlines(), 1):
         if PERSONAL.search(line):
             add('personal-path', '個人の環境を指す絶対パスがあります', n)
+        for name in OBSOLETE.findall(line):
+            if name != p.stem:
+                add('obsolete', f'古い試験 {name} を参照しています', n)
+    if p.name.startswith('OBSOLETE_') and not text.startswith(('#error ', 'raise SystemExit(')):
+        add('obsolete', '古い試験は、先頭で必ず止まるようにしてください（C++ は #error、Python は raise SystemExit）')
     if glyphs is not None:
         for n, value in game_texts(path, text):
             missing = ''.join(sorted({c for c in value if ord(c) > 0x7E and c not in glyphs}))
