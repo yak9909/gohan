@@ -90,6 +90,7 @@ def main() -> int:
     # 描画予算と字形を、最初のコンパイルより前に生成する。
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/ui.py'], cwd=root, check=True)
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/font_atlas.py'], cwd=root, check=True)
+    subprocess.run([sys.executable, 'tools/gohan_tools/codegen/terrain_layout.py', '--out', 'build/gen/terrain_layout.hpp'], cwd=root, check=True)
     plan = BuildPlan(root, build, compiler, flags)
     build_exe = plan.executable
     executions = []
