@@ -14,7 +14,7 @@ struct Model {
     Report report;
 };
 Result Wire();
-void Inspect(Model &model); // 調べて report を埋める。LUT を引くので、ゲームのスレッドで
+void Inspect(Model &model); // 無いメッシュの項目を付け替えてから、調べて report を埋める。LUT を引くので、ゲームのスレッドで
 // モデルを替えられるアイテムか（道具・かぶり物・アクセサリーで、マイデザインでない物）。
 bool Supports(std::uint16_t id);
 // 調べ終わったモデルが、このアイテムに使えるか。道具は、種類によって要る骨やアニメがある。
