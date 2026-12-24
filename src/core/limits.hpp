@@ -3,7 +3,7 @@
 #include "ui_values.hpp"
 
 namespace gohan::core::limits {
-inline constexpr std::size_t Features = 40;
+inline constexpr std::size_t Features = 48;
 inline constexpr std::size_t FrameSteps = 32;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
 // P6a の持ち物の選択肢で 16 本。P6b のチャットコマンドで 17 本。P7a の持ち物のゴミ箱で 18 本。

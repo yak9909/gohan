@@ -34,7 +34,7 @@ struct Builder {
     }
     std::size_t List(std::size_t value) { const auto at = Add(4); Link(at, value); return at; }
 };
-struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices, part; };
+struct Parts { std::size_t model, material, mesh, stream, buffer, set, image, texture_reference, lut_name, shader, shader_name, member, indices, part, lighting, tables; };
 std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     Builder b;
     b.Add(0x9C);
@@ -65,6 +65,7 @@ std::vector<std::uint8_t> Make(Parts &p, bool skeletal = true) {
     b.Link(p.shader + 24, p.shader_name);
     b.Link(p.material + 644, p.shader);
     const auto lighting = b.Add(0x2C), tables = b.Add(24), item = b.Add(12), lut = b.Add(16);
+    p.lighting = lighting; p.tables = tables;
     b.Link(p.material + 648, lighting);
     b.Link(lighting + 40, tables);
     b.Link(tables, item);
@@ -150,6 +151,8 @@ int main() {
     assert(broken(p.stream + 40, 0) && broken(p.stream + 44, 0x80000004) && broken(p.indices + 4, 3)); // 最後は、無い頂点を指す面
     assert(broken(p.set + 4, 0) && broken(p.texture_reference + 24, 0));
     assert(Run(good, false).problem); // LUT が無い
+    assert(broken(p.lighting + 40, 0) && broken(p.material + 648, 0)); // 一覧そのものが無いと、組み立てで落ちる
+    assert(!broken(p.tables, 0));                                      // LUT を使わない材質は使える
     assert(broken(p.shader_name, 0x74736554) && broken(p.shader + 28, 4) && broken(p.material + 652, 1)); // 別のシェーダー
     assert(broken(p.member + 28, 0) && broken(p.member + 16, 12) && broken(p.member + 12, 1));            // アニメの一覧
     assert(broken(p.texture_reference + 28, 6));                                                          // 結び先に余計な値

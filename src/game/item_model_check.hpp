@@ -265,7 +265,9 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 return bad("シェーダーは DefaultShader だけが使えます");
             const auto lighting = f.Follow(material + 648);
             const auto tables = lighting ? f.Follow(lighting + 40) : 0;
-            for (unsigned k = 0; tables && k < 6; ++k) {
+            // LUT を使わない材質は、項目が全部 0 の表を持つ。表そのものが無いと、ゲームは組み立てで落ちる。
+            if (!tables || !f.Fits(tables, 24)) return bad("光の表（LUT）の一覧がありません");
+            for (unsigned k = 0; k < 6; ++k) {
                 const auto item = f.Follow(tables + 4 * k);
                 const auto reference = item ? f.Follow(item + 8) : 0;
                 if (!item) continue;
