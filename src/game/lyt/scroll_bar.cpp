@@ -1,4 +1,5 @@
 #include "game/lyt/scroll_bar.hpp"
+#include <cstring>
 
 namespace gohan::game::lyt {
 namespace {
@@ -38,6 +39,26 @@ bool ScrollBar::BuildArrows(Arc &arc, std::uint8_t priority, float distance) {
     up_ = down_ = true;
     Look();
     return true;
+}
+bool ScrollBar::BuildWide(Arc &arc, std::uint8_t priority, float half) {
+    constexpr float ToArrow = 13, LongHalf = 72; // 溝の端から矢印の中心まで。一番長い種類の、溝の半分
+    if (!BuildArrows(arc, priority, half + ToArrow)) return false;
+    for (const char *name : {"N_btn_00", "N_bar_00"}) SetVisible(layout_.Find(name), true);
+    Scale(layout_.Find("N_bar_00"), 1, 1);
+    // 溝の絵は端が 0 で、長さの分だけ続く。伸ばした分も同じ割合で広げると、端の形が変わらない。
+    for (const char *name : {"P_barT_00", "P_barB_00"}) {
+        auto *picture = reinterpret_cast<generated::NwLytPicture *>(layout_.Find(name));
+        if (!picture || !picture->tex_coords) return false;
+        SetSize(&picture->pane, picture->pane.width, half);
+        float uv[4][2];
+        std::memcpy(uv, picture->tex_coords[0].coordinates, sizeof(uv));
+        for (auto &corner : uv) corner[1] *= half / LongHalf;
+        SetUv(picture, 0, uv);
+    }
+    return true;
+}
+void ScrollBar::SetKnob(float place) {
+    if (Ready()) SetPosition(layout_.Find("N_btn_00"), 0, place);
 }
 void ScrollBar::Pose(GroupAnim &anim, const char *group, float frame) {
     anim.Bind(layout_, group, frame);

@@ -11,6 +11,9 @@ class ScrollBar {
     bool Build(Arc &arc, std::uint8_t priority);
     // 矢印だけを、左（Up）と右（Down）に向けて組む。distance は中心から矢印の中心まで。Set は使わない。
     bool BuildArrows(Arc &arc, std::uint8_t priority, float distance);
+    // 横向きの、等倍の棒。左が Up、右が Down。half は溝の半分の長さ。Set の代わりに SetKnob を使う。
+    bool BuildWide(Arc &arc, std::uint8_t priority, float half);
+    void SetKnob(float place); // つまみの中心（棒の中心から、左が正）
     bool Ready() const { return layout_.Ready(); }
     void Place(float x, float y);             // バーの中心
     void Set(ScrollKnob knob, float row);     // row は小数でもよい（つまみを動かしている間）

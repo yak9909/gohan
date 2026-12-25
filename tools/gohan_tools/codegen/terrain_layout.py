@@ -25,6 +25,7 @@ FLOWS, FLOW = 28, 16  # 流れの矢印: 地図に出す数と、絵の大きさ
 TABS = ('つながる', 'かわ', 'いけ', 'くさち', 'かいがん')
 FONT = 'Garden_msg_size16.bcfnt'
 NONE, WHITE4 = (0, 0, 0, 0), (255, 255, 255, 255)
+NEAR = 8  # pic の wrap に足すと、拡大した絵をにじませない
 
 
 def pack_name(name: str, size: int) -> bytes:
@@ -69,7 +70,8 @@ class Layout:
             count = len(maps)
             body += struct.pack('<I', flags or (count | count << 2 | count << 4))
             for texture, wrap, _ in maps:
-                body += struct.pack('<HBB', self._texture(texture), 4 | wrap, 4 | wrap)
+                mode = wrap & 3 | (0 if wrap & NEAR else 4)
+                body += struct.pack('<HBB', self._texture(texture), mode, mode)
             for _, _, scale in maps:
                 body += struct.pack('<5f', 0, 0, 0, *scale)
             # 座標の作り方。2 バイト目が、使う座標の組の番号。i 枚目の絵には i 組目を使う。

@@ -91,6 +91,7 @@ def main() -> int:
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/ui.py'], cwd=root, check=True)
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/font_atlas.py'], cwd=root, check=True)
     subprocess.run([sys.executable, 'tools/gohan_tools/codegen/terrain_layout.py', '--out', 'build/gen/terrain_layout.hpp'], cwd=root, check=True)
+    subprocess.run([sys.executable, 'tools/gohan_tools/codegen/grass_layout.py', '--out', 'build/gen/grass_layout.hpp'], cwd=root, check=True)
     plan = BuildPlan(root, build, compiler, flags)
     build_exe = plan.executable
     executions = []
@@ -127,6 +128,7 @@ def main() -> int:
     run(['tests/host/test_terrain_fit.cpp', 'src/game/romfs.cpp'], 'test_terrain_fit')
     run(['tests/host/test_terrain_marks.cpp', 'src/game/town_buildings_rules.cpp'], 'test_terrain_marks')
     run(['tests/host/test_terrain_editor.cpp', 'src/game/terrain_board.cpp'], 'test_terrain_editor')
+    run(['tests/host/test_grass_editor.cpp', 'src/game/grass_board.cpp'], 'test_grass_editor')
     run(['tests/host/test_item_model_pick.cpp', 'src/game/model_preview_math.cpp'], 'test_item_model_pick')
     run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')
     run(['tests/host/test_villager_drop.cpp'], 'test_villager_drop')

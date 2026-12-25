@@ -16,7 +16,7 @@ constexpr Address OutdoorView = 0x0094A80C; // 屋外の描画の管理役。区
 constexpr Address QueueCopy = 0x007B0044;   // GPU の仕事の列に「メモリから VRAM へ写す」を足す
 constexpr CodeCheck Checks[] = {{WriteCell, 16, 0x94D9D5BF}, {ReadCell, 16, 0x962B38CA}, {MostFor, 16, 0xBA9EA14C}, {AttributeAt, 16, 0x4CF5611E}, {QueueCopy, 32, 0xA21954E1},
                                 {generated::Field_GetMapManager_addr, 16, 0x3193F0A9}, {generated::Field_WorldToCellXZ_addr, 16, 0x08A6E646}};
-constexpr unsigned GridField = 0x28, Bytes = Side * Side;
+constexpr unsigned GridField = 0x28;
 struct Grid { std::uint8_t *data; int width, height; };
 bool ready = false;
 std::vector<std::uint8_t> before; // 塗る前の全体
@@ -97,6 +97,27 @@ Result PaintAll(unsigned value, Painted &painted) {
     cells.reserve(Bytes);
     for (int z = 0; z < Side; ++z) for (int x = 0; x < Side; ++x) cells.push_back({x, z});
     return Paint(cells, value, painted);
+}
+bool Copy(std::span<std::uint8_t, Bytes> cells, std::span<std::uint8_t, Bytes> most) {
+    Grid grid;
+    if (!Current(grid)) return false;
+    std::memcpy(cells.data(), grid.data, Bytes);
+    std::memset(most.data(), 0, Bytes);
+    for (int z = 0; z < TownHeight; ++z) for (int x = 0; x < TownWidth; ++x) most[std::size_t(Index(x, z))] = std::uint8_t(Most({x, z}));
+    // 並びが思っている物と違えば使わない。
+    for (const Cell c : {Cell{1, 0}, Cell{0, 1}, Cell{37, 22}, Cell{90, 61}, Cell{111, 95}})
+        if ((reinterpret_cast<unsigned (*)(const Grid *, unsigned, unsigned)>(ReadCell)(&grid, unsigned(c.x), unsigned(c.z)) & 0xFF) != cells[std::size_t(Index(c.x, c.z))]) return false;
+    return true;
+}
+Result Store(std::span<const std::uint8_t, Bytes> from, std::span<const std::uint8_t, Bytes> to, Painted &painted) {
+    painted = {};
+    if (!ready) return Result::Unsupported;
+    Grid grid;
+    if (!Current(grid)) return Result::NotReady;
+    if (!Remember(grid)) return Result::Failed;
+    for (std::size_t i = 0; i < std::size_t(Bytes); ++i) if (from[i] != to[i]) { grid.data[i] = to[i]; ++painted.cells; }
+    painted.shown = Show(grid);
+    return Result::Ok;
 }
 Result Undo() {
     if (!ready) return Result::Unsupported;

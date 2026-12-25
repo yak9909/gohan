@@ -48,6 +48,7 @@
 #include "features/motion_dev/motion_dev.hpp"
 #include "features/world_dev/world_dev.hpp"
 #include "features/switch_dev/switch_dev.hpp"
+#include "features/grass/grass.hpp"
 #include "features/terrain/terrain.hpp"
 #include "features/view_dev/view_dev.hpp"
 #include "features/hhd_style/clone_tuning.hpp"
@@ -186,9 +187,10 @@ int main() {
     features.Add(gohan::features::item_model::Feature());
     features.Add(gohan::features::switch_dev::Feature());
     features.Add(gohan::features::terrain::Feature());
+    features.Add(gohan::features::grass::Feature());
     features.Add(gohan::features::view_dev::Feature());
     features.Add(gohan::features::item_pick::Feature()); // pocket_trash の後
-    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(),
+    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(), gohan::features::grass::Bindings(),
                           gohan::features::view_dev::Bindings(), gohan::features::hhd_style::clone_tuning::Bindings(), gohan::features::item_pick::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif

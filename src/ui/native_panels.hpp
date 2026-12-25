@@ -5,6 +5,7 @@
 #include "ui/map_panel.hpp"
 #include "ui/style_panel.hpp"
 #ifdef GOHAN_DEV
+#include "ui/grass_panel.hpp"
 #include "ui/terrain_panel.hpp"
 #endif
 namespace gohan::ui::native_panels {
@@ -14,6 +15,7 @@ MapPanel &Map();
 StylePanel &Style();
 #ifdef GOHAN_DEV
 TerrainPanel &Terrain();
+GrassPanel &Grass();
 #endif
 bool LeaseOnly(bool shown);
 bool Wire();
