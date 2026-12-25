@@ -695,6 +695,41 @@ control = "action"
 behavior = "trigger"
 dev = true
 
+# 屋外の丸みと、屋外のカメラの画角。
+[[item.item]]
+id = "dev.view"
+label = "屋外の見え方"
+desc = "屋外の丸みと、カメラに映る広さを試します。"
+control = "folder"
+dev = true
+
+[[item.item.item]]
+id = "dev.view.flat"
+label = "物を平らに並べる"
+desc = "人・建物・木を、丸めずに平らに並べます。地面はまだ平らにならないので、見えなくなります。建物の中で切り替えてから外へ出てください。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item.item]]
+id = "dev.view.wide"
+label = "映る広さを変える"
+desc = "屋外だけ、カメラに映る広さを下の角度にします。その場で変わります。遠くの地面や物は、出ない事があります。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item.item]]
+id = "dev.view.angle"
+label = "角度"
+desc = "大きいほど広く映ります。元は、村が22、商店街が29です。"
+control = "number"
+source = "setting"
+default = 40
+range = [10, 100]
+step = 2
+dev = true
+
 # 地面の草の濃さ。1 マス 1 バイトの表に書く。
 [[item.item]]
 id = "dev.grass"

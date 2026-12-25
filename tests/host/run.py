@@ -222,6 +222,7 @@ def main() -> int:
               'src/menu/engine_input.cpp', 'src/menu/engine_view.cpp', 'src/menu/engine_settings.cpp', 'src/menu/engine_persist.cpp',
               'src/menu/persist.cpp', 'src/menu/hotkey.cpp', 'src/menu/notice.cpp', 'src/menu/value_text.cpp', 'src/core/format.cpp']
     run(['tests/host/test_menu_motion.cpp'], 'test_menu_motion')
+    run(['tests/host/test_field_view.cpp'], 'test_field_view')
     # 画面（帯・説明・ダイアログ・入力の枠・通知）。描画先は代役で受ける。
     screen = ['src/menu/surface.cpp', 'src/menu/notices.cpp', 'src/menu/panel.cpp', 'src/menu/modal.cpp', 'src/menu/number_pad.cpp',
               'src/menu/action_list.cpp', 'src/menu/reorder.cpp', 'src/menu/shell.cpp']
