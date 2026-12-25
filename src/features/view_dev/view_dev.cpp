@@ -86,7 +86,7 @@ void Shutdown() {
 }
 menu::Result SetFlat(bool on) {
     const auto result = menu::FromGame(view::SetFlat(on));
-    if (result == menu::Result::Ok && view::FlatWaiting()) menu::PostText("地面と物を平らにする", "建物に入って、外へ出ると変わります");
+    if (result == menu::Result::Ok && view::FlatNeedsMove()) menu::PostText("地面と物を平らにする", "建物に入って、外へ出ると変わります");
     return result;
 }
 const menu::Bound bindings[] = {

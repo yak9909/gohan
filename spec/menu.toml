@@ -721,7 +721,7 @@ dev = true
 [[item.item.item]]
 id = "dev.view.flat"
 label = "地面と物を平らにする"
-desc = "屋外の丸みをなくし、地面・人・建物・木を平らにします。屋外にいる時は、建物に入って外へ出ると変わります。"
+desc = "屋外の丸みをなくし、地面・人・建物・木を平らにします。村の屋外では、その場で変わります。商店街などでは、建物に入って外へ出ると変わります。"
 control = "toggle"
 behavior = "state"
 dev = true
@@ -1217,7 +1217,7 @@ dev = true
 [[item.item.item]]
 id = "dev.terrain.editor"
 label = "地形エディター"
-desc = "下画面の地図で区画を選び、右の一覧から地形を選びます。「けってい」で村に反映します。Xで1つ戻し、長押しで全部戻します。L・Rで種類を変えます。"
+desc = "下画面の地図で区画を選び、右の一覧から地形を選びます。選んだ区画は、上画面に映ります。「けってい」で村に反映します。Xで1つ戻し、長押しで全部戻します。L・Rで種類を変えます。"
 control = "action"
 behavior = "mode"
 group = "editor"

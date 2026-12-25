@@ -1,5 +1,6 @@
 #include "game/field_view.hpp"
 #ifdef GOHAN_DEV
+#include "game/field_flat_live.hpp"
 #include "game/field_flat_rules.hpp"
 #include "game/field_lists.hpp"
 #include "game/field_orbit.hpp"
@@ -41,6 +42,8 @@ constexpr CodeCheck Checks[] = {{SetLens, 96, 0x7FA6AACD}, {TakeMatrix, 104, 0x1
 bool lens_ready = false, wide = false;
 float target = DefaultAngle * RadiansPerDegree; // メニューは、値を変えて決めるまで SetAngle を呼ばない
 LensKeeper keeper;
+Zoom zoom;
+float look = 0; // 見せたい画角（ラジアン）
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
 float Real(Address at) { return *reinterpret_cast<const float *>(at); }
@@ -219,7 +222,7 @@ Address CurrentLens() {
     const Address lens = camera + LensOffset;
     return Word(lens) == LensClass && Outdoors() ? lens : 0;
 }
-void Apply(bool want) {
+void Apply(bool want, float angle) {
     const Address lens = CurrentLens();
     Lens now{}, next{};
     float original = 0;
@@ -228,7 +231,7 @@ void Apply(bool want) {
         now = {Real(v), Real(v + 4), Real(v + 8), Real(v + 24)};
         original = Real(Original + 8) * RadiansPerDegree;
     }
-    if (!keeper.Next(lens, now, original, want, target, next)) return;
+    if (!keeper.Next(lens, now, original, want, angle, next)) return;
     reinterpret_cast<void (*)(Address, float, float, float, float)>(SetLens)(lens, next.near_clip, next.far_clip, next.angle, next.aspect);
 }
 // 今のカメラ。平らにしている間は、丸みを無しで計算する。
@@ -242,7 +245,7 @@ bool ReadView(View &out, float &yaw) {
     return true;
 }
 // 映る広さに合わせる。width: 映る幅の倍率。turned: カメラを回している・平らにしている。どちらも無ければ、全部元の値へ戻す。
-void Widen(float width, bool turned) {
+void Widen(float width, bool turned, float shown = 0) {
     const bool any = width > 1 || turned;
     const Address now = OutdoorModule();
     if (now != module || !any) reach_things.Restart(), reach_land.Restart(); // 場面が変わった。新しいモジュールの値は元のまま
@@ -270,7 +273,7 @@ void Widen(float width, bool turned) {
             float yaw = 0;
             const Address lens = CurrentLens();
             if (lens && ReadView(view, yaw)) {
-                const float angle = width > 1 ? target : Real(Original + 8) * RadiansPerDegree, aspect = Real(lens + ValuesOffset + 24);
+                const float angle = width > 1 ? shown : Real(Original + 8) * RadiansPerDegree, aspect = Real(lens + ValuesOffset + 24);
                 want_things = WantOf(CoverOf(view, angle, aspect).back, Things);
                 want_land = WantOf(CoverOf(view, angle, aspect, false).back, Land);
                 things = ExtraOf(view, angle, yaw, aspect, Things, LimitOf(reach_things.Now(), Things));
@@ -292,6 +295,7 @@ void Wire() {
     flat_ready = VerifyNative(FlatCheck) && flat.Wire() == Result::Ok && flat_batch.Wire() == Result::Ok;
     range_ready = VerifyNative(RangeCheck) && range_patch.Wire() == Result::Ok;
     item_model::SetPlaced(OpenBridge);
+    field_flat_live::Wire();
     lens_ready = IsSupportedTitle() && VerifyCode(NativeHookBackend(), Checks);
     if (!field_lists::Wire()) range_ready = false; // 一覧があふれるので、範囲は広げない
 }
@@ -304,6 +308,8 @@ Result SetFlat(bool on) {
 }
 bool FlatActive() { return flat_want; }
 bool FlatWaiting() { return flat_want != flat_live; }
+bool FlatNeedsMove() { return FlatWaiting() && Word(Background) && !field_flat_live::Busy() && !field_flat_live::Can(); }
+bool FlatChanging() { return field_flat_live::Busy(); }
 Result SetWide(bool on) {
     if (!lens_ready) return Result::Unsupported;
     wide = on;
@@ -311,18 +317,32 @@ Result SetWide(bool on) {
 }
 bool WideActive() { return wide; }
 void SetAngle(int degrees) { target = float(degrees) * RadiansPerDegree; }
+void SetLook(int degrees) { look = float(degrees) * RadiansPerDegree; }
 void Step() {
-    // 屋外の地面は、入る時に 1 度だけ組み立てる。途中で替えると、曲がった地面と平らな物が混ざる。
-    if (flat_ready && FlatWaiting() && !Curved() && !Word(Background) && flat.Set(flat_want) == Result::Ok) field_orbit::SetStraight(flat_live = flat_want);
+    // 地面と建物は、入る時に 1 度だけ組み立てる。村にいる時は、その場で置き直す。ほかの屋外では、出るまで待つ。
+    if (flat_ready && FlatWaiting()) {
+        const bool away = !Curved() && !Word(Background), here = !away && !load_gate && field_flat_live::Can();
+        if ((away || here) && flat.Set(flat_want) == Result::Ok) {
+            field_orbit::SetStraight(flat_live = flat_want);
+            if (here) field_flat_live::Start(flat_live);
+        }
+    }
+    field_flat_live::Step();
     field_lists::Enlarge();
     if (!lens_ready) return;
-    Apply(wide);
     const bool here = CurrentLens() != 0;
-    Widen(wide && here ? WidthOf(target, Real(Original + 8) * RadiansPerDegree) : 1, here && field_orbit::Active());
+    const float original = here ? Real(Original + 8) * RadiansPerDegree : 0, rest = wide ? target : original;
+    const float near = here ? zoom.Step(rest, look) : (zoom.Clear(), 0.0f); // 0 なら、寄っていない
+    const float angle = near ? near : target;
+    Apply(wide || near, angle);
+    Widen((wide || near) && here ? WidthOf(angle, original) : 1, here && field_orbit::Active(), angle);
 }
 bool Crowded() { return (wide || field_orbit::Active()) && (reach_things.Held() || reach_land.Held()); }
 void Shutdown() {
-    if (lens_ready) { Apply(false); Widen(1, false); }
+    if (lens_ready) { Apply(false, target); Widen(1, false); }
+    look = 0;
+    zoom.Clear();
+    field_flat_live::Shutdown();
     load_gate = nullptr;
     range_patch.Shutdown();
     range_ready = false;

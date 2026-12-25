@@ -9,11 +9,14 @@ void Wire();
 // 物の位置を、地面の丸みに沿わせずに置く。地面の形そのものは変わらない。
 Result SetFlat(bool on);
 bool FlatActive();
-bool FlatWaiting(); // 切り替えたが、まだ効いていない（屋外にいる）
+bool FlatWaiting();  // 切り替えたが、まだ効いていない
+bool FlatNeedsMove(); // 今いる所では、その場で切り替えられない
+bool FlatChanging();  // 地面を少しずつ置き直している
 // 屋外の縦の画角。Step を毎フレーム、ゲームのスレッドで呼ぶ。
 Result SetWide(bool on);
 bool WideActive();
 void SetAngle(int degrees);
+void SetLook(int degrees); // 画面を開いている間だけ、少なくともこの画角にする。0 で終わり。なめらかに替わる
 void Step();
 // 屋外の区画のモデルを読む前に聞く口。false を返す間、その区画は読まれない。口がある間は、読めなかった物も「まだ」と答える。
 // CanGate が false の版では使えない。nullptr で外す。

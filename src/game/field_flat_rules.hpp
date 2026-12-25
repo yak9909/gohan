@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <span>
 
 // 丸く曲げて作ってある地面のモデルを、平らに開く。ゲームに触らず、PC で試験する。
 namespace gohan::game::field_flat {
@@ -24,6 +25,75 @@ inline void Unroll(const Curve &c, float *position, float *normal, float *tangen
         v[1] = up;
     }
 }
+// Unroll の逆。平らに開いた点を、丸みに沿って置き直す。
+inline void Roll(const Curve &c, float *position, float *normal, float *tangent) {
+    const float angle = position[2] * c.degrees / 57.29578f, r = position[1] + c.radius, cosine = std::cos(angle), sine = std::sin(angle);
+    position[1] = cosine * r;
+    position[2] = sine * r;
+    for (float *v : {normal, tangent}) {
+        if (!v) continue;
+        const float y = v[1] * cosine - v[2] * sine;
+        v[2] = v[2] * cosine + v[1] * sine;
+        v[1] = y;
+    }
+}
+
+// 物の置き方（3 行 4 列。4 列目が位置）を、丸い形と平らな形の間で直す。
+struct Matrix { float v[12]; };
+inline float AngleOf(const Curve &c, float depth) { return depth * c.degrees / 57.29578f; }
+// 向きだけを、左右の軸で回す。
+inline Matrix Turn(Matrix m, float angle) {
+    const float cosine = std::cos(angle), sine = std::sin(angle);
+    for (unsigned i = 0; i < 3; ++i) {
+        const float y = m.v[4 + i], z = m.v[8 + i];
+        m.v[4 + i] = cosine * y - sine * z;
+        m.v[8 + i] = sine * y + cosine * z;
+    }
+    return m;
+}
+inline Matrix Bent(const Curve &c, const Matrix &flat) {
+    const float angle = AngleOf(c, flat.v[11]), r = flat.v[7] + c.radius;
+    Matrix m = Turn(flat, angle);
+    m.v[7] = std::cos(angle) * r;
+    m.v[11] = std::sin(angle) * r;
+    return m;
+}
+inline Matrix Straight(const Curve &c, const Matrix &bent) {
+    const float angle = std::atan2(bent.v[11], bent.v[7]);
+    Matrix m = Turn(bent, -angle);
+    m.v[7] = std::hypot(bent.v[7], bent.v[11]) - c.radius;
+    m.v[11] = angle * 57.29578f / c.degrees;
+    return m;
+}
+// 丸みに乗った形の橋: 丸い時は回すだけ、平らな時は奥行きへ置くだけ。
+inline Matrix BridgeMatrix(const Curve &c, float x, float z, bool flat) {
+    const Matrix m{{1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0}};
+    if (!flat) return Turn(m, AngleOf(c, z));
+    Matrix out = m;
+    out.v[11] = z;
+    return out;
+}
+// 影を描く命令の初めに入っている行列。GPU の並び（1 行を後ろから）で入っている。形が違えば触らない。
+class ShadowMatrix {
+  public:
+    explicit ShadowMatrix(std::span<std::uint32_t> commands) : words_(commands) {}
+    bool Read(Matrix &out) const {
+        if (!Known()) return false;
+        for (unsigned i = 0; i < 12; ++i) std::memcpy(&out.v[i], &words_[Place(i)], 4);
+        return true;
+    }
+    bool Write(const Matrix &m) {
+        if (!Known()) return false;
+        for (unsigned i = 0; i < 12; ++i) std::memcpy(&words_[Place(i)], &m.v[i], 4);
+        return true;
+    }
+
+  private:
+    // 0: 書く先の番号、1: 番号の見出し、2: 最初の値、3: 12 個の値の見出し、4〜14: 残りの値
+    bool Known() const { return words_.size() >= 15 && words_[1] == 0x000F02C0 && words_[3] == 0x00BF02C1; }
+    static unsigned Place(unsigned i) { const unsigned k = i / 4 * 4 + 3 - i % 4; return k ? k + 3 : 2; }
+    std::span<std::uint32_t> words_;
+};
 // 3D モデルのファイル（読んだまま、組み立てる前）の頂点を全部開く。返り値は開いた頂点の数。
 // 1 度開いた物には印を付け、2 度目は触らない。知らない形の物が 1 つでもあれば、何も変えない。
 class Sheet {
@@ -42,7 +112,24 @@ class Sheet {
     }
     bool Done() const { return size_ >= HeaderBytes && (Word(Revision) & Mark); }
     unsigned Flatten(const Curve &curve) {
-        if (!Usable(curve) || size_ < HeaderBytes || Word(0) != 0x58464743 || Word(FileSize) > size_ || Done()) return 0; // "CGFX"
+        return Done() ? 0 : Rewrite(curve, Unroll);
+    }
+    // 開いた物を、元の丸い形に戻す。開いた印の無い物は触らない。
+    unsigned Bend(const Curve &curve) { return size_ >= HeaderBytes && Done() ? Rewrite(curve, Roll) : 0; }
+    std::uint32_t Size() const { return size_; }
+    // 頂点の束ごとに、each(ファイルの中の位置, バイト数, 描くのに使う写しの番地)。Flatten か Bend がうまくいった後に使う。
+    template <class Each> void EachStream(Each each) const {
+        for (std::uint32_t at = HeaderBytes; Inside(at, 0x30); at += 4) {
+            if (Word(at) != StreamType || Word(at + 4) != StreamUsage || Word(at + 8) != StreamFlags) continue;
+            each(Follow(at + 0x18), Word(at + 0x14), Word(at + 0x1C));
+            at += 0x2C;
+        }
+    }
+
+  private:
+    using Move = void (*)(const Curve &, float *, float *, float *);
+    unsigned Rewrite(const Curve &curve, Move move) {
+        if (!Usable(curve) || size_ < HeaderBytes || Word(0) != 0x58464743 || Word(FileSize) > size_) return 0; // "CGFX"
         size_ = Word(FileSize) & ~3u;
         if (!Walk([](std::uint8_t *, const Layout &) {})) return 0;
         const unsigned count = Walk([&](std::uint8_t *vertex, const Layout &l) {
@@ -50,17 +137,15 @@ class Sheet {
             std::memcpy(p, vertex, 12);
             if (l.normal) std::memcpy(n, vertex + l.normal, 12);
             if (l.tangent) std::memcpy(t, vertex + l.tangent, 12);
-            Unroll(curve, p, l.normal ? n : nullptr, l.tangent ? t : nullptr);
+            move(curve, p, l.normal ? n : nullptr, l.tangent ? t : nullptr);
             std::memcpy(vertex, p, 12);
             if (l.normal) std::memcpy(vertex + l.normal, n, 12);
             if (l.tangent) std::memcpy(vertex + l.tangent, t, 12);
         });
-        const std::uint32_t mark = Word(Revision) | Mark;
+        const std::uint32_t mark = Word(Revision) ^ Mark;
         std::memcpy(data_ + Revision, &mark, 4);
         return count;
     }
-
-  private:
     static constexpr std::uint32_t HeaderBytes = 0x14, Revision = 8, FileSize = 12, Mark = 0x80000000;
     static constexpr std::uint32_t StreamType = 0x40000002, StreamUsage = 21, StreamFlags = 2, PartType = 0x40000001, Real = 0x1406;
     struct Layout { std::uint32_t normal = 0, tangent = 0; };

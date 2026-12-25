@@ -36,6 +36,39 @@ File Make(const float (*points)[2], unsigned count) {
     }
     return f;
 }
+void TestMatrices() {
+    // 建物: 少し横を向けて、高さ 96・奥行き 1500 に置く
+    const float c = std::cos(0.7f), s = std::sin(0.7f);
+    const Matrix flat{{c, 0, s, 800, 0, 1, 0, 96, -s, 0, c, 1500}};
+    const Matrix bent = Bent(Town, flat), back = Straight(Town, bent);
+    for (unsigned i = 0; i < 12; ++i) assert(Near(back.v[i], flat.v[i], 0.01f));
+    // 建物の中の点を動かした結果は、頂点を丸める計算と、根元の近くで一致する
+    float point[3] = {800, 96, 1500};
+    Roll(Town, point, nullptr, nullptr);
+    assert(Near(bent.v[3], point[0]) && Near(bent.v[7], point[1]) && Near(bent.v[11], point[2]));
+    float up[3] = {800, 96 + 50, 1500}; // 50 上の点
+    Roll(Town, up, nullptr, nullptr);
+    assert(Near(bent.v[5] * 50 + bent.v[7], up[1]) && Near(bent.v[9] * 50 + bent.v[11], up[2]));
+    // 橋: 丸い時の頂点と行列の組と、平らな時の組が、同じ所に来る
+    const Matrix round = BridgeMatrix(Town, 700, 1200, false), level = BridgeMatrix(Town, 700, 1200, true);
+    float vertex[3] = {5, 100, 40}, want[3] = {5, 100, 40 + 1200};
+    assert(level.v[3] == 700 && level.v[7] == 0 && level.v[11] == 1200 && round.v[7] == 0 && round.v[11] == 0);
+    Roll(Town, vertex, nullptr, nullptr);
+    Roll(Town, want, nullptr, nullptr);
+    assert(Near(round.v[5] * vertex[1] + round.v[6] * vertex[2], want[1], 0.05f) && Near(round.v[9] * vertex[1] + round.v[10] * vertex[2], want[2], 0.05f));
+    // 影の命令の中の並び
+    std::uint32_t words[20] = {0x80000012, 0x000F02C0, 0, 0x00BF02C1};
+    ShadowMatrix shadow(words);
+    Matrix m;
+    for (unsigned i = 0; i < 12; ++i) m.v[i] = float(i + 1);
+    assert(shadow.Write(m) && words[0] == 0x80000012 && words[1] == 0x000F02C0 && words[3] == 0x00BF02C1 && !words[15]);
+    const auto real = [&](unsigned i) { float v; std::memcpy(&v, &words[i], 4); return v; };
+    assert(real(2) == 4 && real(4) == 3 && real(6) == 1 && real(7) == 8 && real(10) == 5 && real(11) == 12 && real(14) == 9);
+    Matrix read{};
+    assert(shadow.Read(read) && !std::memcmp(&read, &m, sizeof(m)));
+    words[3] = 0;
+    assert(!shadow.Read(read) && !shadow.Write(m) && !ShadowMatrix({words, 14}).Read(read));
+}
 } // namespace
 
 int main() {
@@ -56,6 +89,20 @@ int main() {
     // 2 度目は触らない
     const auto once = f.bytes;
     assert(Sheet(f.bytes.data(), 0x400).Flatten(Town) == 0 && f.bytes == once);
+
+    // 丸い形に戻すと、元の値に戻る。戻した物は、もう 1 度開ける
+    const auto original = Make(points, 6);
+    assert(Sheet(f.bytes.data(), 0x400).Bend(Town) == 6 && !Sheet(f.bytes.data(), 0x400).Done());
+    for (unsigned i = 0; i < 6 * 9; ++i) assert(Near(f.Get(Raw + i * 4), original.Get(Raw + i * 4), 0.005f));
+    const auto bent = f.bytes;
+    assert(Sheet(f.bytes.data(), 0x400).Bend(Town) == 0 && f.bytes == bent);
+    for (int turn = 0; turn < 50; ++turn) assert(Sheet(f.bytes.data(), 0x400).Flatten(Town) == 6 && Sheet(f.bytes.data(), 0x400).Bend(Town) == 6);
+    for (unsigned i = 0; i < 6 * 9; ++i) assert(Near(f.Get(Raw + i * 4), original.Get(Raw + i * 4), 0.03f)); // 繰り返しても、ずれは溜まらない
+    f.Put(Stream + 0x1C, 0x1F012340);
+    unsigned streams = 0;
+    Sheet(f.bytes.data(), 0x400).EachStream([&](std::uint32_t raw, std::uint32_t bytes, std::uint32_t copy) { ++streams; assert(raw == Raw && bytes == 6 * Stride && copy == 0x1F012340); });
+    assert(streams == 1);
+    TestMatrices();
 
     // 知らない形・途中で切れたファイル・丸みの分からない場所では、何も変えない
     const auto refuse = [&](auto spoil, Curve curve = Town, std::uint32_t size = 0x400) {

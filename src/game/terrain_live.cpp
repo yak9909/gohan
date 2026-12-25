@@ -182,7 +182,7 @@ void StepLive() {
 ReloadWhy CanLive(const Map &now, const Map &map) {
     if (!ready || !field_view::CanGate()) return ReloadWhy::Unsupported;
     const Address current = Word(Background), owner = Owner();
-    if (manager || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return ReloadWhy::Cells;
+    if (manager || field_view::FlatChanging() || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return ReloadWhy::Cells;
     if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !owner || !Known(Word(owner + ShadowHeap))) return ReloadWhy::Heaps;
     unsigned here = 0;
     if (!PlayerCell(here) || now[here] != map[here]) return ReloadWhy::Player;
