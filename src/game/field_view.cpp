@@ -31,7 +31,7 @@ constexpr unsigned LensOffset = 36, ValuesOffset = 0x94, LensBytes = 0xB0;
 constexpr unsigned OutdoorRoom = 4;
 constexpr CodeCheck Checks[] = {{SetLens, 96, 0x7FA6AACD}, {TakeMatrix, 104, 0x112BA213}};
 bool lens_ready = false, wide = false;
-float target = 0;
+float target = DefaultAngle * RadiansPerDegree; // メニューは、値を変えて決めるまで SetAngle を呼ばない
 LensKeeper keeper;
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
