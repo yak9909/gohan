@@ -34,6 +34,7 @@ constexpr float PadFull = 156.0f;
 
 bool wired = false, enabled = false;
 Gate gate;
+void (*outdoor)(Camera *) = nullptr;
 unsigned revision = 0; // ON・OFF のたびに進める。同じ部屋でも ON にし直したら今の向きから始める
 
 // 動かしているカメラと、その時の場所。
@@ -160,6 +161,7 @@ __attribute__((noinline)) float ApplyTarget(Camera *camera) {
     }
     input_seen = false;
     const float fraction = reinterpret_cast<CameraGame_ApplyTarget_t>(__ctrpfHookCtx__GetCallerCode(&hook))(camera);
+    if (outdoor && !house) outdoor(camera);
     if (apply) {
         // 動きは自前で滑らかにしてあるので、ゲームの寄せを重ねると遅れる。目標をそのまま実際の値にする。
         std::memcpy(camera->offset, camera->targetOffset, sizeof(camera->offset));
@@ -202,6 +204,7 @@ void Enable(bool on) {
     ++revision;
 }
 void SetGate(const Gate &value) { gate = value; }
+void SetOutdoor(void (*update)(AcnlRoomCameraPrefix *)) { outdoor = update; }
 void Shutdown() {
     if (auto *camera = Current(); wired && applied && InHouse(camera) && SameContext(camera) && RoomMode(camera) && !camera->inputBlocked)
         RestoreNativeProfile(camera);

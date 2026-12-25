@@ -1,4 +1,5 @@
 #pragma once
+#include "game/generated/api.hpp"
 #include "game/patch_set.hpp"
 
 // 家の中のカメラを、ハッピーホームデザイナーのように十字キーの押し続けで滑らかに動かす。
@@ -14,6 +15,8 @@ struct Gate {
     bool pad_blocked = false;  // スライドパッドをゲームへ渡していない（デスクトップのカーソルなどが使っている）
 };
 void SetGate(const Gate &);
+// 屋外のカメラの更新のたびに呼ぶ物（屋外のカメラを回す機能）。同じ関数にフックは 1 本しかかけられないので、ここから渡す。
+void SetOutdoor(void (*update)(generated::AcnlRoomCameraPrefix *));
 // ゲームを止めた間に呼ぶ。動かしていたカメラを戻してフックを外す。
 void Shutdown();
 } // namespace gohan::game::room_camera

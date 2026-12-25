@@ -100,11 +100,17 @@ void Covers() {
             const Cover c = CoverOf(v, degrees * RadiansPerDegree, Aspect);
             assert(c.side >= last.side && c.back >= last.back && c.front >= last.front);
             last = c;
-            const Extra e = ExtraOf(v, degrees * RadiansPerDegree, Town, Aspect);
-            assert(e.side >= 0 && e.side <= 28 * 32 && e.back >= 0 && e.back <= 22 * 32 && e.front >= 0 && e.front <= 14 * 32 && e.cut >= -4.5f);
+            const Extra e = ExtraOf(v, degrees * RadiansPerDegree, 0, v, Town, Aspect);
+            assert(e.left >= 0 && e.left <= 40 * 32 && e.left == e.right && e.back >= 0 && e.back <= 40 * 32 && e.front >= 0 && e.front <= 40 * 32 && e.cut >= -4.5f);
+            // 真横・真後ろへ回すと、奥に要る広さが、その向きへ移る
+            constexpr float Quarter = 1.5707963f;
+            const Extra behind = ExtraOf(v, degrees * RadiansPerDegree, 2 * Quarter, v, Town, Aspect), beside = ExtraOf(v, degrees * RadiansPerDegree, Quarter, v, Town, Aspect);
+            const Cover narrow = CoverOf(v, Town, Aspect);
+            const auto near = [](float a, float b) { return std::fabs(a - b) < 1; };
+            assert(near(behind.front, std::clamp(c.back - narrow.front, 0.0f, 1280.0f)) && near(beside.left, std::clamp(c.back - narrow.side, 0.0f, 1280.0f)));
         }
-        const Extra none = ExtraOf(v, Town, Town, Aspect);
-        assert(!none.side && !none.back && !none.front && !none.cut);
+        const Extra none = ExtraOf(v, Town, 0, v, Town, Aspect);
+        assert(!none.left && !none.right && !none.back && !none.front && !none.cut);
     }
     // 平らな地面なら、手前の端は紙の上で計算できる: 目の高さ ÷ tan(見下ろす角 + 画角の半分)。高さ 64 の物の頭まで入れる
     const View flat = Sloped(400, 45, false);
@@ -116,8 +122,8 @@ void Covers() {
     const Cover narrow = CoverOf(flat, Town, Aspect), wide = CoverOf(flat, 60 * RadiansPerDegree, Aspect);
     assert(wide.front > narrow.front * 1.5f);
     // カメラの値がおかしい時は、広げない
-    const Extra bad = ExtraOf(View{}, Wide, Town, Aspect);
-    assert(!bad.side && !bad.back && !bad.front && !bad.cut);
+    const Extra bad = ExtraOf(View{}, Wide, 0, View{}, Town, Aspect);
+    assert(!bad.left && !bad.right && !bad.back && !bad.front && !bad.cut);
 }
 void ReachGrowsAndStops() {
     constexpr std::uint32_t Room = 1000;
