@@ -4,6 +4,7 @@
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include <array>
 
 namespace gohan::game::field_view {
 namespace {
@@ -36,6 +37,63 @@ LensKeeper keeper;
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
 float Real(Address at) { return *reinterpret_cast<const float *>(at); }
+
+// ---- 画角に合わせて広げる物 ----
+// 屋外のモジュール（読み込む場所は毎回変わる）は、背景の管理役の仮想表から見つける。位置はどれもモジュールの先頭から。
+constexpr Address Background = 0x0094A80C; // 屋外の背景の管理役。屋外でない間は 0
+constexpr unsigned CalcSlot = 0x24;        // 仮想表の中の、毎フレームの関数
+constexpr std::uint32_t CalcCode = 0x4CEC8, SkySize = 0x4B548; // SkySize: 空の大きさ（float 3 つ）の番地が入っている語
+struct Known { std::uint32_t offset, word; };
+constexpr Known Marks[] = {{CalcCode, 0xE92D4FF0}, {0x4CD4C, 0xE92D4070}, {0x44C1C, 0xED9F1A8A}, {0x44C24, 0xED9F2A8A}, {0x44C34, 0xED9F8A87}, {0x4B3A4, 0xE59F019C}};
+// 地形の区画を描く範囲（注視点からのマス数）: 左右・奥・手前。それぞれ、読む命令は 1 つだけ。
+struct Distance { std::uint32_t offset; float tiles; };
+constexpr Distance Land[] = {{0x44E4C, 7}, {0x44E54, 8}, {0x44E58, 3}};
+constexpr float SkyMargin = 1.05f; // 空は、映る幅より少し大きくする
+// 上画面の 3D の命令を貯める所。2 面あり、1 面の大きさは決まっている。使った量は面ごとに +8。
+constexpr Address SceneLists = 0x009C30B0;
+constexpr unsigned SceneListStride = 20, SceneListBytes = 8;
+constexpr std::uint32_t SceneListRoom = 0x96000;
+Reach reach;
+Address module = 0;
+float item_reach = 1; // GohanFieldRange が読む
+
+Address OutdoorModule() {
+    const Address manager = Word(Background);
+    if (!memory::IsHeapPointer(manager) || !memory::Readable(manager, 4)) return 0;
+    const Address table = Word(manager);
+    if (!memory::Readable(table + CalcSlot, 4)) return 0;
+    const Address base = Word(table + CalcSlot) - CalcCode;
+    if (base & 3) return 0;
+    if (base == module) return base;
+    for (const auto &m : Marks) if (!memory::Readable(base + m.offset, 4) || Word(base + m.offset) != m.word) return 0;
+    return base;
+}
+void PutReal(Address at, float value) {
+    std::uint32_t word;
+    static_assert(sizeof(word) == sizeof(value));
+    __builtin_memcpy(&word, &value, 4);
+    if (Word(at) == word || !NativePatchMemory().write(at, word)) return;
+    NativePatchMemory().sync(at, 4);
+}
+// マスの物を作る・消す範囲を決めるゲームの関数の代わり。計算は同じで、幅だけを item_reach 倍にする。
+// range: 左・奥・右・手前のマスと、手前ほど左右を狭める割合。
+extern "C" int GohanFieldRange(std::int32_t *range, const float *centre, float side, float back, float front, float cut) {
+    const float k = item_reach;
+    const auto cell = reinterpret_cast<void (*)(std::int32_t *, std::int32_t *, const float *)>(generated::Field_WorldToCellXZ_addr);
+    const float first[3] = {centre[0] - side * k, centre[1], centre[2] - back * k}, last[3] = {centre[0] + side * k, centre[1], centre[2] + front * k};
+    cell(&range[0], &range[1], first);
+    cell(&range[2], &range[3], last);
+    const int depth = range[3] - range[1];
+    const float slope = depth ? cut * k / float(depth) : 0.0f;
+    __builtin_memcpy(&range[4], &slope, 4);
+    return depth;
+}
+// 関数の先頭を「次の語の番地へ飛ぶ」に替える。
+const PatchWord range_words[] = {{0x005940F8, std::uint32_t(reinterpret_cast<Address>(GohanFieldRange)), 0x28D43CDB}, {0x005940F4, 0xE51FF004, 0xF83B0570}}; // ldr pc, [pc, #-4]
+PatchSet range_patch(NativePatchMemory(), range_words);
+constexpr CodeCheck RangeCheck[] = {{0x005940FC, 172, 0x0DE1A4D2}};
+bool range_ready = false;
+
 bool Outdoors() {
     const int room = *reinterpret_cast<const std::uint8_t *>(generated::g_CurrentRoomId_addr);
     return reinterpret_cast<int (*)(unsigned, int)>(generated::Room_HasFlags_addr)(OutdoorRoom, room) != 0;
@@ -59,10 +117,30 @@ void Apply(bool want) {
     if (!keeper.Next(lens, now, original, want, target, next)) return;
     reinterpret_cast<void (*)(Address, float, float, float, float)>(SetLens)(lens, next.near_clip, next.far_clip, next.angle, next.aspect);
 }
+// 画角の倍率 width に合わせる。1 なら全部元の値へ戻す。
+void Widen(float width) {
+    const Address now = OutdoorModule();
+    if (now != module) reach.Restart(); // 場面が変わった。新しいモジュールの値は元のまま
+    module = now;
+    if (!now) { item_reach = 1; return; }
+    std::uint32_t used = 0;
+    for (unsigned i = 0; i < 2; ++i) used = std::max(used, Word(SceneLists + SceneListStride * i + SceneListBytes));
+    if (width <= 1) reach.Restart();
+    const float k = width <= 1 ? 1 : reach.Step(width, used, SceneListRoom);
+    for (const auto &land : Land) PutReal(now + land.offset, land.tiles * k);
+    if (const Address size = Word(now + SkySize); !(size & 3) && memory::Readable(size, 12)) {
+        const float sky = width <= 1 ? 1 : width * SkyMargin;
+        PutReal(size, sky);
+        PutReal(size + 4, sky);
+    }
+    item_reach = k;
+    if (range_ready && range_patch.IsApplied() != (k > 1)) range_patch.Set(k > 1);
+}
 } // namespace
 
 void Wire() {
     flat.Wire();
+    range_ready = VerifyNative(RangeCheck) && range_patch.Wire() == Result::Ok;
     lens_ready = IsSupportedTitle() && VerifyCode(NativeHookBackend(), Checks);
 }
 Result SetFlat(bool on) { return flat.Set(on); }
@@ -74,9 +152,16 @@ Result SetWide(bool on) {
 }
 bool WideActive() { return wide; }
 void SetAngle(int degrees) { target = float(degrees) * RadiansPerDegree; }
-void Step() { if (lens_ready) Apply(wide); }
+void Step() {
+    if (!lens_ready) return;
+    Apply(wide);
+    Widen(wide && CurrentLens() ? WidthOf(target, Real(Original + 8) * RadiansPerDegree) : 1);
+}
+bool Crowded() { return wide && reach.Held(); }
 void Shutdown() {
-    if (lens_ready) Apply(false);
+    if (lens_ready) { Apply(false); Widen(1); }
+    range_patch.Shutdown();
+    range_ready = false;
     wide = lens_ready = false;
     flat.Shutdown();
 }
