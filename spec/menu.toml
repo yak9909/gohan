@@ -164,6 +164,13 @@ desc = "穴にハマらなくなります。残念でしたね。"
 control = "toggle"
 behavior = "state"
 
+[[item.item]]
+id = "player.switch"
+label = "プレイヤーを切り替える"
+desc = "村のほかの住人に替わります。選ぶと、その人の家の前へ移ります。村の屋外で使います。セーブに関わるので、先にセーブデータをバックアップしてください。もう一度実行すると一覧を閉じます。"
+control = "action"
+behavior = "trigger"
+
 [[item]]
 id = "items"
 label = "アイテム"
@@ -1250,14 +1257,6 @@ dev = true
 id = "dev.terrain.first"
 label = "初めの地形に戻す"
 desc = "この項目を初めて使う前の地形に戻します。"
-control = "action"
-behavior = "trigger"
-dev = true
-
-[[item.item]]
-id = "dev.switch_player"
-label = "プレイヤーを切り替える"
-desc = "村のほかの住人に替わります。選ぶと、その人の家の前へ移ります。村の屋外で使います。セーブに関わるので、先にセーブデータをバックアップしてください。もう一度実行すると一覧を閉じます。"
 control = "action"
 behavior = "trigger"
 dev = true

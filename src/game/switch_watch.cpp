@@ -1,5 +1,4 @@
 #include "game/switch_watch.hpp"
-#ifdef GOHAN_DEV
 #include "game/memory.hpp"
 #include <cstring>
 
@@ -16,4 +15,3 @@ struct Live {
 } // namespace
 bool Read(Sample &out) { return Take(Live{}, out); }
 } // namespace gohan::game::switch_watch
-#endif

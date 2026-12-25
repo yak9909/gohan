@@ -1,5 +1,4 @@
 #include "game/player_switch.hpp"
-#ifdef GOHAN_DEV
 #include "core/utf.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
@@ -80,4 +79,3 @@ Event Step() { return ready ? machine.Step() : Event::None; }
 Reason Why() { return machine.Why(); }
 Stage At() { return machine.At(); }
 } // namespace gohan::game::player_switch
-#endif

@@ -28,6 +28,7 @@
 #include "features/actions/actions.hpp"
 #include "features/ground_place/ground_place.hpp"
 #include "features/keep_items/keep_items.hpp"
+#include "features/player_switch/player_switch.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "game/input_hook.hpp"
 #include "game/lyt/top_overlay.hpp"
@@ -141,6 +142,7 @@ int main() {
     features.Add(gohan::features::actions::Feature());
     features.Add(gohan::features::keep_items::Feature());
     features.Add(gohan::features::shizue_skip::Feature());
+    features.Add(gohan::features::player_switch::Feature());
     for (auto bindings : {gohan::features::player::Bindings(), gohan::features::field::Bindings(),
                           gohan::features::town::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
@@ -151,7 +153,8 @@ int main() {
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
-                          gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings()}) {
+                          gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
+                          gohan::features::player_switch::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV
