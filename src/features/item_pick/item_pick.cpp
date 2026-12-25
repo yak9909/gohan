@@ -1,4 +1,5 @@
 #include "features/item_pick/item_pick.hpp"
+#ifdef GOHAN_DEV
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "game/item_names.hpp"
@@ -80,9 +81,10 @@ void Shutdown() {
     block::Global().Release(owner);
     wired = false;
 }
-const menu::Bound bindings[] = {GOHAN_ITEM(menu::MenuId::ItemsDropPick, menu::Trigger{.run = Run})};
+const menu::Bound bindings[] = {GOHAN_ITEM(menu::MenuId::DevDropPick, menu::Trigger{.run = Run})};
 const core::Feature feature{"item_pick", Wire, Shutdown, core::ShutdownStage::Other};
 } // namespace
 const core::Feature &Feature() { return feature; }
 std::span<const menu::Bound> Bindings() { return bindings; }
 } // namespace gohan::features::item_pick
+#endif
