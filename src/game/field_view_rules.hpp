@@ -87,16 +87,27 @@ inline Cover CoverOf(const View &view, float angle, float aspect) {
     return out;
 }
 // 元の範囲に足す分。元の画角で計算した広さとの差を使うので、ゲームが元から取っている余裕は、そのまま残る。
-struct Extra { float side = 0, back = 0, front = 0, cut = 0; }; // cut: 手前ほど左右を狭める分（マス）
-inline Extra ExtraOf(const View &view, float angle, float original, float aspect) {
-    constexpr float Tile = 32, MostSide = 28 * Tile, MostBack = 22 * Tile, MostFront = 14 * Tile, OriginalCut = 4.5f;
-    if (!(angle > original)) return {};
-    const Cover wide = CoverOf(view, angle, aspect), normal = CoverOf(view, original, aspect);
+struct Extra { float left = 0, right = 0, back = 0, front = 0, cut = 0; }; // cut: 手前ほど左右を狭める分（マス）
+// now・angle: 今のカメラと画角。base・original: ゲームの元のカメラと画角。yaw: 今のカメラの向き。
+inline Extra ExtraOf(const View &now, float angle, float yaw, const View &base, float original, float aspect) {
+    static constexpr float Tile = 32, Most = 40 * Tile, OriginalCut = 4.5f, Straight = 0.02f;
+    const Cover wide = CoverOf(now, angle, aspect), normal = CoverOf(base, original, aspect);
     if (!(normal.side > 0)) return {}; // カメラの値がおかしい
-    const auto more = [](float a, float b, float most) { return std::clamp(a - b, 0.0f, most); };
-    Extra out{more(wide.side, normal.side, MostSide), more(wide.back, normal.back, MostBack), more(wide.front, normal.front, MostFront), 0};
-    out.cut = std::max((out.side - more(wide.near_side, normal.near_side, MostSide)) / Tile, -OriginalCut);
-    return out;
+    const auto more = [](float a, float b) { return std::clamp(a - b, 0.0f, Most); };
+    if (std::fabs(yaw) < Straight) {
+        const float side = more(wide.side, normal.side);
+        return {side, side, more(wide.back, normal.back), more(wide.front, normal.front), std::max((side - more(wide.near_side, normal.near_side)) / Tile, -OriginalCut)};
+    }
+    // 回した時は、台形の 4 つの角を回して、それを囲む四角にする。手前で狭める形は使えない。
+    const float s = std::sin(yaw), c = std::cos(yaw);
+    float left = 0, right = 0, back = 0, front = 0;
+    const float corners[4][2] = {{wide.near_side, wide.front}, {-wide.near_side, wide.front}, {wide.side, -wide.back}, {-wide.side, -wide.back}};
+    for (const auto &corner : corners) {
+        const float x = corner[0] * c + corner[1] * s, z = corner[1] * c - corner[0] * s;
+        left = std::max(left, -x); right = std::max(right, x);
+        back = std::max(back, -z); front = std::max(front, z);
+    }
+    return {more(left, normal.side), more(right, normal.side), more(back, normal.back), more(front, normal.front), -OriginalCut};
 }
 // 足す分をどこまで使うか（1 = 使わない、2 = 全部）。少しずつ広げ、描画の命令の置き場が埋まりそうになったら縮める。
 // 置き場があふれると、ゲームは確かめずに書き、GPU が止まる。

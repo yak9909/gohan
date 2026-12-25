@@ -26,6 +26,7 @@ struct Snapshot {
     int x = 0, y = 0; // 下画面の画素。touching が偽の時は 0
     float slide_x = 0, slide_y = 0; // スライドパッド（-1〜1、上が正）。Read は埋めない（使う側がゲームの入力から入れる）
     std::uint8_t pad = 0; // スライドパッドの向き（CTRPF の CPad のしきい）。pad::Up など
+    std::uint8_t stick = 0; // C スティックの向き（New 3DS だけ）。並びは pad と同じ
 };
 namespace pad {
 inline constexpr std::uint8_t Up = 1u << 0;

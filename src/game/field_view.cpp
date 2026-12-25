@@ -1,6 +1,7 @@
 #include "game/field_view.hpp"
 #ifdef GOHAN_DEV
 #include "game/field_flat_rules.hpp"
+#include "game/field_orbit.hpp"
 #include "game/field_view_rules.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
@@ -31,8 +32,7 @@ constexpr Address Original = 0x00992520;    // 近い面・遠い面・縦の画
 constexpr Address LensClass = 0x008FF91C;   // 透視のレンズの仮想表
 constexpr Address SetLens = 0x00549DA8;     // 4 つの値を入れ、次に描く時の計算し直しを頼む
 constexpr Address TakeMatrix = 0x00748BC8;  // 頼まれていれば計算し直して、行列を返す
-constexpr unsigned FieldCamera = 0x1A4;     // 管理役の中: 見ている所と目の位置を決めるカメラ
-constexpr unsigned CoverFrames = 8;
+constexpr unsigned CoverFrames = 4;
 constexpr unsigned LensOffset = 36, ValuesOffset = 0x94, LensBytes = 0xB0;
 constexpr unsigned OutdoorRoom = 4;
 constexpr CodeCheck Checks[] = {{SetLens, 96, 0x7FA6AACD}, {TakeMatrix, 104, 0x112BA213}};
@@ -96,6 +96,7 @@ constexpr Known Marks[] = {{CalcCode, 0xE92D4FF0}, {0x4CD4C, 0xE92D4070}, {0x44C
 constexpr std::uint32_t FarLeft = 0x44CD0, NearRight = 0x44CE0; // 呼んだ後に戻る所
 constexpr int AcreSize = 512;
 constexpr float SkyMargin = 1.05f; // 空は、映る幅より少し大きくする
+constexpr float SkyTurned = 1.6f;  // 空の上下の位置は、元の見下ろす角に合わせてある。角を替える時は、ずれても画面を覆う大きさにする
 // 上画面の 3D の命令を貯める所。2 面あり、1 面の大きさは決まっている。使った量は面ごとに +8。
 constexpr Address SceneLists = 0x009C30B0;
 constexpr unsigned SceneListStride = 20, SceneListBytes = 8;
@@ -132,12 +133,11 @@ void PutReal(Address at, float value) {
 // マスの物を作る・消す範囲を決めるゲームの関数の代わり。計算は同じで、extra の分だけ広げる。
 // range: 左・奥・右・手前のマスと、手前ほど左右を狭める割合。
 extern "C" int GohanFieldRange(std::int32_t *range, const float *centre, float side, float back, float front, float cut) {
-    side += extra.side;
     back += extra.back;
     front += extra.front;
     cut += extra.cut;
     const auto cell = reinterpret_cast<void (*)(std::int32_t *, std::int32_t *, const float *)>(generated::Field_WorldToCellXZ_addr);
-    const float first[3] = {centre[0] - side, centre[1], centre[2] - back}, last[3] = {centre[0] + side, centre[1], centre[2] + front};
+    const float first[3] = {centre[0] - side - extra.left, centre[1], centre[2] - back}, last[3] = {centre[0] + side + extra.right, centre[1], centre[2] + front};
     cell(&range[0], &range[1], first);
     cell(&range[2], &range[3], last);
     const int depth = range[3] - range[1];
@@ -150,8 +150,8 @@ extern "C" void GohanAcreOf(std::int32_t *column, std::int32_t *row, const float
     const Address back_to = reinterpret_cast<Address>(__builtin_return_address(0));
     float x = position[0], z = position[2];
     if (module) {
-        if (back_to == module + FarLeft) { x -= extra.side; z -= extra.back; }
-        else if (back_to == module + NearRight) { x += extra.side; z += extra.front; }
+        if (back_to == module + FarLeft) { x -= extra.left; z -= extra.back; }
+        else if (back_to == module + NearRight) { x += extra.right; z += extra.front; }
     }
     const auto acre = [](float v) { return int(v) / AcreSize - (v < 0 ? 1 : 0); };
     *column = acre(x);
@@ -188,37 +188,41 @@ void Apply(bool want) {
     reinterpret_cast<void (*)(Address, float, float, float, float)>(SetLens)(lens, next.near_clip, next.far_clip, next.angle, next.aspect);
 }
 // 今のカメラから、範囲に足す分を出す。カメラはゆっくりしか動かないので、数フレームごとでよい。
-bool ReadView(View &out) {
-    const Address context = Word(Camera);
-    if (!context || !memory::Readable(context + FieldCamera, 4)) return false;
-    const Address at = Word(context + FieldCamera);
-    if (!memory::IsHeapPointer(at) || !memory::Readable(at, 60)) return false;
-    const auto &camera = *reinterpret_cast<const generated::AcnlRoomCameraPrefix *>(at);
-    out = {camera.base[1], camera.target[1], camera.eye[1], camera.eye[2] - camera.target[2], 0, 0};
-    if (!flat_live && Curved()) out.radius = Real(CurveValues), out.degrees = Real(CurveValues + 4);
+bool ReadExtra(float angle, float original, float aspect, Extra &out) {
+    field_orbit::Views views;
+    if (!field_orbit::Read(views)) return false;
+    const auto view = [&](const field_orbit::Pose &pose, bool round) {
+        View v{views.ground, views.at_y, views.at_y + pose.distance * std::sin(pose.pitch), pose.distance * std::cos(pose.pitch), 0, 0};
+        if (round) v.radius = Real(CurveValues), v.degrees = Real(CurveValues + 4);
+        return v;
+    };
+    // ゲームの元の範囲は、丸い場所で元のカメラが見る広さに合わせてある。
+    const bool curved = Curved();
+    out = ExtraOf(view(views.now, curved && !flat_live), angle, views.now.yaw, view(views.original, curved), original, aspect);
     return true;
 }
-// 映る幅の倍率 width に合わせる。1 なら全部元の値へ戻す。
-void Widen(float width) {
+// 映る広さに合わせる。width: 映る幅の倍率。turned: カメラを回している・平らにしている。どちらも無ければ、全部元の値へ戻す。
+void Widen(float width, bool turned) {
+    const bool any = width > 1 || turned;
     const Address now = OutdoorModule();
     if (now != module) reach.Restart(); // 場面が変わった。新しいモジュールの値は元のまま
     module = now;
     if (!now) { extra = {}; until_cover = 0; return; }
     std::uint32_t used = 0;
     for (unsigned i = 0; i < 2; ++i) used = std::max(used, Word(SceneLists + SceneListStride * i + SceneListBytes));
-    if (width <= 1) reach.Restart();
-    const float share = width <= 1 ? 0 : reach.Step(Reach::Most, used, SceneListRoom) - 1;
+    if (!any) reach.Restart();
+    const float share = !any ? 0 : reach.Step(Reach::Most, used, SceneListRoom) - 1;
     static Extra whole;
-    if (width <= 1) { whole = {}; until_cover = 0; }
+    if (!any) { whole = {}; until_cover = 0; }
     else if (!until_cover--) {
-        View view;
         const Address lens = CurrentLens();
-        whole = lens && ReadView(view) ? ExtraOf(view, target, Real(Original + 8) * RadiansPerDegree, Real(lens + ValuesOffset + 24)) : Extra{};
+        const float original = Real(Original + 8) * RadiansPerDegree;
+        if (!lens || !ReadExtra(width > 1 ? target : original, original, Real(lens + ValuesOffset + 24), whole)) whole = {};
         until_cover = CoverFrames;
     }
-    extra = {whole.side * share, whole.back * share, whole.front * share, whole.cut * share};
+    extra = {whole.left * share, whole.right * share, whole.back * share, whole.front * share, whole.cut * share};
     if (const Address size = Word(now + SkySize); !(size & 3) && memory::Readable(size, 12)) {
-        const float sky = width <= 1 ? 1 : width * SkyMargin;
+        const float sky = !any ? 1 : std::max(width * SkyMargin, turned ? SkyTurned : 1.0f);
         PutReal(size, sky);
         PutReal(size + 4, sky);
     }
@@ -248,14 +252,15 @@ bool WideActive() { return wide; }
 void SetAngle(int degrees) { target = float(degrees) * RadiansPerDegree; }
 void Step() {
     // 屋外の地面は、入る時に 1 度だけ組み立てる。途中で替えると、曲がった地面と平らな物が混ざる。
-    if (flat_ready && FlatWaiting() && !Curved() && !Word(Background) && flat.Set(flat_want) == Result::Ok) flat_live = flat_want;
+    if (flat_ready && FlatWaiting() && !Curved() && !Word(Background) && flat.Set(flat_want) == Result::Ok) field_orbit::SetStraight(flat_live = flat_want);
     if (!lens_ready) return;
     Apply(wide);
-    Widen(wide && CurrentLens() ? WidthOf(target, Real(Original + 8) * RadiansPerDegree) : 1);
+    const bool here = CurrentLens() != 0;
+    Widen(wide && here ? WidthOf(target, Real(Original + 8) * RadiansPerDegree) : 1, here && field_orbit::Active());
 }
-bool Crowded() { return wide && reach.Held(); }
+bool Crowded() { return (wide || field_orbit::Active()) && reach.Held(); }
 void Shutdown() {
-    if (lens_ready) { Apply(false); Widen(1); }
+    if (lens_ready) { Apply(false); Widen(1, false); }
     range_patch.Shutdown();
     range_ready = false;
     wide = lens_ready = false;

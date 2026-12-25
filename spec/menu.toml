@@ -727,6 +727,14 @@ behavior = "state"
 dev = true
 
 [[item.item.item]]
+id = "dev.view.orbit"
+label = "カメラを回す"
+desc = "屋外のカメラを、プレイヤーを中心に回します。Lを押しながら、スライドパッドの左右で回す、上下で見下ろす角度、十字の上下で近づく・遠ざかる、Rで元に戻します。New 3DSでは、CスティックとZL・ZRでも動かせます。ONの間、Lでは走れません。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item.item]]
 id = "dev.view.wide"
 label = "映る広さを変える"
 desc = "屋外だけ、カメラに映る広さを下の角度にします。その場で変わります。空・地面・マスにある物も、合わせて遠くまで出します。物が多い所では、遠くが出ない事があります。"

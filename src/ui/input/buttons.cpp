@@ -30,6 +30,10 @@ Snapshot Read() {
     if (keys & Key::CPadDown) snapshot.pad |= pad::Down;
     if (keys & Key::CPadLeft) snapshot.pad |= pad::Left;
     if (keys & Key::CPadRight) snapshot.pad |= pad::Right;
+    if (keys & Key::CStickUp) snapshot.stick |= pad::Up;
+    if (keys & Key::CStickDown) snapshot.stick |= pad::Down;
+    if (keys & Key::CStickLeft) snapshot.stick |= pad::Left;
+    if (keys & Key::CStickRight) snapshot.stick |= pad::Right;
     snapshot.touching = CTRPluginFramework::Touch::IsDown();
     if (snapshot.touching) {
         const auto position = CTRPluginFramework::Touch::GetPosition();
