@@ -87,6 +87,11 @@ bool CatalogContent::Set(std::vector<CatalogRow> rows, std::string label, bool e
     if (!Empty() || rows.size() > 512) return false;
     rows_ = std::move(rows); label_ = std::move(label); extras_ = extras; return true;
 }
+void CatalogContent::SetExtra(int row, const std::string &text) {
+    if (row < 0 || unsigned(row) >= rows_.size()) return;
+    rows_[row].extra = text;
+    if (unsigned(row) < words_.size()) words_[row].extra = Utf(rows_[row].prefix + text); // 毎フレームの ExtraRows が画面へ写す
+}
 int CatalogContent::BuildItems(InstSelect8 *list) {
     if (!owner || list != owner->list_) return 0;
     list->item_count = int(owner->rows_.size()); return 1;

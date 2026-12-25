@@ -13,6 +13,7 @@ struct CatalogRow {
 class CatalogContent final : public PanelContent {
   public:
     bool Set(std::vector<CatalogRow>, std::string label, bool extras);
+    void SetExtra(int row, const std::string &); // 出したまま、行の追加テキストだけを替える
     PanelBuild Build() override;
     void Show(bool) override;
     void Update() override;
