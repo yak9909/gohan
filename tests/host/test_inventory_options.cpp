@@ -2,24 +2,44 @@
 #include "game/inventory_options_rules.hpp"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 using namespace gohan::game::inventory_options;
 
 int main() {
     Kind k[KindCount];
     // 普通の品: 複製 → ラッピング → 収納する。返済はベル袋だけ。
-    assert(PlanRows(3, 6, 0xF, false, k) == 3 && k[0] == Duplicate && k[1] == Wrap && k[2] == Store);
+    const auto extra = [&](unsigned count, unsigned capacity, unsigned mask, bool bag) {
+        const auto plan = PlanRows(count, capacity, mask, bag, k);
+        assert(plan.kept == count); // 指定が無ければ、元の行は減らさない
+        return plan.extra;
+    };
+    assert(extra(3, 6, 0xF, false) == 3 && k[0] == Duplicate && k[1] == Wrap && k[2] == Store);
     // ベル袋: 返済が先頭。
-    assert(PlanRows(2, 6, 0xF, true, k) == 4 && k[0] == RepayLoan && k[1] == Duplicate && k[2] == Wrap && k[3] == Store);
+    assert(extra(2, 6, 0xF, true) == 4 && k[0] == RepayLoan && k[1] == Duplicate && k[2] == Wrap && k[3] == Store);
     // 6 行に収まる分だけ。元の行で埋まる品には足さない。
-    assert(PlanRows(5, 6, 0xF, true, k) == 1 && k[0] == RepayLoan);
-    assert(PlanRows(6, 6, 0xF, false, k) == 0);
+    assert(extra(5, 6, 0xF, true) == 1 && k[0] == RepayLoan);
+    assert(extra(6, 6, 0xF, false) == 0);
     // 窓の行の数が 6 より少なければ、その数まで。7 以上でも 6 まで。
-    assert(PlanRows(2, 3, 0xF, false, k) == 1 && k[0] == Duplicate);
-    assert(PlanRows(2, 9, 0xF, false, k) == 3);
+    assert(extra(2, 3, 0xF, false) == 1 && k[0] == Duplicate);
+    assert(extra(2, 9, 0xF, false) == 3);
     // 選んだ行だけ。たべる・じめんにおく（bit4・5）は行を足さない。
-    assert(PlanRows(2, 6, 0x30, false, k) == 0);
-    assert(PlanRows(2, 6, 0x4, false, k) == 1 && k[0] == Store);
-    assert(PlanRows(2, 6, 0x8, false, k) == 0);
+    assert(extra(2, 6, 0x30, false) == 0);
+    assert(extra(2, 6, 0x4, false) == 1 && k[0] == Store);
+    assert(extra(2, 6, 0x8, false) == 0);
+    // 指定（bit6）: どの品でも、足す行の最後（取消のすぐ上）に必ず入る。行は 6 を超えず、減るのは埋まっている時の 1 行だけ。
+    static_assert(BitOf(Pick) == 0x40 && OwnBits == 0x4F && AllBits == 0x7F);
+    for (unsigned count = 1; count <= 6; ++count) for (unsigned mask = 0; mask <= AllBits; ++mask) for (const bool bag : {false, true}) {
+        const auto plan = PlanRows(count, 6, mask, bag, k);
+        assert(plan.kept + plan.extra <= 6 && plan.kept >= 1);
+        if (!(mask & BitOf(Pick))) { assert(plan.kept == count); continue; }
+        assert(plan.extra >= 1 && k[plan.extra - 1] == Pick && plan.kept == (count == 6 ? 5 : count));
+    }
+    auto plan = PlanRows(5, 6, 0x4F, true, k); // 残り 1 行は、ほかの自前の行より指定が先
+    assert(plan.kept == 5 && plan.extra == 1 && k[0] == Pick);
+    plan = PlanRows(4, 6, 0x4F, false, k);
+    assert(plan.kept == 4 && plan.extra == 2 && k[0] == Duplicate && k[1] == Pick);
+    plan = PlanRows(1, 1, 0x4F, false, k); // 2 行無い窓には入れない
+    assert(plan.kept == 1 && plan.extra == 0);
 
     // 生の空き枠: 下位 15 ビットが 0x7FFE（旗のビット 15 は見ない）。
     const std::uint32_t slots[4] = {0x2001, 0x00007FFF, 0x0000FFFE, 0x7FFE};
