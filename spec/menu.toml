@@ -1226,7 +1226,7 @@ dev = true
 [[item.item.item]]
 id = "dev.terrain.show"
 label = "足元の区画を調べる"
-desc = "足元の区画の列・行・番号と、村の地形の大きさを通知します。"
+desc = "足元の区画の列・行・番号と、村の地形の大きさ、残りのメモリ（モデル・実体・影）、準備の印を通知します。"
 control = "action"
 behavior = "trigger"
 dev = true
@@ -1254,7 +1254,7 @@ dev = true
 [[item.item.item]]
 id = "dev.terrain.change"
 label = "区画を替える"
-desc = "上の列と行の区画を、入力した番号の地形に替えます。部屋を読み直します。"
+desc = "上の列と行の区画を、入力した番号の地形に替えます。その場で替えられない時は、部屋を読み直します。"
 control = "action"
 behavior = "trigger"
 input = "hex"

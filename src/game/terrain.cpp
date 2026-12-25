@@ -63,9 +63,22 @@ struct Native {
     }
 };
 Swap<Native> swap;
+bool Leaving() {
+    switch_watch::Sample s;
+    return !switch_watch::Read(s) || s[switch_watch::Requested] != 0xFFFF;
+}
+LiveSwap<LiveNative> live{LiveNative{Native::Write, Leaving}};
+ReloadWhy why_reload = ReloadWhy::None;
+Map wanted{};              // その場で替えている途中の地形
+unsigned retry = 0;        // その場で続けられず、部屋の読み直しを頼むまでの残りフレーム
+bool written = false;      // 番号を書いた後の、部屋の読み直し
+constexpr unsigned RetryLimit = 600;
 } // namespace
 
-bool Wire() { return ready = VerifyNative(Checks); }
+bool Wire() {
+    WireLive(); // 使えない版では、いつも部屋を読み直す
+    return ready = VerifyNative(Checks);
+}
 bool Read(Map &out) {
     const auto *saved = ready ? Saved() : nullptr;
     if (!saved) return false;
@@ -129,22 +142,52 @@ bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out
 Refusal Ready() {
     if (!ready) return Refusal::Unsupported;
     switch_watch::Sample s;
-    if (swap.Busy() || !switch_watch::Read(s) || s[switch_watch::NextRoom] < 0xA5 || s[switch_watch::Requested] != 0xFFFF || !s[switch_watch::Actor]) return Refusal::Moving;
+    if (Busy() || !switch_watch::Read(s) || s[switch_watch::NextRoom] < 0xA5 || s[switch_watch::Requested] != 0xFFFF || !s[switch_watch::Actor]) return Refusal::Moving;
     if (s[switch_watch::Room] != 0 || !town::InVillage()) return Refusal::NotInTown;
     if (!clock::Offline()) return Refusal::Online;
     return reinterpret_cast<int (*)()>(SaveBusy)() ? Refusal::Saving : Refusal::None;
 }
-Refusal Apply(const Map &map) {
+Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes) {
     if (const auto why = Ready(); why != Refusal::None) return why;
     Map now;
     unsigned here = 0;
     if (!Read(now)) return Refusal::Unsupported;
     for (const auto n : map) if (n >= Numbers || !ForTown(Name(n))) return Refusal::Unsupported;
+    why_reload = CanLive(now, map);
+    if (why_reload == ReloadWhy::None && live.Start(now, map, sizes)) {
+        wanted = map;
+        return Refusal::None;
+    }
     const bool home = !PlayerCell(here) || now[here] != map[here];
+    written = false;
     swap = Swap<Native>{Native{home}};
     return swap.Start(map) ? Refusal::None : Refusal::Refused;
 }
-Event Step() { return swap.Step(); }
-bool Busy() { return swap.Busy(); }
+Event Step() {
+    StepLive();
+    switch (live.Step()) {
+    case LiveEvent::None: break;
+    case LiveEvent::Done: return Event::Done;
+    case LiveEvent::Cancelled: return Event::Cancelled;
+    case LiveEvent::NeedsReload:
+        why_reload = ReloadWhy::Memory;
+        retry = RetryLimit;
+        break;
+    }
+    if (retry) { // 番号はもう書いてある。消えた区画は、部屋を作り直して出す
+        swap = Swap<Native>{Native{false}};
+        written = true;
+        if (swap.Start(wanted)) retry = 0;
+        else if (!--retry) return Event::Broken;
+        return Event::None;
+    }
+    const auto event = swap.Step();
+    // 書いた後なら、書き直す時機を逃しても、次の部屋は新しい番号で作られる。
+    return event == Event::Cancelled && written ? Event::Done : event;
+}
+bool Busy() { return live.Busy() || retry || swap.Busy(); }
+bool Changing() { return live.Busy(); }
+ReloadWhy LastReload() { return why_reload; }
+void Shutdown() { ShutdownLive(); }
 } // namespace gohan::game::terrain
 #endif

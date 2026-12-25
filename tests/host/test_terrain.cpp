@@ -92,8 +92,95 @@ void TestBackup() {
     b.mark = 0;
     assert(!Usable(b, b.town));
 }
+struct Field {
+    std::string calls;
+    bool alive = true, leaving = false, writes = true;
+    unsigned fits = 99;
+    CellState state = CellState::Ready;
+    std::string order;
+};
+struct LiveGame {
+    Field *f = nullptr;
+    using CellList = std::span<const std::uint8_t>;
+    bool Alive() { return f->alive; }
+    bool Leaving() { return f->leaving; }
+    void Hide(CellList c) { f->calls += 'H'; f->calls += char('0' + c.size()); }
+    void Show(CellList) { f->calls += 'S'; }
+    bool Write(const Map &) { f->calls += 'W'; return f->writes; }
+    void Destroy(CellList) { f->calls += 'D'; }
+    bool Fits(std::uint32_t) { return f->fits && f->fits--; }
+    void Allow(unsigned cell) { f->calls += 'A'; f->order += char('a' + cell); }
+    CellState State(unsigned) { return f->state; }
+    void Finish(CellList) { f->calls += 'F'; }
+    void Forget() { f->calls += '.'; }
+};
+LiveEvent Run(LiveSwap<LiveGame> &live, int most = 2000) {
+    for (int i = 0; i < most; ++i) if (const auto e = live.Step(); e != LiveEvent::None) return e;
+    return LiveEvent::None;
+}
+void TestLive() {
+    Map now{}, map{};
+    std::array<std::uint32_t, Cells> sizes{};
+    map[1] = 5; map[2] = 6; map[3] = 7;
+    sizes[1] = 100; sizes[2] = 300; sizes[3] = 100;
+    { // 大きい物から 1 つずつ。待ってから書く
+        Field f;
+        LiveSwap<LiveGame> live{LiveGame{&f}};
+        assert(live.Step() == LiveEvent::None && !live.Start(now, now, sizes) && !live.Busy() && f.calls.empty());
+        assert(live.Start(now, map, sizes) && live.Busy() && !live.Start(now, map, sizes) && f.calls == "H3");
+        for (unsigned i = 1; i < LiveSwap<LiveGame>::RetireFrames; ++i) assert(live.Step() == LiveEvent::None && f.calls == "H3");
+        assert(live.Step() == LiveEvent::None && f.calls == "H3WDA");
+        assert(Run(live) == LiveEvent::Done && f.calls == "H3WDAAAF." && f.order == "cbd" && !live.Busy());
+    }
+    { // 書く前の中止は元に戻す
+        Field f;
+        LiveSwap<LiveGame> live{LiveGame{&f}};
+        live.Start(now, map, sizes);
+        f.leaving = true;
+        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3S.");
+        f = {};
+        f.writes = false;
+        live.Start(now, map, sizes);
+        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3WS.");
+        f = {};
+        live.Start(now, map, sizes);
+        f.alive = false; // 部屋が無いので、戻す物も無い
+        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3.");
+    }
+    { // 書いた後に続けられない: 止めたまま（Forget しない）、読み直しへ
+        Field f;
+        f.fits = 1;
+        LiveSwap<LiveGame> live{LiveGame{&f}};
+        live.Start(now, map, sizes);
+        assert(Run(live) == LiveEvent::NeedsReload && f.calls == "H3WDA" && !live.Busy());
+        f = {};
+        f.state = CellState::Failed;
+        live.Start(now, map, sizes);
+        assert(Run(live) == LiveEvent::NeedsReload && f.calls == "H3WDA");
+        f = {};
+        f.state = CellState::Waiting;
+        live.Start(now, map, sizes);
+        assert(Run(live) == LiveEvent::NeedsReload);
+        f = {};
+        f.state = CellState::Waiting;
+        live.Start(now, map, sizes);
+        assert(Run(live, 50) == LiveEvent::None);
+        f.alive = false; // 書いた後に部屋を出た
+        assert(Run(live) == LiveEvent::Done && f.calls == "H3WDA.");
+    }
+}
+void TestHeight() {
+    std::array<std::uint8_t, TileBytes * TilesPerAcre * TilesPerAcre> a{}, b{};
+    assert(SameHeight(a.data(), b.data(), 15, 15));
+    const unsigned at = TileBytes * (3 + TilesPerAcre * 2);
+    b[at + 6] = 0xE0; // 高さでない部分
+    b[at + 8] = 9;    // 地面の種類
+    assert(SameHeight(a.data(), b.data(), 3, 2));
+    b[at + 6] = 1;
+    assert(!SameHeight(a.data(), b.data(), 3, 2) && SameHeight(a.data(), b.data(), 4, 2));
+}
 } // namespace
 int main() {
-    TestSwap(); TestNames(); TestCautions(); TestMemory(); TestBackup();
+    TestLive(); TestHeight(); TestSwap(); TestNames(); TestCautions(); TestMemory(); TestBackup();
     std::puts("terrain OK");
 }

@@ -376,6 +376,8 @@ float SpawnHeight(std::uint16_t id, unsigned x, unsigned y) {
     return h;
 }
 
+namespace { std::uint32_t counted_room = 0; } // 橋の高さを数えた部屋
+void ForgetHeights() { counted_room = 0; }
 float CursorHeight(std::uint16_t id, unsigned x, unsigned y) {
     const auto ground = [](unsigned tx, unsigned ty) {
         const float pos[3] = {float(32 * tx + 16), 0.0f, float(32 * ty + 16)};
@@ -383,7 +385,6 @@ float CursorHeight(std::uint16_t id, unsigned x, unsigned y) {
     };
     if (!IsBridge(id)) return ground(x, y);
     // 橋の高さは村の中で一定。村の川底で一番多い高さ（橋を架ける川の段）に、ゲームの持ち上げを足す。村ごとに 1 回数える。
-    static std::uint32_t counted_room = 0;
     static float height = 0;
     const auto room = reinterpret_cast<const std::uint32_t *>(g_RoomDataTable_addr)[0];
     if (room && room == counted_room) return height;

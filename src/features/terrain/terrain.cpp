@@ -4,6 +4,7 @@
 #include "features/terrain/editor.hpp"
 #include "core/files.hpp"
 #include "core/frame.hpp"
+#include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "game/terrain.hpp"
 #include "menu/notice.hpp"
@@ -20,9 +21,23 @@ namespace land = game::terrain;
 constexpr const char *Title = "地形を替える";
 constexpr const char *BeforeFile = "terrain_before.bin", *FirstFile = "terrain_first.bin";
 bool wired = false, working = false;
+core::input_block::Owner input_owner;
 int column = 3, row = 3;
 unsigned warned_cell = land::Cells, warned_number = land::Numbers; // 1 度知らせた区画と番号。同じ物をもう一度選んだら替える
 
+const char *Reason(land::ReloadWhy why) {
+    using land::ReloadWhy;
+    switch (why) {
+    case ReloadWhy::Player: return "足元の区画";
+    case ReloadWhy::Passage: return "外周の区画";
+    case ReloadWhy::Building: return "建物の高さ";
+    case ReloadWhy::Memory: return "メモリの空き";
+    case ReloadWhy::Cells: return "準備中の区画";
+    case ReloadWhy::Shadows: return "準備中の影";
+    case ReloadWhy::Heaps: return "メモリの種類";
+    default: return "使えない版";
+    }
+}
 } // namespace
 const char *Text(land::Refusal why) {
     using land::Refusal;
@@ -88,7 +103,7 @@ void Measured(void *context) {
         return;
     }
     if (!job->kept) { Tell("前の地形をSDに残せなかったので、替えませんでした", true); return; }
-    if (const auto why = land::Apply(job->map); why != land::Refusal::None) Tell(Text(why), true);
+    if (const auto why = land::Apply(job->map, job->sizes); why != land::Refusal::None) Tell(Text(why), true);
 }
 // 大きさを調べて控えを取り、よければ替える。
 menu::Result Begin(std::unique_ptr<Job> job) {
@@ -160,9 +175,12 @@ void Sized(void *context) {
     working = false;
     unsigned here = 0;
     const bool known = land::PlayerCell(here);
-    char text[128];
-    std::snprintf(text, sizeof(text), "足元は 列%u 行%u 番号%X・村の地形は上限の%u%%", known ? here % land::Width : 0, known ? here / land::Width : 0,
-                  known ? unsigned(job->map[here]) : 0, unsigned(std::uint64_t(land::Needed(job->sizes)) * 100 / land::ModelMemory));
+    char text[256];
+    const auto room = land::ReadLiveRoom();
+    std::snprintf(text, sizeof(text), "足元は 列%u 行%u 番号%X・村の地形は上限の%u%%・空き %u/%u/%u・準備 %u/%u/%u・影なし %u", known ? here % land::Width : 0, known ? here / land::Width : 0,
+                  known ? unsigned(job->map[here]) : 0, unsigned(std::uint64_t(land::Needed(job->sizes)) * 100 / land::ModelMemory),
+                  unsigned(room.models), unsigned(room.display), unsigned(room.shadows),
+                  room.cells_ready, room.shadows_ready, room.two_at_once, room.bare);
     Tell(text);
 }
 menu::Result Show() {
@@ -178,19 +196,25 @@ menu::Result Show() {
 }
 void Step() {
     if (!wired) return;
-    switch (land::Step()) {
+    const auto event = land::Step();
+    core::input_block::Global().Set(input_owner, {land::Changing() ? core::input_block::group::Everything : 0, 0});
+    switch (event) {
     case land::Event::None: break;
-    case land::Event::Done: Tell("地形を替えました"); break;
+    case land::Event::Done:
+        if (const auto why = land::LastReload(); why == land::ReloadWhy::None) Tell("地形を替えました");
+        else Tell(std::string("部屋を読み直して、地形を替えました（") + Reason(why) + "）");
+        break;
     case land::Event::Cancelled: Tell("替える前に部屋の移動が進みました。地形は前のままです", true); break;
+    case land::Event::Broken: Tell("地形は替わりましたが、地面が欠けています。部屋を移ると直ります", true); break;
     }
 }
 bool Wire() {
     editor::Wire();
-    wired = land::Wire(); // 使えない版では、その項目だけが「対応していない」になる
+    wired = core::input_block::Global().Acquire("terrain", input_owner) == core::input_block::Result::Ok && land::Wire(); // 使えない版では、その項目だけが「対応していない」になる
     const auto r = core::frame::Global().Add(Step, 49).result;
     return r == core::frame::Result::Queued || r == core::frame::Result::Unchanged;
 }
-void Shutdown() { editor::Shutdown(); core::frame::Global().Remove(Step); wired = false; }
+void Shutdown() { editor::Shutdown(); core::frame::Global().Remove(Step); land::Shutdown(); core::input_block::Global().Release(input_owner); wired = false; }
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevTerrainEditor, menu::Mode{.open = editor::Open, .step = editor::Step, .close = editor::Close}),
     GOHAN_ITEM(menu::MenuId::DevTerrainShow, menu::Trigger{.run = Show}),

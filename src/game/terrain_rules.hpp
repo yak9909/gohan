@@ -1,5 +1,6 @@
 #pragma once
 #include "game/switch_watch.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -53,7 +54,7 @@ inline bool Usable(const Backup &b, std::span<const std::uint8_t, Backup::Identi
     return true;
 }
 // 部屋を移る間に 1 回だけ書く。それまでは何も変えない。
-enum class Event { None, Done, Cancelled };
+enum class Event { None, Done, Cancelled, Broken }; // Broken: 番号は書いたが、部屋を読み直せず、地面が欠けている
 template <class Game> class Swap {
   public:
     explicit Swap(Game game = {}) : game_(game) {}
@@ -80,5 +81,83 @@ template <class Game> class Swap {
     Map map_{};
     unsigned frames_ = 0;
     bool waiting_ = false;
+};
+
+// 1 マスの記録は 10 バイトで、初めの 4 語の下位 5 ビットが四隅の高さ。2 つの区画で、そのマスの高さが同じか。
+inline constexpr unsigned TileBytes = 10;
+inline bool SameHeight(const std::uint8_t *a, const std::uint8_t *b, unsigned x, unsigned y) {
+    const unsigned at = TileBytes * (x + TilesPerAcre * y);
+    for (unsigned corner = 0; corner < 4; ++corner) if ((a[at + corner * 2] ^ b[at + corner * 2]) & 0x1F) return false;
+    return true;
+}
+// 部屋にいるまま替える。流れ: 描くのをやめる → 描き終わるのを待つ → 番号を書いて古い区画を捨てる → 1 つずつ読ませる → 影と足元の物。
+// 書く前なら元に戻せる。書いた後に続けられなくなったら、読ませないまま止まり、部屋の読み直しに任せる。
+enum class LiveEvent { None, Done, Cancelled, NeedsReload };
+enum class CellState { Waiting, Ready, Failed };
+template <class Game> class LiveSwap {
+  public:
+    static constexpr unsigned RetireFrames = 4, LoadLimit = 600;
+    explicit LiveSwap(Game game = {}) : game_(game) {}
+    bool Busy() const { return stage_ != Stage::Idle; }
+    // sizes: 新しいモデルの大きさ。替わる区画が無ければ false。
+    bool Start(const Map &now, const Map &map, std::span<const std::uint32_t, Cells> sizes) {
+        if (Busy()) return false;
+        count_ = 0;
+        for (unsigned i = 0; i < Cells; ++i) if (now[i] != map[i]) order_[count_++] = std::uint8_t(i);
+        if (!count_) return false;
+        // 大きい物から読む。小さい物を先に置くと、続いた空きが足りなくなりやすい。
+        std::sort(order_.begin(), order_.begin() + count_, [&](unsigned a, unsigned b) { return sizes[a] != sizes[b] ? sizes[a] > sizes[b] : a < b; });
+        std::copy(sizes.begin(), sizes.end(), sizes_.begin());
+        map_ = map;
+        frames_ = 0;
+        game_.Hide(Changed());
+        stage_ = Stage::Hidden;
+        return true;
+    }
+    LiveEvent Step() {
+        if (stage_ == Stage::Idle) return LiveEvent::None;
+        if (!game_.Alive()) { // 部屋が片付いた。書いた後なら、次の部屋が新しい番号で作られる
+            const bool written = stage_ == Stage::Loading;
+            game_.Forget();
+            return End(written ? LiveEvent::Done : LiveEvent::Cancelled);
+        }
+        if (stage_ == Stage::Hidden) {
+            if (game_.Leaving()) return Undo();
+            if (++frames_ < RetireFrames) return LiveEvent::None;
+            if (!game_.Write(map_)) return Undo();
+            game_.Destroy(Changed());
+            stage_ = Stage::Loading;
+            next_ = 0;
+            asked_ = false;
+        }
+        const unsigned cell = order_[next_];
+        if (!asked_) {
+            if (!game_.Fits(sizes_[cell])) return End(LiveEvent::NeedsReload);
+            game_.Allow(cell);
+            asked_ = true;
+            frames_ = 0;
+            return LiveEvent::None;
+        }
+        const auto state = game_.State(cell);
+        if (state == CellState::Failed || (state == CellState::Waiting && ++frames_ > LoadLimit)) return End(LiveEvent::NeedsReload);
+        if (state == CellState::Waiting) return LiveEvent::None;
+        asked_ = false;
+        if (++next_ < count_) return LiveEvent::None;
+        game_.Finish(Changed());
+        game_.Forget();
+        return End(LiveEvent::Done);
+    }
+  private:
+    enum class Stage { Idle, Hidden, Loading };
+    std::span<const std::uint8_t> Changed() const { return {order_.data(), count_}; }
+    LiveEvent Undo() { game_.Show(Changed()); game_.Forget(); return End(LiveEvent::Cancelled); }
+    LiveEvent End(LiveEvent e) { stage_ = Stage::Idle; return e; }
+    Game game_;
+    Map map_{};
+    std::array<std::uint32_t, Cells> sizes_{};
+    std::array<std::uint8_t, Cells> order_{};
+    unsigned count_ = 0, next_ = 0, frames_ = 0;
+    bool asked_ = false;
+    Stage stage_ = Stage::Idle;
 };
 } // namespace gohan::game::terrain
