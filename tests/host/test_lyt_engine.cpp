@@ -551,6 +551,14 @@ void OverTheMenu3d(const TestFont &font) {
     draw(detail::RightEye);
     assert(Overlay::log == "rvLvR" && !engine.Nodes().Linked(Screen::Top) && !Overlay::list.tail);
     Fake::EndPasses();
+    // ほかの部品が先に載っていても、メニューは一番手前（最後）に載る。片付けると両方外れる。
+    generated::SsysMaLayoutNode other{};
+    Overlay::list.head = Overlay::list.tail = &other;
+    assert(engine.Present(drawing) && Overlay::list.head == &other && other.next == &top && top.prev == &other && Overlay::list.tail == &top && !top.next);
+    draw(detail::LeftEye);
+    draw(detail::RightEye);
+    assert(!Overlay::list.head && !other.next && !top.prev && !engine.Nodes().Linked(Screen::Top));
+    Fake::EndPasses();
     // 取り外しは、専用の一覧から外れるのも待つ。
     assert(engine.Present(drawing) && !engine.Detach());
     Fake::EndPasses();

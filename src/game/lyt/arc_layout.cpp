@@ -97,7 +97,7 @@ bool ArcLayout::Commit(unsigned screen) {
     if (!built_ || screen > 1) return false;
     auto *mgr = Global<g_LayoutMgr_t>(g_LayoutMgr_addr);
     if (!mgr) return false;
-    if (manager_ && (manager_ != mgr || screen_ != screen)) Detach();
+    if (other_ || (manager_ && (manager_ != mgr || screen_ != screen))) Detach();
     node_.vptr->calculate(&node_);
     auto &list = screen ? mgr->bottom : mgr->top;
     // LayoutMgr は毎フレーム登録を捨てる。残っていれば重ねて登録しない。
@@ -109,16 +109,28 @@ bool ArcLayout::Commit(unsigned screen) {
     }
     manager_ = mgr; screen_ = screen; return true;
 }
+bool ArcLayout::CommitTo(SsysMaLayoutList *list) {
+    if (!built_ || !list) return false;
+    if (manager_ || (other_ && other_ != list)) Detach();
+    node_.vptr->calculate(&node_);
+    for (auto *p = list->head; p; p = p->next) if (p == &node_) return true;
+    node_.prev = nullptr;
+    node_.next = list->head;
+    if (list->head) list->head->prev = &node_; else list->tail = &node_;
+    list->head = &node_;
+    other_ = list;
+    return true;
+}
 void ArcLayout::Detach() {
-    if (!manager_) return;
-    auto &list = screen_ ? manager_->bottom : manager_->top;
+    if (!manager_ && !other_) return;
+    auto &list = other_ ? *other_ : screen_ ? manager_->bottom : manager_->top;
     for (auto *p = list.head; p; p = p->next) {
         if (p != &node_) continue;
         if (node_.prev) node_.prev->next = node_.next; else list.head = node_.next;
         if (node_.next) node_.next->prev = node_.prev; else list.tail = node_.prev;
         break;
     }
-    node_.prev = node_.next = nullptr; manager_ = nullptr;
+    node_.prev = node_.next = nullptr; manager_ = nullptr; other_ = nullptr;
 }
 void ArcLayout::Reset() {
     Detach();
@@ -239,6 +251,11 @@ bool SetTexture(NwLytPicture *picture, Arc &arc, const char *name) {
     CALL(nwlyt_TexMap_UpdateGpuRegs)(mat->variable_data);
     mat->flags &= ~4u;
     return true;
+}
+void SetUv(NwLytPicture *picture, unsigned set, const float (&uv)[4][2]) {
+    if (!picture || !picture->tex_coords || set >= picture->tex_coord_count) return;
+    std::memcpy(picture->tex_coords[set].coordinates, uv, sizeof(uv));
+    picture->uv_calculated = 0;
 }
 bool SetTexture(NwLytPicture *picture, const void *pixels, unsigned size) {
     constexpr std::uintptr_t LinearHeap = 0x30000000, LinearEnd = 0x40000000, ToPhysical = 0x10000000;

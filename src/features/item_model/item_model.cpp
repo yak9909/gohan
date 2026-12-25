@@ -5,8 +5,10 @@
 #include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "features/item_model/assignments.hpp"
+#include "features/item_model/turner.hpp"
 #include "game/catalog_guard.hpp"
 #include "game/clock.hpp"
+#include "game/game_sound.hpp"
 #include "game/hook_batch.hpp"
 #include "game/item_model.hpp"
 #include "game/item_model_scale.hpp"
@@ -14,10 +16,14 @@
 #include "game/item_names.hpp"
 #include "game/model_catalog.hpp"
 #include "game/model_preview.hpp"
+#include "game/romfs.hpp"
+#include "game/turn_panel.hpp"
 #include "menu/engine.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
+#include "ui/input/buttons.hpp"
 #include "ui/lease/bottom_screen_lease.hpp"
+#include "ui/native_panel_input.hpp"
 #include "ui/native_screen.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
@@ -33,6 +39,7 @@ namespace {
 namespace swap = game::item_model;
 namespace catalog = game::model_catalog;
 namespace preview = game::model_preview;
+namespace panel = game::turn_panel;
 constexpr const char *Title = "アイテムのモデル", *Folder = "models", *ListFile = "item_models.txt", *Original = "元のモデルに戻す";
 constexpr std::size_t FileLimit = 256 * 1024, TotalLimit = 1024 * 1024;
 constexpr unsigned SettleFrames = 8;            // 行を送っている間は読まない
@@ -195,12 +202,21 @@ Phase phase = Phase::Off;
 std::uint16_t target = 0;
 std::vector<std::string> files; // 一覧の 2 行目から
 unsigned session = 0, settle = 0;
+preview::Stage folder_stage = preview::Stage::Plain; // 対象のアイテムのフォルダに入れた物の見せ方
+struct Stands { swap::Model a, b; } stands; // マネキンの頭。カタログを開いている間だけ持つ
+Turner turner;
+ui::native_panels::InputGate gate;
+const char *problem = nullptr; // 選んでいる行の、使えない理由
 int shown_row = -1;
 bool fetching = false, screen_done = false, cancelled = false;
 ui::NativeScreen screen(ScreenOwner, {ui::bottom_screen_lease::Acquire, ui::bottom_screen_lease::Release, ui::bottom_screen_lease::ResourcesReturned});
 
-struct List { unsigned session = 0; bool with_list = false; Assignments list; std::string model; std::vector<std::string> names; };
+struct List { unsigned session = 0; bool with_list = false; Assignments list; std::string model; std::vector<std::string> names; Stands stands; std::vector<std::uint8_t> pictures; };
 void ReadNames(List &job) {
+    constexpr std::size_t StandLimit = 32 * 1024;
+    job.stands.a.file = game::romfs::ReadAll("Ftr/Mannequin/mq_stndA.bcres", StandLimit);
+    job.stands.b.file = game::romfs::ReadAll("Ftr/Mannequin/mq_stndB.bcres", StandLimit);
+    job.pictures = panel::LoadPictures();
     if (job.with_list) job.list = ReadList();
     char folder[96];
     if (!core::files::CommonPath(folder, sizeof(folder), Folder)) return;
@@ -221,6 +237,13 @@ void OpenList(List &job) {
     phase = Phase::Off;
     if (job.names.empty()) { Tell(("SDの gohan/common/models と、その中の " + job.model + " に bcres がありません").c_str(), true); return; }
     files = std::move(job.names);
+    stands = std::move(job.stands);
+    for (auto *stand : {&stands.a, &stands.b}) if (stand->file) swap::Inspect(*stand);
+    panel::SetPictures(std::move(job.pictures));
+    folder_stage = swap::StageOf(target);
+    problem = nullptr;
+    turner = {};
+    gate.Filter(ui::input::Read(), true); // 開いた時に押していた物は、離すまで使わない
     int selected = -1;
     for (const auto same : swap::SameModel(target)) if (const auto *file = assignments.Find(same))
         if (const auto at = std::find(files.begin(), files.end(), *file); at != files.end()) selected = int(at - files.begin()) + 1;
@@ -235,7 +258,7 @@ void OpenList(List &job) {
 }
 menu::Result Open() {
     if (!wired) return menu::Result::Unsupported;
-    if (phase != Phase::Off || catalog::Present() || screen.Busy() || !preview::Empty()) return menu::Result::Busy;
+    if (phase != Phase::Off || catalog::Present() || screen.Busy() || !preview::Empty() || !panel::Idle()) return menu::Result::Busy;
     menu::s32 value = 0;
     if (!menu::ReadSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), value) || !Assignments::ValidId(value)) {
         Tell("先に「ドロップアイテム」にアイテムのIDを入れてください", true);
@@ -267,23 +290,37 @@ void Close() {
 bool StepMode() { return phase != Phase::Off; } // 閉じ終わったら、項目も閉じた扱いになる
 
 struct Look { unsigned session = 0; int row = -1; Options use; std::string path; swap::Model model; };
+// 選んでいる行の、使えない理由。上画面の左下に出す。出せない時だけ通知にする。
+void Refuse(const char *why) {
+    if (panel::Ready()) problem = why;
+    else Tell(why, true);
+}
 void ReadLook(Look &job) { bool uneven; job.model.file = ReadModel(job.path, job.use, uneven); }
 void ShowLook(Look &job) {
     fetching = false;
     if (job.session != session || job.row != catalog::Selected() || !catalog::Live() || !preview::Empty()) return; // 行が変わった
-    if (!job.model.file) { Tell("読めないか、256KBより大きいファイルです", true); return; }
+    if (!job.model.file) { Refuse("読めないか、256KBより大きいファイルです"); return; }
     swap::Inspect(job.model);
-    if (job.model.report.problem) { Tell(Problem(job.model.report, job.use.tidy), true); return; }
+    if (job.model.report.problem) { Refuse(Problem(job.model.report, job.use.tidy)); return; }
     // 使えない組み合わせでも、見本は出す。見本を出せなくても、選ぶ事はできる
     if (swap::Fits(job.model, target)) catalog::Allow(true);
-    else Tell("この道具に要る骨かアニメが無いので、使えません", true);
-    if (preview::Build(job.model) != preview::Outcome::Ok) Tell("メモリが足りないので、見本を出せません", true);
+    else Refuse("この道具に要る骨かアニメが無いので、使えません");
+    // 見せ方は、アイテムのフォルダに入っていればそのアイテムの物、直下の物は使う LUT から決める。
+    const auto stage = files[std::size_t(job.row) - 1].find('/') != std::string::npos ? folder_stage : job.model.report.stage;
+    const auto *stand = stage == preview::Stage::StandA ? &stands.a : stage == preview::Stage::StandB ? &stands.b : nullptr;
+    if (preview::Build(job.model, stage, stand) != preview::Outcome::Ok) {
+        if (!problem) Refuse("メモリが足りないので、見本を出せません");
+        return;
+    }
+    constexpr std::uint16_t GameStart = 0xF1C7; // ゲームのカタログの、初めの向き
+    turner.Reset(preview::Shape() == preview::Stage::Plain ? 0 : GameStart);
 }
 void StepLook() {
     const int row = catalog::Live() ? catalog::Selected() : -1;
     if (row != shown_row) {
         shown_row = row;
         settle = 0;
+        problem = nullptr;
         preview::Drop();
         if (row == 0) catalog::Allow(true);
     }
@@ -298,11 +335,23 @@ void StepLook() {
     job->path = PathOf(files[std::size_t(row) - 1]);
     if (Submit<Look, ReadLook, ShowLook>(std::move(job))) { fetching = true; ++settle; }
 }
+void StepTurn() {
+    namespace sound = game::sound;
+    const auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked()); // メニューを開いている間は触れない
+    switch (turner.Step(pad, catalog::Live() && panel::Ready() && !cancelled, preview::Showing(), pad.touching && panel::HitTab(pad.x, pad.y))) {
+    case Turner::Event::Opened: sound::Play(sound::TabOpen); break;
+    case Turner::Event::Closed: sound::Play(sound::Cancel); break;
+    case Turner::Event::Refused: sound::Play(sound::Invalid); break;
+    case Turner::Event::None: break;
+    }
+    panel::Step(catalog::Live(), {turner.On(), turner.Pressed(), problem});
+}
 void StepScreen() {
     catalog::Step();
     const auto event = screen.Step(ui::bottom_screen_lease::Status(), game::clock::Room(), phase == Phase::Opening && !cancelled); // 要求の前にやめた時は、開かずに返す
     StepLook();
-    preview::Step(catalog::Live());
+    StepTurn();
+    preview::Step(catalog::Live(), turner.Current());
     if (event == ui::NativeScreen::Event::Failed && !cancelled) Tell("カタログを開けませんでした", true);
     if (event != ui::NativeScreen::Event::None) screen_done = true;
     if (phase == Phase::Opening && catalog::Present()) phase = Phase::Shown;
@@ -314,10 +363,12 @@ void StepScreen() {
         }
         catalog::Clear();
         std::vector<std::string>().swap(files);
+        stands = {};
+        problem = nullptr;
     }
     const bool guard = phase == Phase::Opening || phase == Phase::Shown;
     game::catalog_guard::Step(guard);
-    block::Global().Set(input_owner, {guard ? CatalogBlock : 0, 0});
+    block::Global().Set(input_owner, {turner.Holds() && phase != Phase::Off ? block::group::Everything : guard ? CatalogBlock : 0, 0});
 }
 void Step() {
     swap::Trouble trouble;
@@ -343,6 +394,7 @@ void Shutdown() {
     block::Global().Release(input_owner);
     game::catalog_guard::Shutdown();
     preview::Shutdown();
+    panel::Shutdown();
     catalog::Shutdown();
     swap::Shutdown();
 }

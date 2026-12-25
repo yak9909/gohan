@@ -1,4 +1,5 @@
 #pragma once
+#include "game/preview_pose.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,8 @@ struct Report {
     bool uneven_stride = false; // 断った理由が頂点の刻みで、直せば使えるかもしれない
     unsigned models = 0, meshes = 0, materials = 0, shapes = 0, bones = 0, material_anims = 0;
     std::uint32_t need = 0; // 組み立てに使うメモリの上限（ファイル本体は別）
+    model_preview::Stage stage = model_preview::Stage::Plain; // 使う LUT から見た、カタログの見本の見せ方
+    bool posed = false;     // 置いた時の姿勢の、骨のアニメを持つ
 };
 class Cgfx {
   public:
@@ -154,6 +157,26 @@ inline bool GroupsFit(const Cgfx &f, std::size_t model, const Cgfx::Dictionary &
     }
     return true;
 }
+// 1 つ目の骨のアニメを、見本に付けてよいか。だめでも、モデルは使える。
+inline bool PoseFits(const Cgfx &f, const Cgfx::Dictionary &animations) {
+    const auto a = animations.count ? f.Value(animations, 0) : 0;
+    if (!a || !f.Magic(a, "CANM") || !f.Fits(a, 40) || !f.Text(a + 8) || !f.Text(a + 12)) return false;
+    const auto members = f.Dict(a + 24);
+    if (!members.ok || !members.count || members.count > MaxBones) return false;
+    for (unsigned i = 0; i < members.count; ++i) {
+        // 骨ごとの欄: 種類の旗・骨の名前・5・拡大と回転と位置（9 つの数）。値が動かない形だけを使う。回転が大きすぎると、ゲームの計算が終わらない。
+        constexpr std::uint32_t Still[] = {0x0040EFC0, 0x03F801C0, 0x037821C0}, Transform = 5; // 元の傘にある 3 通り
+        const auto member = f.Value(members, i);
+        if (!member || !f.Name(members, i) || !f.Fits(member, 48) || std::find(std::begin(Still), std::end(Still), f.Word(member)) == std::end(Still) || !f.Text(member + 4) || f.Word(member + 8) != Transform) return false;
+        for (unsigned k = 0; k < 9; ++k) {
+            float v;
+            const auto word = f.Word(member + 12 + 4 * k);
+            std::memcpy(&v, &word, 4);
+            if (!(v > -1000 && v < 1000)) return false;
+        }
+    }
+    return !f.Broken();
+}
 // shared_lut(ファイル名, 表の名前): ゲームが共有で読んでいる LUT にあるか。0 = 無い、1 = アイテムの側、2 = プレイヤーの側だけ。
 template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t size, SharedLut shared_lut) {
     Report r;
@@ -279,6 +302,7 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
                 if (!reference || f.Word(reference) != 0x40000000 || f.Word(reference + 12)) return bad("光の表（LUT）の書き方が合いません");
                 const char *file = f.Text(reference + 4), *table = f.Text(reference + 8);
                 if (!file || !table) return bad("光の表（LUT）の書き方が合いません");
+                if (!n && r.stage == model_preview::Stage::Plain) r.stage = model_preview::StageOfLut(file);
                 if (f.HasLut(file, table)) continue;
                 const int where = shared_lut(file, table);
                 if (!where) return bad("材質の使う光の表（LUT）が見つかりません");
@@ -293,6 +317,7 @@ template <class SharedLut> Report Check(const std::uint8_t *data, std::size_t si
         r.need += Need(meshes, materials.count, shapes, bones, skeletal);
     }
     if (f.Broken()) return bad("中の番地がこわれています");
+    r.posed = r.skeletal && PoseFits(f, all[9]);
     return r;
 }
 } // namespace gohan::game::item_model

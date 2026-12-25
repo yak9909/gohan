@@ -44,12 +44,4 @@ Bounds Measure(const std::uint8_t *data, std::size_t size) {
     if (!(out.radius > 0.01f) || !std::isfinite(out.radius)) out = {{}, 20}; // 箱が無い物は、道具くらいの大きさとみなす
     return out;
 }
-std::array<float, 12> Turn(const Bounds &bounds, std::uint16_t angle) {
-    // カタログのカメラは原点を距離 200・縦 22 度で見るので、縦に見えるのは原点から約 39 まで。下の名前の札をよけて収める。
-    constexpr float Shown = 30;
-    const float scale = Shown / bounds.radius, turn = float(angle) * 3.14159265f / 32768;
-    const float c = std::cos(turn) * scale, s = std::sin(turn) * scale;
-    const auto &o = bounds.centre;
-    return {c, 0, s, -(c * o[0] + s * o[2]), 0, scale, 0, -scale * o[1], -s, 0, c, s * o[0] - c * o[2]};
-}
 } // namespace gohan::game::model_preview
