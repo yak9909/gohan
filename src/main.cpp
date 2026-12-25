@@ -43,6 +43,7 @@
 #include "features/world_dev/world_dev.hpp"
 #include "features/switch_dev/switch_dev.hpp"
 #include "features/terrain/terrain.hpp"
+#include "features/view_dev/view_dev.hpp"
 #include "features/hhd_style/clone_tuning.hpp"
 #include "world/model_viewer.hpp"
 #include <CTRPluginFramework.hpp>
@@ -160,8 +161,9 @@ int main() {
     features.Add(gohan::features::item_model::Feature());
     features.Add(gohan::features::switch_dev::Feature());
     features.Add(gohan::features::terrain::Feature());
+    features.Add(gohan::features::view_dev::Feature());
     for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(),
-                          gohan::features::hhd_style::clone_tuning::Bindings()})
+                          gohan::features::view_dev::Bindings(), gohan::features::hhd_style::clone_tuning::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif
     // 開発用の機能が、同じ判定の関数を元の形で照合する。その後に横取りする。
