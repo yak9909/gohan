@@ -77,9 +77,44 @@ void UnsafeAngles() {
     town.Step(keeper, false, Wide);
     assert(town.lens.angle == Town);
 }
+
+void Widths() {
+    assert(WidthOf(Town, Town) == 1 && WidthOf(Town / 2, Town) == 1 && WidthOf(0, Town) == 1 && WidthOf(Wide, 0) == 1);
+    const float w = WidthOf(Wide, Town);
+    assert(w > 1.86f && w < 1.88f && WidthOf(Wide, Street) < w);
+}
+void ReachGrowsAndStops() {
+    constexpr std::uint32_t Room = 1000;
+    Reach r;
+    int frames = 0;
+    float last = 1;
+    while (r.Step(1.87f, 300, Room) < 1.87f) { assert(r.Now() > last && r.Now() - last < 0.03f); last = r.Now(); assert(++frames < 100); }
+    assert(!r.Held() && r.Step(9, 300, Room) <= Reach::Most);
+    for (int i = 0; i < 200; ++i) r.Step(9, 300, Room);
+    assert(r.Now() == Reach::Most);
+    assert(r.Step(1.2f, 300, Room) == 1.2f && r.Step(0.5f, 300, Room) == 1); // 画角を狭めたらすぐ縮む
+
+    // 広げるほど量が増える村: 8 割の手前で落ち着き、行ったり来たりしない
+    Reach full;
+    const auto used = [](float k) { return std::uint32_t(300 * k * k); };
+    std::uint32_t most = 0;
+    for (int i = 0; i < 600; ++i) most = std::max(most, used(full.Step(2.5f, used(full.Now()), Room)));
+    assert(most < 900);
+    const float settled = full.Now();
+    for (int i = 0; i < 600; ++i) assert(full.Step(2.5f, used(full.Now()), Room) == settled);
+    assert(settled > 1.3f && used(settled) < 800 && full.Held());
+
+    // 置き場の大きさが分からない時や、元の範囲でいっぱいの時は広げない
+    Reach none;
+    for (int i = 0; i < 50; ++i) assert(none.Step(2, 0, 0) == 1 && none.Step(2, 900, Room) == 1);
+    full.Restart();
+    assert(full.Now() == 1 && !full.Held());
+}
 } // namespace
 
 int main() {
+    Widths();
+    ReachGrowsAndStops();
     UnsafeAngles();
     OnAndOff();
     SceneChange();

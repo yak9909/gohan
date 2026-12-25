@@ -13,6 +13,7 @@ Result SetWide(bool on);
 bool WideActive();
 void SetAngle(int degrees);
 void Step();
+bool Crowded(); // 物が多いので、描く範囲を画角いっぱいまで広げずに止めている
 void Shutdown(); // ゲームを止めて呼ぶ
 } // namespace gohan::game::field_view
 #endif

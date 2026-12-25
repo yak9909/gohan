@@ -4,21 +4,29 @@
 #include "game/field_view.hpp"
 #include "game/hook_batch.hpp"
 #include "menu/game_result.hpp"
+#include "menu/notice.hpp"
 #include "menu_ids.hpp"
 
 namespace gohan::features::view_dev {
 namespace {
 namespace view = game::field_view;
 
+bool told = false;
+void Step() {
+    view::Step();
+    const bool crowded = view::Crowded();
+    if (crowded && !told) menu::PostText("映る広さを変える", "ここは物が多いので、遠くの物を減らしています");
+    told = crowded;
+}
 bool Wire() {
-    const auto r = core::frame::Global().Add(view::Step, 48).result;
+    const auto r = core::frame::Global().Add(Step, 48).result;
     if (r != core::frame::Result::Queued && r != core::frame::Result::Unchanged) return false;
     // 使えない版では、その項目だけが「対応していない」になる
     view::Wire();
     return true;
 }
 void Shutdown() {
-    core::frame::Global().Remove(view::Step);
+    core::frame::Global().Remove(Step);
     game::PausedGame pause;
     view::Shutdown();
 }
