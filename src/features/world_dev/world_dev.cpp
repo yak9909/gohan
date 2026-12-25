@@ -272,6 +272,13 @@ Result ChopTree() { return Tell(game::villager::ChopTree(), NoVillager); }
 Result DigNearby() { return Tell(game::villager::DigNearby(), NoVillager); }
 Result KeepChopping(bool on) { return Tell(game::villager::KeepChopping(on), NoVillager); }
 Result DropForPlayer(bool on) { return Tell(game::villager::DropForPlayer(on), NoVillager); }
+// 起動した時の戻しと、固定の間の入れ直し。住民が近くに来るまで、知らせずに待つ。
+template <game::Result (*Start)(bool)> Result ResumeWork() {
+    static unsigned wait = 0;
+    constexpr unsigned Every = 15;
+    if (++wait % Every || !game::villager::Outside()) return Result::NotReady;
+    return Start(true) == game::Result::Ok ? Result::Ok : Result::NotReady;
+}
 void Count(unsigned count, const char *text) { menu::PostText(VillagerTitle, (std::to_string(count) + text).c_str()); }
 Result Move(game::Result (*move)(unsigned &), const char *done, const char *nobody) {
     unsigned count = 0;
@@ -332,9 +339,9 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::DevVillagerHold, menu::Patch{.set = HoldVillager, .is_active = game::villager::Holding, .why_off = WhyVillagerLost, .resume = ResumeVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerWalk, menu::Trigger{.run = WalkVillager}),
     GOHAN_ITEM(menu::MenuId::DevVillagerChop, menu::Trigger{.run = ChopTree}),
-    GOHAN_ITEM(menu::MenuId::DevVillagerKeep, menu::Patch{.set = KeepChopping, .is_active = game::villager::KeepingChopping}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerKeep, menu::Patch{.set = KeepChopping, .is_active = game::villager::KeepingChopping, .resume = ResumeWork<game::villager::KeepChopping>}),
     GOHAN_ITEM(menu::MenuId::DevVillagerDig, menu::Trigger{.run = DigNearby}),
-    GOHAN_ITEM(menu::MenuId::DevVillagerDrop, menu::Patch{.set = DropForPlayer, .is_active = game::villager::DroppingForPlayer}),
+    GOHAN_ITEM(menu::MenuId::DevVillagerDrop, menu::Patch{.set = DropForPlayer, .is_active = game::villager::DroppingForPlayer, .resume = ResumeWork<game::villager::DropForPlayer>}),
     GOHAN_ITEM(menu::MenuId::DevVillagerGather, menu::Trigger{.run = GatherVillagers}),
     GOHAN_ITEM(menu::MenuId::DevVillagerOut, menu::Trigger{.run = SendVillagersOut}),
     GOHAN_ITEM(menu::MenuId::DevVillagerHome, menu::Trigger{.run = SendVillagersHome}),

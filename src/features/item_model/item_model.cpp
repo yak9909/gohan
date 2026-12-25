@@ -193,33 +193,37 @@ int shown_row = -1;
 bool fetching = false, screen_done = false, cancelled = false;
 ui::NativeScreen screen(ScreenOwner, {ui::bottom_screen_lease::Acquire, ui::bottom_screen_lease::Release, ui::bottom_screen_lease::ResourcesReturned});
 
-struct List { unsigned session = 0; bool with_list = false; Assignments list; std::vector<std::string> names; };
+struct List { unsigned session = 0; bool with_list = false; Assignments list; std::string model; std::vector<std::string> names; };
 void ReadNames(List &job) {
     if (job.with_list) job.list = ReadList();
     char folder[96];
-    CTRPluginFramework::Directory directory;
-    if (!core::files::CommonPath(folder, sizeof(folder), Folder) || CTRPluginFramework::Directory::Open(directory, folder, true) != 0) return;
-    directory.ListFiles(job.names);
-    std::erase_if(job.names, [](const std::string &name) { return !Assignments::ValidFile(name); });
-    std::sort(job.names.begin(), job.names.end());
-    if (job.names.size() > catalog::MaxRows - 1) job.names.resize(catalog::MaxRows - 1);
+    if (!core::files::CommonPath(folder, sizeof(folder), Folder)) return;
+    const auto files_in = [](const std::string &path, bool create) {
+        CTRPluginFramework::Directory directory;
+        std::vector<std::string> names;
+        if (CTRPluginFramework::Directory::Open(directory, path, create) == 0) directory.ListFiles(names);
+        return names;
+    };
+    auto common = files_in(folder, true);
+    // ほかのモデルの名前のフォルダは見ない。
+    job.names = Assignments::Choices(job.model, job.model.empty() ? std::vector<std::string>{} : files_in(std::string(folder) + "/" + job.model, false), std::move(common), catalog::MaxRows - 1);
 }
 bool MenuIdle() { return !catalog::Present() && game::clock::MenuIdle(); }
 void OpenList(List &job) {
     if (job.with_list && !loaded) { assignments = std::move(job.list); loaded = true; }
     if (phase != Phase::Listing || job.session != session) return;
     phase = Phase::Off;
-    if (job.names.empty()) { Tell("SDの gohan/common/models に bcres がありません", true); return; }
+    if (job.names.empty()) { Tell(("SDの gohan/common/models と、その中の " + job.model + " に bcres がありません").c_str(), true); return; }
     files = std::move(job.names);
     int selected = -1;
     for (const auto same : swap::SameModel(target)) if (const auto *file = assignments.Find(same))
         if (const auto at = std::find(files.begin(), files.end(), *file); at != files.end()) selected = int(at - files.begin()) + 1;
     std::vector<std::string> rows{Original};
-    for (const auto &name : files) rows.push_back(name.substr(0, name.size() - 6)); // 「.bcres」は出さない
+    for (const auto &name : files) rows.push_back(Assignments::Shown(name));
     if (!catalog::SetRows(std::move(rows), selected) || !screen.Begin({catalog::Request, MenuIdle}, game::clock::Room())) { Tell("今はカタログを開けません", true); return; }
     char name[96] = "", text[160];
     if (!game::items::SharedNames().NameUtf8(target, name, sizeof(name))) name[0] = '\0';
-    std::snprintf(text, sizeof(text), "%04X %s に使うモデルを選びます", unsigned(target), name);
+    std::snprintf(text, sizeof(text), "%04X %s（%s）に使うモデルを選びます", unsigned(target), name, job.model.c_str());
     Tell(text);
     phase = Phase::Opening;
 }
@@ -241,6 +245,7 @@ menu::Result Open() {
     if (!job) return menu::Result::Failed;
     job->session = ++session;
     job->with_list = !loaded;
+    job->model = swap::ModelName(target);
     if (!Submit<List, ReadNames, OpenList>(std::move(job))) return menu::Result::Busy;
     shown_row = -1;
     settle = 0;

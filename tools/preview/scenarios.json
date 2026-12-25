@@ -394,6 +394,7 @@
         {
           "at": 1898,
           "name": "number-048",
+          "both": true,
           "contains": [
             "見本の量",
             "適用で反映"
@@ -402,8 +403,10 @@
         {
           "at": 2100,
           "name": "number",
+          "both": true,
           "contains": [
             "見本の量",
+            "数値入力",
             "適用で反映"
           ]
         }

@@ -1,5 +1,6 @@
 #pragma once
 #include "menu/engine.hpp"
+#include "menu/number_pad.hpp"
 #include "menu/surface.hpp"
 
 // 確認は上画面の中央、値・選択・ボタンの割り当ての枠は右上に出す。
@@ -11,7 +12,7 @@ struct Pointer {
 // 1 フレームぶんの入力。held はボタンの水準（hotkey.hpp の key のビット）。
 struct Input {
     u16 held = 0;
-    Pointer touch;
+    Pointer touch; // 下画面。数字のキーボードだけが使う
 };
 
 // ---- 確認のダイアログ ----
@@ -38,8 +39,9 @@ class Entry {
   public:
     bool Active() const { return active_; }
     // 要求が出たフレームに呼ぶ。held はその時に押されているボタン（押したままの物は新しい入力にしない）。
-    void Begin(const Engine &engine, const Input &input, int screen_width);
-    void End() { active_ = false; }
+    void Begin(const Engine &engine, const Input &input, int screen_width, u32 now);
+    void End(u32 now) { active_ = false; pad_.Close(now); }
+    const NumberPad &Pad() const { return pad_; }
     // 以後、毎フレーム。結果は engine.SubmitUi / CancelUi で返す。
     void Step(Engine &engine, u32 now, const Input &input, bool menu_open);
     void Draw(Surface &surface, float menu_amount, float appear, bool menu_open) const;
@@ -72,6 +74,7 @@ class Entry {
     u32 select_at_ = 0;
     // 数値
     s32 value_ = 0, min_ = 0, max_ = 0, step_ = 1;
+    NumberPad pad_; // 数値と実行の入力。スライダーは十字で動かす
     // 選択
     int index_ = 0, count_ = 0, top_ = 0;
     u32 mask_ = 0;

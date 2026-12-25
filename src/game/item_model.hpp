@@ -21,6 +21,8 @@ bool Supports(std::uint16_t id);
 bool Fits(const Model &model, std::uint16_t id);
 // ゲームが同じファイルのモデルを使うアイテムの番号。スコップなどは 1 つのモデルに番号が 2 つある。
 std::vector<std::uint16_t> SameModel(std::uint16_t id);
+// ゲームの中の、モデルのファイルの名前（scoop・axe など。フォルダと拡張子は無い）。英数字と _ だけ。無ければ ""。
+const char *ModelName(std::uint16_t id);
 // 今のモデルを全部入れ替える。空にすると止める。次に持ち替え・着替え・場面の移動をした時から効く。
 Result Use(std::vector<Model> models);
 bool Active();

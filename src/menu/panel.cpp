@@ -540,6 +540,9 @@ void Panel::DrawFooter(Surface &s, const Engine &e, int dx, bool dialog) {
     } else if (e.InSettingsRows()) {
         // 設定画面の行（5.2）。n変更は出さない。仮のフォルダ（固定中の項目・お気に入り）の中は、一覧と同じ案内になる。
         hint(key::A, "決定"); hint(key::B, "戻る"); hint(key::Start, "閉じる");
+    } else if (kind == UiKind::Number || kind == UiKind::TriggerInput) {
+        // 下画面の数字のキーボード。決定も取消も、キーの 1 つ。
+        hint(key::Left | key::Right, "選ぶ"); hint(key::A, "打つ"); hint(key::B, "取消");
     } else if (kind != UiKind::None) {
         const auto &d = e.Def(e.Ui().item);
         char number[16]; FormatNumber(d.format, d.step > 0 ? d.step : 1, number, sizeof(number));

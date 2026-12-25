@@ -63,8 +63,9 @@ def render_scenario(scenario: dict, inputs: str, directory: Path, executable: Pa
             raster = Raster(resources, settings['raster'])
         drawing = json.loads((target / f'frame-{i}.json').read_text(encoding='utf-8'))
         inactive = 1 if settings['screen'] == 'top' else 0
-        if drawing['screens'][inactive]:
-            raise ValueError('指定していない画面にメニューの描画指示があります')
+        # both: 数字のキーボードのように、もう一方の画面にも描く場面。
+        if bool(drawing['screens'][inactive]) != capture.get('both', False):
+            raise ValueError(f'{scenario["name"]}/{capture["name"]}: 上下の画面の描画指示が、台本の both と合いません')
         if capture.get('empty', False) and any(drawing['screens']):
             raise ValueError(f'{scenario["name"]}/{capture["name"]}: 閉じた画面に描画指示があります')
         texts = [''.join(map(chr, command['text'])) for screen in drawing['screens']

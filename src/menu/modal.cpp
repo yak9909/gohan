@@ -3,6 +3,7 @@
 #include "menu/hotkey.hpp"
 #include "menu/layout.hpp"
 #include "menu/value_text.hpp"
+#include <cstdio>
 
 namespace gohan::menu {
 namespace {
@@ -72,7 +73,7 @@ Rect Entry::Box(bool menu_open) const {
 }
 int Entry::Rows() const { return count_ < kMaxListRows ? count_ : kMaxListRows; }
 
-void Entry::Begin(const Engine &engine, const Input &input, int screen_width) {
+void Entry::Begin(const Engine &engine, const Input &input, int screen_width, u32 now) {
     const UiRequest request = engine.Ui();
     active_ = request.kind != UiKind::None && request.kind != UiKind::Actions &&
               request.kind != UiKind::Reorder && request.kind != UiKind::Settings;
@@ -122,6 +123,7 @@ void Entry::Begin(const Engine &engine, const Input &input, int screen_width) {
     }
     top_ = 0;
     KeepVisible();
+    if (kind_ == UiKind::Number || kind_ == UiKind::TriggerInput) pad_.Open(def_->label, Clamp(value_, min_, max_), min_, max_, DisplayFormat(), now);
 }
 
 void Entry::Finish(Engine &engine, s32 value, u32 now) {
@@ -189,6 +191,13 @@ void Entry::Step(Engine &engine, u32 now, const Input &input, bool /*menu_open*/
 void Entry::StepNumber(Engine &engine, u32 now, const Input &input, u16 pressed) {
     bool repeated[4];
     const unsigned fired = Fired(input.held, pressed, now, repeated);
+    if (pad_.Active()) {
+        const auto answer = pad_.Step(fired, pressed & key::A, pressed & key::B, input.touch.down, input.touch.x, input.touch.y);
+        value_ = pad_.Value();
+        if (answer == NumberPad::Answer::Submit) Finish(engine, value_, now);
+        else if (answer == NumberPad::Answer::Cancel) Cancel(engine);
+        return;
+    }
     const s32 coarse = step_ * (DisplayFormat() == Format::Hex ? 16 : 10);
     if (fired & 1u) SetValue(value_ + coarse);       // 上
     if (fired & 2u) SetValue(value_ - coarse);       // 下
@@ -267,9 +276,10 @@ void Entry::DrawNumber(Surface &s, const Rect &b, float alpha) const {
     const Rect field = Bounds(ca::Entry::Number::Field, b.x, b.y, b.w);
     s.Box(field, "field", Fade(0xFFFFFFFFu, alpha));
     char text[kLineBytes]; FormatNumber(DisplayFormat(), value_, text, sizeof(text));
+    if (pad_.Active()) std::snprintf(text, sizeof(text), pad_.Hex() ? "0x%s" : "%s", pad_.Text()); // 打っている途中の字
     s.Text(b.x + (b.w - s.Measure(text, true)) / 2, b.y + ca::Entry::Number::ValueY, text, Fade(ca::Color::Text, alpha), true);
-    s.Sprite(b.x + ca::Entry::Number::Arrows[0], b.y + ca::Entry::Number::Arrows[2], "arrow_l", Fade(ca::Color::Green, alpha));
-    s.Sprite(b.x + b.w + ca::Entry::Number::Arrows[1], b.y + ca::Entry::Number::Arrows[2], "arrow_r", Fade(ca::Color::Green, alpha));
+    if (!pad_.Active()) s.Sprite(b.x + ca::Entry::Number::Arrows[0], b.y + ca::Entry::Number::Arrows[2], "arrow_l", Fade(ca::Color::Green, alpha));
+    if (!pad_.Active()) s.Sprite(b.x + b.w + ca::Entry::Number::Arrows[1], b.y + ca::Entry::Number::Arrows[2], "arrow_r", Fade(ca::Color::Green, alpha));
     const Rect track = Track(b);
     const float progress = max_ > min_ ? float(value_ - min_) / float(max_ - min_) : 0;
     s.Box(track, "track", Fade(0xFFFFFFFFu, alpha));

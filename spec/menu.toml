@@ -514,7 +514,6 @@ label = "カーソルを出す"
 desc = "今の足元を左上のマスにして出します。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -615,7 +614,7 @@ dev = true
 [[item.item.item]]
 id = "dev.item.pick"
 label = "モデルを選ぶ"
-desc = "「ドロップアイテム」のアイテムに使うモデルを、カタログの画面で選びます。SDカードの luma/plugins/gohan/common/models に入れた bcres が並びます。けっていで使い、もどるで何もせず閉じます。一番上を選ぶと元のモデルに戻ります。"
+desc = "「ドロップアイテム」のアイテムに使うモデルを、カタログの画面で選びます。SDカードの luma/plugins/gohan/common/models に入れた bcres が並びます。その中に scoop や axe などモデルの名前のフォルダを作ると、中の物はそのモデルのアイテムの時だけ並びます。モデルの名前は、開いた時の通知に出ます。けっていで使い、もどるで何もせず閉じます。一番上を選ぶと元のモデルに戻ります。"
 control = "action"
 behavior = "mode"
 group = "editor"
@@ -627,7 +626,6 @@ label = "選んだモデルを使う"
 desc = "「モデルを選ぶ」で決めたモデルを使います。選んだ物はSDカードに残ります。持ち替えたりつけかえたりした時から替わります。使えないモデルは知らせて、元のモデルのままにします。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -653,7 +651,6 @@ label = "メニューの動きを省く"
 desc = "タブ・持ち物・確認の窓などの、出入りの動きをすぐ終わらせます。画面の読み込みの待ちと、キーボードは変わりません。タブの点滅や、短いお知らせも早く消えます。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item]]
@@ -669,7 +666,6 @@ label = "オノとスコップをすぐ当てる"
 desc = "振ってから当たるまでを短くします。通信中は、相手の画面では元の速さに見えます。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -782,7 +778,6 @@ label = "住民を止める"
 desc = "対象の住民をその場に止めます。OFFにすると、普段の動きに戻ります。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -807,7 +802,6 @@ label = "木を切り続けさせる"
 desc = "ONの間、対象の住民が近くの木を切り続けます。近くに切れる木が無くなった住民は、しばらく普段の動きに戻ります。切った木は元に戻りません。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -824,7 +818,6 @@ label = "代わりに落とさせる"
 desc = "ONの間、持ち物から地面に置こうとしたアイテムを、対象の住民が代わりに置きに行きます。持ち物のアイテムは減りません。場所が空いていなければ、近くに置きます。マップエディターの配置も、住民が置きに行きます。木や花は、穴を掘って種や苗をうえます。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -891,7 +884,6 @@ label = "モデルを出す"
 desc = "選んだモデルを足元に出します。大きなモデルは出せないことがあります。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -970,7 +962,6 @@ label = "複製を出す"
 desc = "部屋が変わるか、HHD式スタイル変更を開くと消えます。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item.item]]
@@ -1242,7 +1233,6 @@ label = "部屋を移る間の値を記録"
 desc = "ONにして部屋を移り、OFFにすると、結果をSDのgohan/common/player_switch.txtに書きます。値を見るだけで、ゲームもセーブも変えません。"
 control = "toggle"
 behavior = "state"
-persist = false
 dev = true
 
 [[item.item]]

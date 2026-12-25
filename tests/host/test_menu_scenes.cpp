@@ -129,12 +129,9 @@ void Scenes() {
     rig.engine.DiscardAll();
     rig.engine.RequestClose(rig.now);
     rig.Advance(400);
-    rig.Tap(key::Select);
+    rig.Tap(key::Select); // 前に閉じた時の、値のフォルダの中から始まる
     rig.Advance(400);
-    rig.Tap(key::A);
-    rig.engine.Select(Idx(MenuId::SampleValues));
-    rig.Tap(key::A);
-    rig.Advance(300);
+    assert(rig.engine.Folder() == Idx(MenuId::SampleValues) && !rig.shell.Modal());
     Audit(rig);
     rig.engine.Select(Idx(MenuId::SampleAmount));
     rig.Hold(key::Y);

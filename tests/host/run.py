@@ -223,7 +223,7 @@ def main() -> int:
               'src/menu/persist.cpp', 'src/menu/hotkey.cpp', 'src/menu/notice.cpp', 'src/menu/value_text.cpp', 'src/core/format.cpp']
     run(['tests/host/test_menu_motion.cpp'], 'test_menu_motion')
     # 画面（帯・説明・ダイアログ・入力の枠・通知）。描画先は代役で受ける。
-    screen = ['src/menu/surface.cpp', 'src/menu/notices.cpp', 'src/menu/panel.cpp', 'src/menu/modal.cpp',
+    screen = ['src/menu/surface.cpp', 'src/menu/notices.cpp', 'src/menu/panel.cpp', 'src/menu/modal.cpp', 'src/menu/number_pad.cpp',
               'src/menu/action_list.cpp', 'src/menu/reorder.cpp', 'src/menu/shell.cpp']
     for name, spec, tests in (
             ('test', ['tests/host/fixtures/menu_test.toml'],
