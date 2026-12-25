@@ -4,6 +4,7 @@
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include <3ds.h>
 #include <array>
 
 namespace gohan::game::field_view {
@@ -45,9 +46,11 @@ constexpr unsigned CalcSlot = 0x24;        // 仮想表の中の、毎フレー�
 constexpr std::uint32_t CalcCode = 0x4CEC8, SkySize = 0x4B548; // SkySize: 空の大きさ（float 3 つ）の番地が入っている語
 struct Known { std::uint32_t offset, word; };
 constexpr Known Marks[] = {{CalcCode, 0xE92D4FF0}, {0x4CD4C, 0xE92D4070}, {0x44C1C, 0xED9F1A8A}, {0x44C24, 0xED9F2A8A}, {0x44C34, 0xED9F8A87}, {0x4B3A4, 0xE59F019C}};
-// 地形の区画を描く範囲（注視点からのマス数）: 左右・奥・手前。それぞれ、読む命令は 1 つだけ。
-struct Distance { std::uint32_t offset; float tiles; };
-constexpr Distance Land[] = {{0x44E4C, 7}, {0x44E54, 8}, {0x44E58, 3}};
+// 地形の区画を描く範囲は、注視点から左右 7・奥 8・手前 3 マス。モジュールのコードは書き込めないので、範囲の角を区画の番号に直す
+// 本体の関数の方を替え、モジュールのこの 2 か所から呼ばれた時だけ、角を外へずらす。
+constexpr std::uint32_t FarLeft = 0x44CD0, NearRight = 0x44CE0; // 呼んだ後に戻る所
+constexpr float Tile = 32, Side = 7 * Tile, Back = 8 * Tile, Front = 3 * Tile;
+constexpr int AcreSize = 512;
 constexpr float SkyMargin = 1.05f; // 空は、映る幅より少し大きくする
 // 上画面の 3D の命令を貯める所。2 面あり、1 面の大きさは決まっている。使った量は面ごとに +8。
 constexpr Address SceneLists = 0x009C30B0;
@@ -55,7 +58,7 @@ constexpr unsigned SceneListStride = 20, SceneListBytes = 8;
 constexpr std::uint32_t SceneListRoom = 0x96000;
 Reach reach;
 Address module = 0;
-float item_reach = 1; // GohanFieldRange が読む
+float item_reach = 1; // GohanFieldRange と GohanAcreOf が読む
 
 Address OutdoorModule() {
     const Address manager = Word(Background);
@@ -68,11 +71,17 @@ Address OutdoorModule() {
     for (const auto &m : Marks) if (!memory::Readable(base + m.offset, 4) || Word(base + m.offset) != m.word) return 0;
     return base;
 }
+// 書き込めない所に書くと、ゲームごと止まる。
+bool Writable(Address at) {
+    MemInfo info{};
+    PageInfo page{};
+    return R_SUCCEEDED(svcQueryMemory(&info, &page, at)) && (info.perm & MEMPERM_WRITE);
+}
 void PutReal(Address at, float value) {
     std::uint32_t word;
     static_assert(sizeof(word) == sizeof(value));
     __builtin_memcpy(&word, &value, 4);
-    if (Word(at) == word || !NativePatchMemory().write(at, word)) return;
+    if (Word(at) == word || !Writable(at) || !NativePatchMemory().write(at, word)) return;
     NativePatchMemory().sync(at, 4);
 }
 // マスの物を作る・消す範囲を決めるゲームの関数の代わり。計算は同じで、幅だけを item_reach 倍にする。
@@ -88,10 +97,24 @@ extern "C" int GohanFieldRange(std::int32_t *range, const float *centre, float s
     __builtin_memcpy(&range[4], &slope, 4);
     return depth;
 }
+// 位置から区画の番号を出すゲームの関数の代わり。計算は同じ。
+extern "C" void GohanAcreOf(std::int32_t *column, std::int32_t *row, const float *position) {
+    const Address back_to = reinterpret_cast<Address>(__builtin_return_address(0));
+    float x = position[0], z = position[2];
+    if (module && item_reach > 1) {
+        const float more = item_reach - 1;
+        if (back_to == module + FarLeft) { x -= Side * more; z -= Back * more; }
+        else if (back_to == module + NearRight) { x += Side * more; z += Front * more; }
+    }
+    const auto acre = [](float v) { return int(v) / AcreSize - (v < 0 ? 1 : 0); };
+    *column = acre(x);
+    *row = acre(z);
+}
 // 関数の先頭を「次の語の番地へ飛ぶ」に替える。
-const PatchWord range_words[] = {{0x005940F8, std::uint32_t(reinterpret_cast<Address>(GohanFieldRange)), 0x28D43CDB}, {0x005940F4, 0xE51FF004, 0xF83B0570}}; // ldr pc, [pc, #-4]
+const PatchWord range_words[] = {{0x005940F8, std::uint32_t(reinterpret_cast<Address>(GohanFieldRange)), 0x28D43CDB}, {0x005940F4, 0xE51FF004, 0xF83B0570}, // ldr pc, [pc, #-4]
+                                 {0x00307450, std::uint32_t(reinterpret_cast<Address>(GohanAcreOf)), 0x10997A3B}, {0x0030744C, 0xE51FF004, 0x2F862E7F}};
 PatchSet range_patch(NativePatchMemory(), range_words);
-constexpr CodeCheck RangeCheck[] = {{0x005940FC, 172, 0x0DE1A4D2}};
+constexpr CodeCheck RangeCheck[] = {{0x005940FC, 172, 0x0DE1A4D2}, {0x00307454, 132, 0x1E195937}};
 bool range_ready = false;
 
 bool Outdoors() {
@@ -127,7 +150,6 @@ void Widen(float width) {
     for (unsigned i = 0; i < 2; ++i) used = std::max(used, Word(SceneLists + SceneListStride * i + SceneListBytes));
     if (width <= 1) reach.Restart();
     const float k = width <= 1 ? 1 : reach.Step(width, used, SceneListRoom);
-    for (const auto &land : Land) PutReal(now + land.offset, land.tiles * k);
     if (const Address size = Word(now + SkySize); !(size & 3) && memory::Readable(size, 12)) {
         const float sky = width <= 1 ? 1 : width * SkyMargin;
         PutReal(size, sky);
