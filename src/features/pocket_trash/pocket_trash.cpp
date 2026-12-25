@@ -51,13 +51,14 @@ void Step() {
                                   {down(button::A), down(button::B), down(button::Up), down(button::Down), down(button::Left),
                                    down(button::Right)},
                                   pad.touching, pad.x, pad.y});
+    if (out.started) menu::PostText(Title, "捨てるものを選んで、ゴミ箱を押してください。Bでやめます");
     if (out.build_failed)
         menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
     // 確認の間はゲームの入力を全部止める。開いた時の指は、離すまでゲームへ渡さない。
     if (out.choosing && !was_choosing) touch_capture = true;
     was_choosing = out.choosing;
     if (!pad.touching) touch_capture = false;
-    block::Global().Set(input_owner, {out.choosing ? block::group::Everything : touch_capture ? block::part::Touch : 0, 0});
+    block::Global().Set(input_owner, {out.choosing ? block::group::Everything : (touch_capture ? block::part::Touch : 0) | (out.selecting ? block::part::B : 0), 0});
 }
 menu::Result Set(bool on) {
     if (!ready) return menu::Result::Unsupported;

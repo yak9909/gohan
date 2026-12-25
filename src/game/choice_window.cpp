@@ -148,16 +148,24 @@ constexpr std::uint32_t CancelSound = 0x01000392;
 constexpr float ConfirmAnchor = 20.0f;
 } // namespace
 bool ConfirmChoice::Open(float x, float y, const char16_t *action, std::uint32_t sound) {
-    if (Busy() || !action || !action[0]) return false;
-    action_ = action; sound_ = sound; x_ = x; y_ = y;
+    const ChoiceWindow::Row rows[] = {{action, sound}, {u"やめる", CancelSound}};
+    return Open(x, y, rows, 1);
+}
+bool ConfirmChoice::Open(float x, float y, std::span<const ChoiceWindow::Row> rows, unsigned cancel) {
+    if (Busy() || rows.empty() || rows.size() > MaxRows || cancel >= rows.size()) return false;
+    for (const auto &row : rows) if (!row.text || !row.text[0]) return false;
+    count_ = 0;
+    for (const auto &row : rows) rows_[count_++] = row;
+    cancel_ = row_ = cancel; x_ = x; y_ = y;
     wanted_ = true; opened_ = shown_ = false; wait_ = 0;
     result_ = Result::None;
     return true;
 }
 void ConfirmChoice::Step(bool valid, const ChoiceWindow::Keys &keys, bool touching, int tx, int ty) {
     if (!Busy()) return;
-    const auto cancel = [this] { if (wanted_) result_ = Result::No; wanted_ = false; window_.Close(); };
-    if (!valid) { cancel(); result_ = Result::No; }
+    const auto refuse = [this] { row_ = cancel_; result_ = Result::No; };
+    const auto cancel = [&] { if (wanted_) refuse(); wanted_ = false; window_.Close(); };
+    if (!valid) { cancel(); refuse(); }
     if (wanted_ && !opened_) {
         bool ready = window_.Built();
         if (!ready) {
@@ -170,8 +178,7 @@ void ConfirmChoice::Step(bool valid, const ChoiceWindow::Keys &keys, bool touchi
         }
         if (!ready) { if (++wait_ > ConfirmWait) cancel(); }
         else {
-            const ChoiceWindow::Row rows[] = {{action_, sound_}, {u"やめる", CancelSound}};
-            opened_ = window_.Open(rows, 1, x_, y_, ConfirmAnchor, keys);
+            opened_ = window_.Open({rows_, count_}, int(cancel_), x_, y_, ConfirmAnchor, keys);
             if (!opened_) cancel();
             touch_ = {};
             touch_blocked_ = touching; // 開いた時の指は、離してから使う
@@ -185,13 +192,13 @@ void ConfirmChoice::Step(bool valid, const ChoiceWindow::Keys &keys, bool touchi
         touch_.Step(tx, ty, touching && !touch_blocked_);
         window_.Step(keys, &touch_);
         LinkLowerLayout(window_.Layout());
-        if (const int row = window_.TakeDecision(); row >= 0 && wanted_) { result_ = row == 0 ? Result::Yes : Result::No; wanted_ = false; }
+        if (const int row = window_.TakeDecision(); row >= 0 && wanted_) { row_ = unsigned(row); result_ = row == 0 ? Result::Yes : Result::No; wanted_ = false; }
         wait_ = 0;
         return;
     }
     if (wanted_ && !shown_ && ++wait_ <= ConfirmWait) return; // 開き始めるのを待つ
     // 取消・窓の外のタッチは行を渡さずに閉じ終わる。
-    if (wanted_) { result_ = Result::No; wanted_ = false; }
+    if (wanted_) { refuse(); wanted_ = false; }
     if (window_.Loading() && !window_.LoadStep()) return; // 読み込み係が書く先を残す。読み終えたら壊す
     retiring_ = true;
     if (++wait_ < ConfirmRetire) return; // 描くのをやめてから数フレーム後に壊す

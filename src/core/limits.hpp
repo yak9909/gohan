@@ -8,8 +8,8 @@ inline constexpr std::size_t FrameSteps = 40;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
 // P6a の持ち物の選択肢で 16 本。P6b のチャットコマンドで 17 本。P7a の持ち物のゴミ箱で 18 本。
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。P7d の内装と複製で 21 本。
-// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 28 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 33 本。
-inline constexpr std::size_t RegisteredFrameSteps = 33;
+// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。
+inline constexpr std::size_t RegisteredFrameSteps = 34;
 // CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、アイテム保護 1、しずえ 1、カタログのドラッグ 1、
 // 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 3、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1、P8b のプレイヤーの複製 1、P9b のキーの更新 1 で 28 本。開発版だけの住民の項目 4 で 32 本。4 本の余り。
 inline constexpr std::size_t GameHooks = 36;
@@ -30,7 +30,7 @@ inline constexpr std::size_t ReadableRegions = 32;
 static_assert(RegisteredFrameSteps <= FrameSteps);
 inline constexpr std::size_t StatusText = 4096;
 // 入力の遮断。所有者の枠は内蔵の SELECT 用も含む。
-inline constexpr std::size_t InputBlockOwners = 18;
+inline constexpr std::size_t InputBlockOwners = 20;
 inline constexpr unsigned InputDeferWindowMs = 300;
 // メニュー（src/menu/）。項目数は codegen の上限と同じにする。
 inline constexpr std::size_t MenuItems = 192;

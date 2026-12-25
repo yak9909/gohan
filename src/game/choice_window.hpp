@@ -9,7 +9,7 @@ namespace gohan::game {
 // 組み立ては 1 フレームに 1 段。全部ゲームのスレッドで触る。
 class ChoiceWindow {
   public:
-    static constexpr unsigned RowSlots = 6, RowChars = 8;
+    static constexpr unsigned RowSlots = 6, RowChars = 10;
     struct Row { const char16_t *text; std::uint32_t sound; };
     // 窓へ渡すボタン（押している物）。
     struct Keys { bool a = false, b = false, up = false, down = false, left = false, right = false; };
@@ -55,26 +55,30 @@ class ChoiceWindow {
 void LinkLowerLayout(generated::SsysMaLayoutNode *);
 void UnlinkLayout(generated::SsysMaLayoutNode *);
 
-// 「〈動作〉／やめる」の二択。出す時だけ窓を作り、閉じ終わったら返す。
+// 「〈動作〉／やめる」の二択と、3 行までの選択。出す時だけ窓を作り、閉じ終わったら返す。
 class ConfirmChoice {
   public:
     enum class Result { None, Yes, No };
-    // action は 8 字まで。前の物が片付いていなければ false。
+    static constexpr unsigned MaxRows = 3;
+    // action は 10 字まで。前の物が片付いていなければ false。
     bool Open(float x, float y, const char16_t *action, std::uint32_t sound);
+    // cancel: B・窓の外を触れた時に選んだ事にする行。文字は、窓が閉じるまで生きている物を渡す。
+    bool Open(float x, float y, std::span<const ChoiceWindow::Row> rows, unsigned cancel);
     bool Busy() const { return wanted_ || window_.Loading() || window_.Built() || retiring_; }
     // 窓が出る前に取消になり、読み込みの終わりだけを待っている。
     bool Discarding() const { return !wanted_ && window_.Loading(); }
     // 毎フレーム。valid が偽になったら取消にして閉じる。touching・tx・ty は下画面の画素。
     void Step(bool valid, const ChoiceWindow::Keys &keys, bool touching, int tx, int ty);
-    Result TakeResult() { const auto r = result_; result_ = Result::None; return r; }
+    Result TakeResult() { const auto r = result_; result_ = Result::None; return r; } // Yes は 1 行目
+    unsigned Row() const { return row_; } // 決まった行。取消なら cancel の行
     // 読み込みの途中なら窓の器を残す（読み込み係が書く先をなくさない）。
     void Shutdown();
 
   private:
     ChoiceWindow window_;
     NativeTouch touch_;
-    const char16_t *action_ = nullptr;
-    std::uint32_t sound_ = 0;
+    ChoiceWindow::Row rows_[MaxRows]{};
+    unsigned count_ = 0, cancel_ = 0, row_ = 0;
     float x_ = 0, y_ = 0;
     unsigned wait_ = 0;
     bool wanted_ = false, opened_ = false, shown_ = false, retiring_ = false, touch_blocked_ = false;
