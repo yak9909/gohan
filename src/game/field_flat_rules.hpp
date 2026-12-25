@@ -29,6 +29,17 @@ inline void Unroll(const Curve &c, float *position, float *normal, float *tangen
 class Sheet {
   public:
     Sheet(std::uint8_t *data, std::uint32_t size) : data_(data), size_(size) {}
+    // 全部の頂点が、丸みの半径より外にあるか。橋だけは、モデルが村の丸みに乗った高さで作ってある（普通の建物は 0 から始まる）。
+    bool OnShell(const Curve &curve) {
+        if (!Usable(curve) || size_ < HeaderBytes || Word(0) != 0x58464743 || Word(FileSize) > size_ || Done()) return false;
+        bool on = true;
+        const unsigned count = Walk([&](std::uint8_t *vertex, const Layout &) {
+            float p[3];
+            std::memcpy(p, vertex, 12);
+            on = on && p[1] > 0 && p[1] * p[1] + p[2] * p[2] > curve.radius * curve.radius;
+        });
+        return count && on;
+    }
     bool Done() const { return size_ >= HeaderBytes && (Word(Revision) & Mark); }
     unsigned Flatten(const Curve &curve) {
         if (!Usable(curve) || size_ < HeaderBytes || Word(0) != 0x58464743 || Word(FileSize) > size_ || Done()) return 0; // "CGFX"

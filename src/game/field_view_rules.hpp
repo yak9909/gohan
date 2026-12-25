@@ -50,9 +50,11 @@ struct View {
     float radius = 0, degrees = 0;        // 丸みの半径と、奥行き 1 あたりの角度。平らなら 0
 };
 struct Cover { float side = 0, back = 0, front = 0, near_side = 0; }; // near_side: 一番手前の所での左右
-inline Cover CoverOf(const View &view, float angle, float aspect) {
-    constexpr float Step = 16, Far = 1750, Reach = 60 * 32;
-    constexpr float Heights[] = {0, 64}; // 地面と、木や置いた物の高さ
+inline constexpr float Tile = 32, Farthest = 60 * Tile;
+// tall: 木や置いた物の高さまで入れる。limit: 奥はここまで（近い所だけを、欠けなく出す時に使う）。
+inline Cover CoverOf(const View &view, float angle, float aspect, bool tall = true, float limit = Farthest) {
+    constexpr float Step = 16, Far = 1750;
+    constexpr float Heights[] = {0, 64};
     Cover out;
     if (!Safe(angle)) return out;
     struct Point { float y, z; };
@@ -68,16 +70,18 @@ inline Cover CoverOf(const View &view, float angle, float aspect) {
     if (!(length > 1)) return out;
     forward = {forward.y / length, forward.z / length};
     const float slope = std::tan(angle / 2);
-    float nearest = -Reach;
-    for (const float height : Heights) for (float z = -Reach; z <= Reach; z += Step) {
+    // 丸い地面の地平線: 目から地平線までと、地平線からその高さの物の頭までの角。元のカメラで計算すると、ゲームの元の範囲と合う。
+    const float eye_height = view.radius + view.eye_y, floor = view.radius + view.ground;
+    if (round && eye_height <= floor) return out;
+    const float eye_angle = view.eye_z * view.degrees * RadiansPerDegree, horizon = round ? std::acos(floor / eye_height) : 0;
+    float nearest = -Farthest;
+    for (const float height : Heights) for (float z = -std::min(limit, Farthest); z <= Farthest; z += Step) {
+        if (height && !tall) break;
+        if (round && std::fabs(z * view.degrees * RadiansPerDegree - eye_angle) > horizon + std::acos(floor / (floor + height))) continue;
         const Point p = place(view.ground + height, z);
         const Point ray{p.y - eye.y, p.z - eye.z};
         const float depth = ray.y * forward.y + ray.z * forward.z, up = ray.z * forward.y - ray.y * forward.z;
         if (depth < 1 || depth > Far || std::fabs(up) > slope * depth) continue;
-        if (round && !height) { // 丸い地面の向こう側は見えない
-            const float a = z * view.degrees * RadiansPerDegree;
-            if (std::fabs(a) > 1.5f || ray.y * std::cos(a) + ray.z * std::sin(a) >= 0) continue;
-        } else if (round && std::fabs(z * view.degrees) > 90) continue;
         const float side = slope * aspect * depth;
         out.side = std::max(out.side, side);
         out.back = std::max(out.back, -z);
@@ -86,35 +90,41 @@ inline Cover CoverOf(const View &view, float angle, float aspect) {
     }
     return out;
 }
-// 元の範囲に足す分。元の画角で計算した広さとの差を使うので、ゲームが元から取っている余裕は、そのまま残る。
-struct Extra { float left = 0, right = 0, back = 0, front = 0, cut = 0; }; // cut: 手前ほど左右を狭める分（マス）
-// now・angle: 今のカメラと画角。base・original: ゲームの元のカメラと画角。yaw: 今のカメラの向き。
-inline Extra ExtraOf(const View &now, float angle, float yaw, const View &base, float original, float aspect) {
-    static constexpr float Tile = 32, Most = 40 * Tile, OriginalCut = 4.5f, Straight = 0.02f;
-    const Cover wide = CoverOf(now, angle, aspect), normal = CoverOf(base, original, aspect);
-    if (!(normal.side > 0)) return {}; // カメラの値がおかしい
-    const auto more = [](float a, float b) { return std::clamp(a - b, 0.0f, Most); };
+// ゲームの元の範囲。cut: 一番手前の列で左右を狭めるマス数。
+struct Range { float side, back, front, cut; };
+inline constexpr Range Things{8.15f * Tile, 13.8f * Tile, 1.9f * Tile, 4.5f}, Land{7 * Tile, 8 * Tile, 3 * Tile, 0};
+// 元の範囲に足す分。画面に入る所に、少しの余裕を付けて、足りない分だけ。
+struct Extra { float left = 0, right = 0, back = 0, front = 0, cut = 0; };
+inline Extra ExtraOf(const View &view, float angle, float yaw, float aspect, const Range &range, float limit = Farthest) {
+    constexpr float Margin = 1.5f * Tile, Straight = 0.02f;
+    const Cover cover = CoverOf(view, angle, aspect, range.cut > 0, limit);
+    if (!(cover.side > 0)) return {}; // カメラの値がおかしい
+    const auto more = [](float need, float have) { return std::clamp(need + 1.5f * Tile - have, 0.0f, Farthest); };
     if (std::fabs(yaw) < Straight) {
-        const float side = more(wide.side, normal.side);
-        return {side, side, more(wide.back, normal.back), more(wide.front, normal.front), std::max((side - more(wide.near_side, normal.near_side)) / Tile, -OriginalCut)};
+        const float side = more(cover.side, range.side);
+        const float cut = std::max(0.0f, (range.side + side - cover.near_side - Margin) / Tile);
+        return {side, side, more(cover.back, range.back), more(cover.front, range.front), std::min(cut, range.cut + side / Tile) - range.cut};
     }
     // 回した時は、台形の 4 つの角を回して、それを囲む四角にする。手前で狭める形は使えない。
     const float s = std::sin(yaw), c = std::cos(yaw);
     float left = 0, right = 0, back = 0, front = 0;
-    const float corners[4][2] = {{wide.near_side, wide.front}, {-wide.near_side, wide.front}, {wide.side, -wide.back}, {-wide.side, -wide.back}};
+    const float corners[4][2] = {{cover.near_side, cover.front}, {-cover.near_side, cover.front}, {cover.side, -cover.back}, {-cover.side, -cover.back}};
     for (const auto &corner : corners) {
         const float x = corner[0] * c + corner[1] * s, z = corner[1] * c - corner[0] * s;
         left = std::max(left, -x); right = std::max(right, x);
         back = std::max(back, -z); front = std::max(front, z);
     }
-    return {more(left, normal.side), more(right, normal.side), more(back, normal.back), more(front, normal.front), -OriginalCut};
+    return {more(left, range.side), more(right, range.side), more(back, range.back), more(front, range.front), -range.cut};
 }
-// 足す分をどこまで使うか（1 = 使わない、2 = 全部）。少しずつ広げ、描画の命令の置き場が埋まりそうになったら縮める。
-// 置き場があふれると、ゲームは確かめずに書き、GPU が止まる。
+// 奥をどこまで出すか。now は Reach の値（1〜2）。左右と手前は、出す所までを欠けなく覆うように、上で計算し直す。
+inline float LimitOf(float now, const Range &range) { return range.back + (now - 1) * (Farthest - range.back); }
+inline float WantOf(float back, const Range &range) { return 1 + std::clamp((back - range.back) / (Farthest - range.back), 0.0f, 1.0f); }
+// 奥をどこまで出すか（1 = 元の範囲、2 = いちばん遠く）。少しずつ伸ばし、置き場が埋まりそうになったら、奥から縮める。
+// 描画の命令の置き場があふれると、ゲームは確かめずに書き、GPU が止まる。物の置き場が尽きると、足元の物も出なくなる。
 class Reach {
   public:
-    static constexpr float Most = 2, Grow = 0.02f, Shrink = 0.1f;
-    static constexpr std::uint32_t High = 80, Low = 65; // 置き場の何 % で縮めるか・広げてよいか
+    static constexpr float Most = 2, Grow = 0.02f, Shrink = 0.05f, Relax = 0.002f;
+    static constexpr std::uint32_t High = 80, Low = 65, Spare = 50; // 置き場の何 % で縮めるか・伸ばしてよいか・上限を緩めるか
     static constexpr unsigned Settle = 30;              // 縮めた後、物が消えて量が減るまで待つフレーム
     void Restart() { *this = Reach{}; }                 // 場面が変わった・OFF にした
     float Now() const { return now_; }
@@ -125,9 +135,9 @@ class Reach {
         const auto percent = room ? std::uint64_t(used) * 100 / room : 100;
         if (percent >= High && !wait_ && now_ > 1) {
             now_ = std::max(1.0f, now_ - Shrink);
-            top_ = now_; // この場面では、もうここより広げない
+            top_ = now_; // 空くまでは、ここより伸ばさない
             wait_ = Settle;
-        }
+        } else if (percent < Spare) top_ = std::min(Most, top_ + Relax);
         const float to = std::min(want, top_);
         if (now_ > to) now_ = to;
         else if (percent < Low && !wait_) now_ = std::min(to, now_ + Grow);

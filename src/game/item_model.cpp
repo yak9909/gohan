@@ -115,9 +115,11 @@ const PatchWord words[] = {{0x008E98C8, Entry<Accessory, true>(), 0xC7044453}, {
                            {0x008F3224, Entry<Tool, true>(), 0x0448728A}, {0x008F3228, Entry<Tool, false>(), 0xDFD595A0}};
 PatchSet patches(NativePatchMemory(), words);
 
+void (*placed)(Address holder) = nullptr;
 // 部品ごとの VRAM は数 KB しか無く、ゲームは足りない時を調べずに書き込む。渡した物は、読んだ場所のまま使わせる。
 __attribute__((noinline)) int Place(Address holder, unsigned images, unsigned vertices, unsigned indices) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (placed) placed(holder);
     const auto data = At<const std::uint32_t>(holder, 8);
     if (data && std::any_of(std::begin(given), std::end(given), [&](const Given &g) { return g.data == data && g.request == holder + Request; })) {
         constexpr unsigned InPlace = 0x10000;
@@ -178,6 +180,7 @@ std::vector<std::uint16_t> SameModel(std::uint16_t id) {
         if (const auto other = std::uint16_t(FirstModel + i); other != id && !std::strcmp(ModelName(other), name)) out.push_back(other);
     return out;
 }
+void SetPlaced(void (*before)(Address)) { placed = before; }
 Result Wire() {
     wired = VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
     return wired ? Result::Ok : Result::Unsupported;
