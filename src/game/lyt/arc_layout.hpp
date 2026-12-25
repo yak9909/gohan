@@ -83,8 +83,9 @@ bool MirrorPane(const generated::NwLytPane *src, generated::NwLytPane *dst, Pane
 bool MirrorPane(const generated::NwLytTextBox *src, generated::NwLytTextBox *dst, PaneLog *borrowed = nullptr);
 bool SetTexture(generated::NwLytPicture *, Arc &, const char *name);
 void SetUv(generated::NwLytPicture *, unsigned set, const float (&uv)[4][2]); // 絵の set 枚目の、4 隅の座標
-// ゲームの線形ヒープにある正方形の絵（ETC1A4、size 画素角）を貼る。
-bool SetTexture(generated::NwLytPicture *, const void *pixels, unsigned size);
+// ゲームの線形ヒープにある正方形の絵（size 画素角）を、写さずに直接貼る。書き換えて届かせれば、そのまま見た目が変わる。
+// format は BCLIM の形式の番号（既定は ETC1A4）。Arc の絵は、登録した時に VRAM へ写した物が使われるので、書き換えても変わらない。
+bool SetTexture(generated::NwLytPicture *, const void *pixels, unsigned size, unsigned format = 11);
 // 文字箱の書体で測った文字列の幅（折り返し無し）。
 float TextWidth(const generated::NwLytTextBox *, const std::uint16_t *text, unsigned length);
 } // namespace gohan::game::lyt

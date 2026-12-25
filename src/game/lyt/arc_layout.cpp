@@ -257,9 +257,8 @@ void SetUv(NwLytPicture *picture, unsigned set, const float (&uv)[4][2]) {
     std::memcpy(picture->tex_coords[set].coordinates, uv, sizeof(uv));
     picture->uv_calculated = 0;
 }
-bool SetTexture(NwLytPicture *picture, const void *pixels, unsigned size) {
+bool SetTexture(NwLytPicture *picture, const void *pixels, unsigned size, unsigned format) {
     constexpr std::uintptr_t LinearHeap = 0x30000000, LinearEnd = 0x40000000, ToPhysical = 0x10000000;
-    constexpr unsigned Etc1A4 = 11;
     const auto address = reinterpret_cast<std::uintptr_t>(pixels);
     if (!picture || !picture->material || address < LinearHeap || address >= LinearEnd) return false;
     auto *mat = picture->material;
@@ -268,7 +267,7 @@ bool SetTexture(NwLytPicture *picture, const void *pixels, unsigned size) {
     std::memset(texture->unk_0, 0, sizeof(texture->unk_0));
     texture->texture_address = unsigned(address - ToPhysical);
     texture->image_width = texture->image_height = texture->texture_width = texture->texture_height = std::uint16_t(size);
-    texture->sampler_bits = (texture->sampler_bits & ~0xF00u) | Etc1A4 << 8;
+    texture->sampler_bits = (texture->sampler_bits & ~0xF00u) | (format << 8 & 0xF00u);
     CALL(nwlyt_TexMap_UpdateGpuRegs)(texture);
     mat->flags &= ~4u;
     return true;

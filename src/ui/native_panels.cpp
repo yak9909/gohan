@@ -13,6 +13,8 @@ StylePanel style;
 #ifdef GOHAN_DEV
 TerrainPanel terrain;
 bool CleanTerrain() { return terrain.Cleanup(); }
+GrassPanel grass;
+bool CleanGrass() { return grass.Cleanup(); }
 #endif
 core::input_block::Owner input_owner;
 bool wired = false;
@@ -35,6 +37,7 @@ void Step() {
     style.Step(state);
 #ifdef GOHAN_DEV
     terrain.Step(state);
+    grass.Step(state);
 #endif
     core::input_block::Global().Set(input_owner, {catalog.Drained() ? 0u : core::input_block::group::Everything, 0});
 }
@@ -46,6 +49,7 @@ MapPanel &Map() { return map; }
 StylePanel &Style() { return style; }
 #ifdef GOHAN_DEV
 TerrainPanel &Terrain() { return terrain; }
+GrassPanel &Grass() { return grass; }
 #endif
 bool LeaseOnly(bool shown) {
     if (shown) return bottom_screen_lease::Acquire(4);
@@ -59,7 +63,7 @@ bool Wire() {
         !bottom_screen_lease::ConfigureCleanup(3, CleanMap) ||
         !bottom_screen_lease::ConfigureCleanup(6, CleanStyle)) return false;
 #ifdef GOHAN_DEV
-    if (!bottom_screen_lease::ConfigureCleanup(8, CleanTerrain)) return false;
+    if (!bottom_screen_lease::ConfigureCleanup(8, CleanTerrain) || !bottom_screen_lease::ConfigureCleanup(9, CleanGrass)) return false;
 #endif
     if (!game::CatalogContent::Wire()) return false;
     if (!bottom_screen_lease::Wire()) { game::CatalogContent::Shutdown(); return false; }
@@ -78,10 +82,11 @@ bool Shutdown() {
     catalog.Stop(); labels.Stop(); map.Stop(); style.Stop();
 #ifdef GOHAN_DEV
     terrain.Stop();
+    grass.Stop();
 #endif
     const bool drained = bottom_screen_lease::Shutdown();
 #ifdef GOHAN_DEV
-    if (!terrain.Drained()) return false;
+    if (!terrain.Drained() || !grass.Drained()) return false;
 #endif
     if (!drained || !catalog.Drained() || !labels.Drained() || !map.Drained() || !style.Drained()) return false;
     game::CatalogContent::Shutdown();

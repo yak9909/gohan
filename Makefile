@@ -59,6 +59,11 @@ $(GEN)/menu_ids.hpp $(GEN)/menu_table.cpp docs/menu.md &: spec/menu.toml tools/g
 $(GEN)/terrain_layout.hpp: tools/gohan_tools/codegen/terrain_layout.py
 	$(PYTHON) $< --out $@
 $(OBJDIR)/src/game/terrain_assets.o $(OBJDIR)/src/game/terrain_board.o: $(GEN)/terrain_layout.hpp
+# 草エディターの下画面のレイアウト。
+$(GEN)/grass_layout.hpp: tools/gohan_tools/codegen/grass_layout.py tools/gohan_tools/codegen/terrain_layout.py
+	$(PYTHON) $< --out $@
+$(OBJDIR)/src/game/grass_assets.o $(OBJDIR)/src/game/grass_board.o $(OBJDIR)/src/features/grass/editor.o: $(GEN)/grass_layout.hpp
+$(OBJDIR)/src/game/grass_assets.o: $(GEN)/terrain_layout.hpp
 # モデルを選ぶカタログに重ねる物のレイアウト。
 $(GEN)/turn_layout.hpp: tools/gohan_tools/codegen/turn_layout.py tools/gohan_tools/codegen/terrain_layout.py
 	$(PYTHON) $< --out $@

@@ -763,6 +763,15 @@ control = "folder"
 dev = true
 
 [[item.item.item]]
+id = "dev.grass.editor"
+label = "草エディター"
+desc = "下画面の地図に描いて、村の草の濃さを変えます。「けってい」で村に反映します。描いた所は重ねるほど濃く（けすは薄く）なります。十字キーで見る所を動かし、Yで戻します。Xで1つ戻し、長押しで全部戻します。スライドパッドで歩けます。"
+control = "action"
+behavior = "mode"
+group = "editor"
+dev = true
+
+[[item.item.item]]
 id = "dev.grass.value"
 label = "濃さ"
 desc = "0は土、255は満ちた草です。草の生え方が決まっている地面では、その上限までになります。"
