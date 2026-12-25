@@ -6,6 +6,7 @@
 #include "features/pocket_trash/pocket_trash.hpp"
 #include "features/chat/chat_commands.hpp"
 #include "features/drop_item/drop_item.hpp"
+#include "features/item_pick/item_pick.hpp"
 #include "features/kanji/kanji.hpp"
 #include "core/feature.hpp"
 #include "features/menu_screen/menu_screen.hpp"
@@ -124,6 +125,7 @@ int main() {
     features.Add(gohan::features::hidden_items::Feature());
     features.Add(gohan::features::inventory_options::Feature());
     features.Add(gohan::features::pocket_trash::Feature());
+    features.Add(gohan::features::item_pick::Feature()); // pocket_trash の後
     features.Add(gohan::features::hhd_style::Feature());
     features.Add(gohan::features::room_camera::Feature());
     features.Add(gohan::features::room_decorate::Feature());
@@ -154,7 +156,7 @@ int main() {
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings()}) {
+                          gohan::features::player_switch::Bindings(), gohan::features::item_pick::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV
