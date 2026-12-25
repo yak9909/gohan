@@ -2,7 +2,6 @@
 #include "game/heap.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/write_log.hpp"
-#include <array>
 #include <cstring>
 
 namespace gohan::game {
@@ -111,14 +110,18 @@ void ChoiceWindow::Step(const Keys &keys, const NativeTouch *touch) {
         hold_[i] = c + 1;
     }
     previous_ = held;
-    const auto menu = *reinterpret_cast<const std::uintptr_t *>(g_BsMenuMgr_addr);
-    {
-        WriteLog<3> log;
-        if (menu && (touch || trigger || repeat)) {
+    if (touch) {
+        // 行はタッチの状態で、窓の外はコントローラーの「画面を押した瞬間」で決まる。両方渡さないと、外を触っても閉じない。
+        NativeInputInjection inject;
+        inject.Begin(*touch, trigger, repeat);
+        CALL(ItemSelectWindow_Update)(Window());
+    } else {
+        const auto menu = *reinterpret_cast<const std::uintptr_t *>(g_BsMenuMgr_addr);
+        WriteLog<2> log;
+        if (menu && (trigger || repeat)) {
             log.Write(reinterpret_cast<std::uint32_t *>(menu + MenuPadTrigger), trigger);
             log.Write(reinterpret_cast<std::uint32_t *>(menu + MenuPadRepeat), repeat);
         }
-        if (touch) log.Write(reinterpret_cast<std::array<std::uint8_t, 40> *>(g_TouchState_addr), EncodeNativeTouch(*touch));
         CALL(ItemSelectWindow_Update)(Window());
         log.Restore();
     }

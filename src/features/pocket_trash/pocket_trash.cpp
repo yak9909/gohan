@@ -23,7 +23,7 @@ bool ready = false, running = false;
 core::AskGate gate;
 bool tell = false;
 block::Owner input_owner;
-bool touch_capture = false, was_choosing = false;
+bool touch_capture = false;
 
 void Step() {
     using State = game::SdFile::State;
@@ -54,9 +54,8 @@ void Step() {
     if (out.refused) menu::PostText(Title, "今は選べません。持ち物が空か、ほかの画面が動いています", true);
     if (out.build_failed)
         menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
-    // 確認の間はゲームの入力を全部止める。開いた時の指は、離すまでゲームへ渡さない。
-    if ((out.choosing && !was_choosing) || out.capture) touch_capture = true;
-    was_choosing = out.choosing;
+    // 確認の間はゲームの入力を全部止める。開いた時の指と、窓の外を触って閉じた指は、離すまでゲームへ渡さない。
+    if (out.choosing || out.capture) touch_capture = true;
     if (!pad.touching) touch_capture = false;
     block::Global().Set(input_owner, {out.choosing ? block::group::Everything : touch_capture ? block::part::Touch : 0, 0});
 }

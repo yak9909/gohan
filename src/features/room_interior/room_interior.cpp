@@ -25,7 +25,7 @@ constexpr const char *Title = "部屋の内装";
 bool ready = false;
 block::Owner input_owner;
 block::Mask others = 0; // ほかの画面が止めている区分。読めなかったフレームは前の値を使う
-bool touch_capture = false, was_choosing = false;
+bool touch_capture = false;
 int slot = 1; // 始めた時の保存枠。途中でメニューの値を変えても、書き戻す先は替わらない
 
 // SD の読み書き。裏の作業が終わるまで次を始めないので、控えは 1 つで足りる。
@@ -135,9 +135,8 @@ void Step() {
                             pad.touching, pad.x, pad.y}))
         Tell("複製を置ける場所や空きがありません。", true);
     const bool choosing = copy::Choosing(), busy = interior::Busy() || transfer.Busy();
-    // 窓を開いた時の指は、離すまでゲームへ渡さない。
-    if (choosing && !was_choosing) touch_capture = true;
-    was_choosing = choosing;
+    // 窓を開いた時の指と、窓の外を触って閉じた指は、離すまでゲームへ渡さない。
+    if (choosing) touch_capture = true;
     if (!pad.touching) touch_capture = false;
     block::Global().Set(input_owner, {choosing || busy ? block::group::Everything : touch_capture ? block::part::Touch : 0, 0});
 }
