@@ -29,6 +29,8 @@ bool Active();
 enum class Trouble { None, NoRoom, WrongKind }; // 置き場が足りない / その道具に要る骨やアニメが無い
 bool Take(Trouble &trouble, std::uint16_t &id); // 替えられなかった物を 1 つ取り出す
 void Shutdown();
+// 資源の頂点の置き場所が決まる前（まだ読んだままの中身の時）に呼ぶ物。同じ関数にフックは 1 本しかかけられないので、ここから渡す。
+void SetPlaced(void (*before)(std::uintptr_t holder));
 
 // 資源の入れ物に、中身を「読み終わった」形で渡す。heap から size を借り、入れ物の片付けがそこへ返す。戻り値は置いた番地（0 = 借りられない）。
 std::uintptr_t Fill(std::uintptr_t holder, std::uintptr_t heap, const core::files::Buffer &file);

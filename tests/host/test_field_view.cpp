@@ -91,39 +91,53 @@ View Sloped(float distance, float degrees_down, bool round) {
     return v;
 }
 void Covers() {
-    constexpr float Aspect = 5.0f / 3;
-    for (const bool round : {true, false}) for (const float distance : {300.0f, 415.0f, 600.0f}) for (const float down : {30.0f, 45.0f, 60.0f}) {
+    constexpr float Aspect = 5.0f / 3, Quarter = 1.5707963f;
+    // ゲームの標準のカメラ（見下ろす角 57 度・距離 335・画角 22 度）で計算すると、ゲームの元の範囲とほぼ同じになる
+    const auto tiles = [](float a, float b, float most) { return std::fabs(a - b) <= most * Tile; };
+    const Cover seen = CoverOf(Sloped(335, 57, true), Town, Aspect), floor = CoverOf(Sloped(335, 57, true), Town, Aspect, false);
+    assert(tiles(seen.side, Things.side, 1) && tiles(seen.back, Things.back, 1.5f) && tiles(seen.front, Things.front, 2));
+    assert(floor.side < Land.side && floor.back < Land.back && floor.front < Land.front && tiles(floor.back, Land.back, 1.5f));
+
+    for (const bool round : {true, false}) for (const float distance : {300.0f, 415.0f, 600.0f}) for (const float down : {22.0f, 35.0f, 57.0f, 75.0f}) for (int degrees = 22; degrees <= 80; degrees += 6) {
         const View v = Sloped(distance, down, round);
-        Cover last = CoverOf(v, Town, Aspect);
-        assert(last.side > 0 && last.near_side > 0 && last.near_side <= last.side);
-        for (int degrees = 24; degrees <= 100; degrees += 4) { // 画角を広げるほど、どの向きにも広くなる
-            const Cover c = CoverOf(v, degrees * RadiansPerDegree, Aspect);
-            assert(c.side >= last.side && c.back >= last.back && c.front >= last.front);
-            last = c;
-            const Extra e = ExtraOf(v, degrees * RadiansPerDegree, 0, v, Town, Aspect);
-            assert(e.left >= 0 && e.left <= 40 * 32 && e.left == e.right && e.back >= 0 && e.back <= 40 * 32 && e.front >= 0 && e.front <= 40 * 32 && e.cut >= -4.5f);
+        const float angle = degrees * RadiansPerDegree;
+        for (const Range &range : {Things, Land}) for (const float limit : {range.back, 20 * Tile, Farthest}) {
+            const bool tall = range.cut > 0;
+            const Cover c = CoverOf(v, angle, Aspect, tall, limit);
+            if (!(c.side > 0)) continue;
+            assert(c.back <= limit + 1);
+            const Extra e = ExtraOf(v, angle, 0, Aspect, range, limit);
+            const float side = range.side + e.left, back = range.back + e.back, front = range.front + e.front, cut = range.cut + e.cut;
+            assert(e.left == e.right && side >= std::min(c.side, Farthest) && back >= c.back && front >= c.front && cut >= 0 && cut * Tile <= side);
+            // 途中のどの列でも、画面に入る幅を覆っている（手前ほど狭める形で欠けない）
+            for (float z = -c.back; z <= c.front; z += 16) {
+                const Cover row = CoverOf(v, angle, Aspect, tall, -z);
+                if (row.back > -z - 1 && row.back < -z + 1) assert(std::min(row.side, Farthest) <= side + 1);
+            }
+            assert(side - cut * Tile >= std::min(c.near_side, Farthest));
             // 真横・真後ろへ回すと、奥に要る広さが、その向きへ移る
-            constexpr float Quarter = 1.5707963f;
-            const Extra behind = ExtraOf(v, degrees * RadiansPerDegree, 2 * Quarter, v, Town, Aspect), beside = ExtraOf(v, degrees * RadiansPerDegree, Quarter, v, Town, Aspect);
-            const Cover narrow = CoverOf(v, Town, Aspect);
-            const auto near = [](float a, float b) { return std::fabs(a - b) < 1; };
-            assert(near(behind.front, std::clamp(c.back - narrow.front, 0.0f, 1280.0f)) && near(beside.left, std::clamp(c.back - narrow.side, 0.0f, 1280.0f)));
+            assert(range.front + ExtraOf(v, angle, 2 * Quarter, Aspect, range, limit).front >= c.back);
+            assert(range.side + ExtraOf(v, angle, Quarter, Aspect, range, limit).left >= c.back);
         }
-        const Extra none = ExtraOf(v, Town, 0, v, Town, Aspect);
-        assert(!none.left && !none.right && !none.back && !none.front && !none.cut);
+        // 奥を縮めても、近い所に要る手前の広さは変わらない
+        assert(CoverOf(v, angle, Aspect, true, 14 * Tile).front == CoverOf(v, angle, Aspect).front);
     }
+    // 平らにして低い角で見る時（実機で、地面の端が欠けた時の値）: 奥は元の範囲の倍以上要る
+    const View low = Sloped(338, 22.2f, false);
+    assert(CoverOf(low, 28 * RadiansPerDegree, Aspect, false).back > 16 * Tile && ExtraOf(low, 28 * RadiansPerDegree, 0, Aspect, Land).back > 8 * Tile);
     // 平らな地面なら、手前の端は紙の上で計算できる: 目の高さ ÷ tan(見下ろす角 + 画角の半分)。高さ 64 の物の頭まで入れる
     const View flat = Sloped(400, 45, false);
     const float height = 400 * std::sin(45 * RadiansPerDegree), away = 400 * std::cos(45 * RadiansPerDegree);
     const float edge = away - (height - 64) / std::tan((45 + 20) * RadiansPerDegree);
     const Cover c = CoverOf(flat, 40 * RadiansPerDegree, Aspect);
     assert(c.front >= edge - 16 && c.front <= edge + 16);
-    // 手前に要る広さは、映る幅の倍率より大きく増える（同じ倍率で広げていた時に、手前の物が消えて見えた理由）
-    const Cover narrow = CoverOf(flat, Town, Aspect), wide = CoverOf(flat, 60 * RadiansPerDegree, Aspect);
-    assert(wide.front > narrow.front * 1.5f);
     // カメラの値がおかしい時は、広げない
-    const Extra bad = ExtraOf(View{}, Wide, 0, View{}, Town, Aspect);
+    const Extra bad = ExtraOf(View{}, Wide, 0, Aspect, Things);
     assert(!bad.left && !bad.right && !bad.back && !bad.front && !bad.cut);
+    // 奥をどこまで出すかの値
+    assert(LimitOf(1, Things) == Things.back && LimitOf(2, Things) == Farthest && WantOf(Farthest, Land) == 2 && WantOf(0, Land) == 1);
+    const float want = WantOf(20 * Tile, Things);
+    assert(std::fabs(LimitOf(want, Things) - 20 * Tile) < 1);
 }
 void ReachGrowsAndStops() {
     constexpr std::uint32_t Room = 1000;
@@ -145,6 +159,10 @@ void ReachGrowsAndStops() {
     const float settled = full.Now();
     for (int i = 0; i < 600; ++i) assert(full.Step(2.5f, used(full.Now()), Room) == settled);
     assert(settled > 1.3f && used(settled) < 800 && full.Held());
+
+    // 物の少ない所へ移ると、ゆっくり伸ばし直す
+    for (int i = 0; i < 2000; ++i) full.Step(2, 100, Room);
+    assert(full.Now() == Reach::Most && !full.Held());
 
     // 置き場の大きさが分からない時や、元の範囲でいっぱいの時は広げない
     Reach none;

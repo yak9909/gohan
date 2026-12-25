@@ -48,6 +48,11 @@ int main() {
         assert(f.Get(at) == float(i) && Near(f.Get(at + 4), points[i][0]) && Near(f.Get(at + 8), points[i][1]));
         assert(Near(f.Get(at + 16), 1) && Near(f.Get(at + 20), 0) && Near(f.Get(at + 28), 0) && Near(f.Get(at + 32), 1));
     }
+    // 橋の見分け: 全部の点が、丸みの上にある物だけ
+    const float bridge[][2] = {{60, -90}, {112, 0}, {150, 90}}, house[][2] = {{60, -90}, {-300, 0}, {150, 90}};
+    auto shell = Make(bridge, 3), ground = Make(house, 3);
+    assert(Sheet(shell.bytes.data(), 0x400).OnShell(Town) && !Sheet(ground.bytes.data(), 0x400).OnShell(Town));
+    assert(Sheet(shell.bytes.data(), 0x400).Flatten(Town) == 3 && !Sheet(shell.bytes.data(), 0x400).OnShell(Town)); // 開いた後は、もう橋と見ない
     // 2 度目は触らない
     const auto once = f.bytes;
     assert(Sheet(f.bytes.data(), 0x400).Flatten(Town) == 0 && f.bytes == once);
