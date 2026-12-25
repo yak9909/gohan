@@ -11,8 +11,8 @@ inline constexpr std::size_t FrameSteps = 40;
 // P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。
 inline constexpr std::size_t RegisteredFrameSteps = 34;
 // CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、アイテム保護 1、しずえ 1、カタログのドラッグ 1、
-// 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 3、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1、P8b のプレイヤーの複製 1、P9b のキーの更新 1 で 28 本。開発版だけの住民の項目 4 で 32 本。4 本の余り。
-inline constexpr std::size_t GameHooks = 36;
+// 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 3、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1、P8b のプレイヤーの複製 1、P9b のキーの更新 1、チャットの残り 1、上画面のメニュー 1 で 30 本。開発版だけの住民の項目 4・モデル 1・アニメ 1・平らな地面 2 で、合わせて 38 本まで。2 本の余り（ソースの HookSpec を数えると 37 本）。
+inline constexpr std::size_t GameHooks = 40;
 // 村の物体の描画ノードのコールバック2欄。CTRPF のコードフックとは別枠。
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;

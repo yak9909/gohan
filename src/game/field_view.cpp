@@ -1,10 +1,12 @@
 #include "game/field_view.hpp"
 #ifdef GOHAN_DEV
+#include "game/field_flat_rules.hpp"
 #include "game/field_view_rules.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
 #include <3ds.h>
+#include <CTRPluginFramework.hpp>
 #include <array>
 
 namespace gohan::game::field_view {
@@ -38,6 +40,47 @@ LensKeeper keeper;
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
 float Real(Address at) { return *reinterpret_cast<const float *>(at); }
+
+// ---- 平らな地面 ----
+// 地面のモデルは、頂点が初めから丸く曲げてある。ファイルを読み終えて組み立てる前（頂点が別のメモリへ写される前）に平らに開き、
+// 区画を輪に並べる行列は、奥行きへ並べる行列に替える。物を平らにする方と必ずそろえ、屋外にいる間は切り替えない。
+constexpr Address LoadCell = 0x0018EC68;   // (モデルの置き場, 列, 行, 区画の番号) 読み込みを頼む。読み終わっていれば 1
+constexpr Address CellMatrix = 0x004DBFE8; // (行列, 列, 行) 区画を並べる行列
+constexpr Address UsesCurve = 0x005B40B4;  // (部屋) 丸い場所か
+constexpr Address CurveValues = 0x009A55F4; // 半径、奥行き 1 あたりの角度
+constexpr unsigned CellHolders = 8, HolderStride = 264, RowStride = 1848, HolderData = 8, CellsPerRow = 7;
+constexpr float CellSize = 512;
+bool flat_want = false, flat_live = false, flat_ready = false;
+
+bool Curved() {
+    return reinterpret_cast<int (*)(unsigned)>(UsesCurve)(*reinterpret_cast<const std::uint8_t *>(generated::g_CurrentRoomId_addr)) != 0;
+}
+void OpenCell(Address holder) {
+    const Address data = Word(holder + HolderData);
+    if (!memory::IsHeapPointer(data) || !memory::Readable(data, 0x14)) return;
+    const std::uint32_t size = Word(data + 12);
+    if (!memory::Readable(data, size)) return;
+    field_flat::Sheet sheet(reinterpret_cast<std::uint8_t *>(data), size);
+    if (sheet.Flatten({Real(CurveValues), Real(CurveValues + 4)}))
+        reinterpret_cast<generated::GpuCache_QueueFlushRange_t>(generated::GpuCache_QueueFlushRange_addr)(reinterpret_cast<const void *>(data), size);
+}
+__attribute__((noinline)) int LoadCellHook(Address models, unsigned column, unsigned row, int number) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    const int done = hook.OriginalFunction<int>(models, column, row, number);
+    if (done && flat_live && column < CellsPerRow && row < CellsPerRow && Curved()) OpenCell(models + CellHolders + RowStride * row + HolderStride * column);
+    return done;
+}
+__attribute__((noinline)) int CellMatrixHook(float *matrix, int column, unsigned row) {
+    auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    if (!flat_live || !Curved()) return hook.OriginalFunction<int>(matrix, column, row);
+    const float flat_matrix[12] = {1, 0, 0, float(column) * CellSize, 0, 1, 0, 0, 0, 0, 1, float(row) * CellSize};
+    __builtin_memcpy(matrix, flat_matrix, sizeof(flat_matrix));
+    return 0;
+}
+const HookSpec flat_hooks[] = {{{LoadCell, 64, 0x55B5724A}, reinterpret_cast<Address>(LoadCellHook), HookKind::Mitm},
+                               {{CellMatrix, 64, 0x665E646A}, reinterpret_cast<Address>(CellMatrixHook), HookKind::Mitm}};
+HookBatch flat_batch(NativeHookBackend(), flat_hooks);
+constexpr CodeCheck FlatCheck[] = {{UsesCurve, 40, 0x14959564}};
 
 // ---- 画角に合わせて広げる物 ----
 // 屋外のモジュール（読み込む場所は毎回変わる）は、背景の管理役の仮想表から見つける。位置はどれもモジュールの先頭から。
@@ -161,12 +204,17 @@ void Widen(float width) {
 } // namespace
 
 void Wire() {
-    flat.Wire();
+    flat_ready = VerifyNative(FlatCheck) && flat.Wire() == Result::Ok && flat_batch.Wire() == Result::Ok;
     range_ready = VerifyNative(RangeCheck) && range_patch.Wire() == Result::Ok;
     lens_ready = IsSupportedTitle() && VerifyCode(NativeHookBackend(), Checks);
 }
-Result SetFlat(bool on) { return flat.Set(on); }
-bool FlatActive() { return flat.IsApplied(); }
+Result SetFlat(bool on) {
+    if (!flat_ready) return Result::Unsupported;
+    flat_want = on;
+    return Result::Ok;
+}
+bool FlatActive() { return flat_want; }
+bool FlatWaiting() { return flat_want != flat_live; }
 Result SetWide(bool on) {
     if (!lens_ready) return Result::Unsupported;
     wide = on;
@@ -175,6 +223,8 @@ Result SetWide(bool on) {
 bool WideActive() { return wide; }
 void SetAngle(int degrees) { target = float(degrees) * RadiansPerDegree; }
 void Step() {
+    // 屋外の地面は、入る時に 1 度だけ組み立てる。途中で替えると、曲がった地面と平らな物が混ざる。
+    if (flat_ready && FlatWaiting() && !Curved() && !Word(Background) && flat.Set(flat_want) == Result::Ok) flat_live = flat_want;
     if (!lens_ready) return;
     Apply(wide);
     Widen(wide && CurrentLens() ? WidthOf(target, Real(Original + 8) * RadiansPerDegree) : 1);
@@ -185,6 +235,8 @@ void Shutdown() {
     range_patch.Shutdown();
     range_ready = false;
     wide = lens_ready = false;
+    flat_want = flat_live = flat_ready = false;
+    flat_batch.Shutdown();
     flat.Shutdown();
 }
 } // namespace gohan::game::field_view
