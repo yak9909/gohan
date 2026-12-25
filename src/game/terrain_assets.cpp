@@ -95,7 +95,7 @@ void Load(Assets &a) {
         for (const char *name : source.names) if (name) names.push_back(name);
         if (!take(source.arc, names)) { a.failure = "画面の部品を読めませんでした"; return; }
     }
-    std::vector<std::string> pictures{"tc_mpi_A_00.bclim"};
+    std::vector<std::string> pictures{"tc_mpi_A_00.bclim", "tc_mpi_B_00.bclim"};
     for (std::uint16_t n = 0; n < a.names.size(); ++n) if (a.shapes[n].town && !Own(n)) pictures.push_back(a.names[n] + ".bclim");
     if (!take(MapArc, pictures)) { a.failure = "区画の絵を読めませんでした"; return; }
     a.archive = out.Build();

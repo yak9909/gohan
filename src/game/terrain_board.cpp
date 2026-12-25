@@ -5,6 +5,7 @@
 namespace gohan::game::terrain {
 namespace {
 using Button = lyt::CommonButton;
+static_assert(layout::Houses == int(MaxMarks));
 constexpr int FootTop = 207, FootBottom = 239;
 constexpr int AskLeft = 97, AskRight = 223, AskMiddle = 145; // 確認の窓のボタンの中心
 bool Inside(int x, int y, int left, int top, int width, int height) { return x >= left && x < left + width && y >= top && y < top + height; }
@@ -46,7 +47,7 @@ namespace gohan::game::terrain {
 namespace {
 using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
-constexpr unsigned MainCommands = 0x14000, AskCommands = 0x4000, PartCommands = 4 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
+constexpr unsigned MainCommands = 0x18000, AskCommands = 0x4000, PartCommands = 4 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
 constexpr std::uint8_t Priority = 0xFF;
 constexpr unsigned StripeFrames = 40, BackFrames = 125, PulseFrames = 48; // 縞・背景の 1 周はゲームと同じ
 constexpr float Pi = 3.14159265f;
@@ -118,6 +119,19 @@ void Board::Place(const char *format, int index, float x, float y, float w, floa
     const bool list = p->parent == Find("N_List");
     lyt::SetPosition(p, x + w / 2 - (list ? 264.0f : 105.0f), 115.0f - (y + h / 2));
 }
+bool Board::Arrow(const char *format, int index, int number, float x, float y, float acre) {
+    for (const auto &arrow : layout::Arrows) {
+        if (arrow.number != number) continue;
+        char name[20];
+        std::snprintf(name, sizeof(name), "own_flow%u.bclim", unsigned(arrow.shape));
+        lyt::SetTexture(Picture(format, index), arc_, name);
+        // 1 画素の線がにじまないように、画素の境目に合わせる。絵の中の矢印の中心は (7.5, 7.5)。
+        const auto snap = [](float v) { return std::floor(v + .5f); };
+        Place(format, index, snap(x + float(arrow.x) * acre / 128 - 7.5f), snap(y + float(arrow.y) * acre / 128 - 7.5f), layout::Flow, layout::Flow);
+        return true;
+    }
+    return false;
+}
 void Board::Text(const char *name, const char *text, bool ask) {
     auto *box = reinterpret_cast<NwLytTextBox *>(ask ? ask_.Find(name) : main_.Find(name));
     if (!box) return;
@@ -133,14 +147,33 @@ void Board::Apply() {
     char name[16];
     for (int i = 0; i < int(Cells); ++i)
         if (all || now.map[i] != was.map[i]) lyt::SetTexture(Picture("m%02d", i), arc_, PictureOf(*assets_, now.map[i]).c_str());
-    if (all || now.houses != was.houses || now.changed != was.changed) {
-        int house = 0, leaf = 0;
+    if (all || now.map != was.map) {
+        int used = 0;
+        for (int i = 0; i < int(Cells) && used < Flows; ++i)
+            if (Arrow("f%02d", used, now.map[i], float(MapX + i % int(Width) * Cell), float(MapY + i / int(Width) * Cell), Acre)) lyt::SetVisible(Find("f%02d", used++), true);
+        for (; used < Flows; ++used) lyt::SetVisible(Find("f%02d", used), false);
+    }
+    if (all || now.marks != was.marks || now.mark_count != was.mark_count) {
+        for (int i = 0; i < Houses; ++i) {
+            auto *picture = Picture("h%02d", i);
+            const bool shown = unsigned(i) < now.mark_count;
+            lyt::SetVisible(&picture->pane, shown);
+            if (!shown) continue;
+            const auto &mark = now.marks[std::size_t(i)];
+            const auto look = LookOf(mark.kind);
+            lyt::SetTexture(picture, arc_, look.second ? "tc_mpi_B_00.bclim" : "tc_mpi_A_00.bclim");
+            const float u = float(look.column) / 4, v = float(look.row) / 4, uv[4][2] = {{u, v}, {u + .25f, v}, {u, v + .25f}, {u + .25f, v + .25f}};
+            SetUv(picture, 0, uv);
+            picture->pane.rotate[2] = float(look.turn);
+            // ゲームと同じく、マスの位置を画素に丸めてから、種類ごとのずれを足す。
+            const auto at = [](std::uint8_t tile) { return float((int(tile) * Cell * 2 + int(TilesPerAcre)) / (int(TilesPerAcre) * 2)); };
+            Place("h%02d", i, float(MapX) + at(mark.x) + float(look.right) - 8, float(MapY) + at(mark.y) - float(look.up) - 8, 16, 16);
+        }
+    }
+    if (all || now.changed != was.changed) {
+        int leaf = 0;
         for (int i = 0; i < int(Cells); ++i) {
             const float x = float(MapX + i % int(Width) * Cell), y = float(MapY + i / int(Width) * Cell);
-            if (now.houses >> i & 1 && house < Houses) {
-                Place("h%02d", house, x + 6, y + 6, 16, 16);
-                lyt::SetVisible(Find("h%02d", house++), true);
-            }
             if (now.changed >> i & 1 && leaf < Leaves) {
                 Place("k%02d", leaf, x + 12, y - 1, 16, 16);
                 Place("l%02d", leaf, x + 13.5f, y + .5f, 13, 13);
@@ -148,7 +181,6 @@ void Board::Apply() {
                 lyt::SetVisible(Find("l%02d", leaf++), true);
             }
         }
-        for (; house < Houses; ++house) lyt::SetVisible(Find("h%02d", house), false);
         for (; leaf < Leaves; ++leaf) {
             lyt::SetVisible(Find("k%02d", leaf), false);
             lyt::SetVisible(Find("l%02d", leaf), false);
@@ -165,6 +197,7 @@ void Board::Apply() {
         const bool shown = item.number >= 0;
         lyt::SetVisible(&picture->pane, shown);
         lyt::SetVisible(Find("b%d", i), shown);
+        lyt::SetVisible(Find("g%d", i), Arrow("g%d", i, item.number, float(ListX + i % 2 * ListDx), float(ListY + i / 2 * ListDy), ListPic));
         if (!shown) continue;
         lyt::SetTexture(picture, arc_, PictureOf(*assets_, std::uint16_t(item.number)).c_str());
     }

@@ -53,7 +53,8 @@ def test_each_picture_uses_its_own_coordinates():
 
 def test_pictures():
     pictures = layout.images()
-    assert len(pictures) == 16
+    assert len(pictures) == 16 + 8 # 8 方向の流れの矢印
+    assert sum(name.startswith('own_flow') for name in pictures) == 8
     for name, data in pictures.items():
         width, height, kind, size = struct.unpack_from('<HHII', data, len(data) - 12)
         assert name.startswith('own_') and width == height and kind == 8 and size == width * height * 2 == len(data) - 40

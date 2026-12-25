@@ -121,6 +121,7 @@ def main() -> int:
     run(['tests/host/test_player_switch.cpp'], 'test_player_switch')
     run(['tests/host/test_terrain.cpp'], 'test_terrain')
     run(['tests/host/test_terrain_fit.cpp', 'src/game/romfs.cpp'], 'test_terrain_fit')
+    run(['tests/host/test_terrain_marks.cpp', 'src/game/town_buildings_rules.cpp'], 'test_terrain_marks')
     run(['tests/host/test_terrain_editor.cpp', 'src/game/terrain_board.cpp'], 'test_terrain_editor')
     run(['tests/host/test_item_model_pick.cpp', 'src/game/model_preview_math.cpp'], 'test_item_model_pick')
     run(['tests/host/test_villager_chop.cpp'], 'test_villager_chop')

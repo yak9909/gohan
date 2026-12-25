@@ -8,6 +8,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import terrain_arrows  # noqa: E402
 
 SCREEN_W, SCREEN_H = 320, 240
 # C++ 側と同じ値を使う所。Pos はヘッダーへ書き出す。
@@ -16,7 +20,8 @@ LIST_X, LIST_Y, LIST_DX, LIST_DY, LIST_PIC = 222, 37, 36, 40, 33
 TAB_X, TAB_DX, TAB_W, TAB_H = 2, 63, 62, 24
 BAR_X, BAR_Y = 302, 115
 CAP_X, CAP_Y, CAP_W, CAP_H = 133, 229, 54, 4
-HOUSES, LEAVES = 24, 12
+HOUSES, LEAVES = 32, 12  # 建物の印と、替えた印
+FLOWS, FLOW = 28, 16  # 流れの矢印: 地図に出す数と、絵の大きさ（元の画素のまま出す）
 TABS = ('つながる', 'かわ', 'いけ', 'くさち', 'かいがん')
 FONT = 'Garden_msg_size16.bcfnt'
 NONE, WHITE4 = (0, 0, 0, 0), (255, 255, 255, 255)
@@ -224,6 +229,14 @@ def edge_images() -> dict[str, bytes]:
     return {f'own_{number:02X}.bclim': edge_tile(cliff, bands) for number, bands in tiles.items()}
 
 
+def flow_arrow(shape: int) -> list[tuple[int, int, int, int]]:
+    """流れの矢印（16 画素角の真ん中に、元の画素のまま置く）。"""
+    rows, colour = terrain_arrows.SHAPES[shape], terrain_arrows.COLOUR
+    left, top = (16 - len(rows[0])) // 2, (16 - len(rows)) // 2
+    hit = {(left + x, top + y) for y, row in enumerate(rows) for x, c in enumerate(row) if c == '#'}
+    return [(*colour, 255 if (x, y) in hit else 0) for y in range(16) for x in range(16)]
+
+
 def images() -> dict[str, bytes]:
     wood, light = (150, 88, 30), (232, 160, 74)
     return {
@@ -232,6 +245,7 @@ def images() -> dict[str, bytes]:
         'own_frame.bclim': bclim(64, paint(64, ((0, 17, wood), (1, 16, light), (3, 14, (214, 136, 54)), (5, 12, (140, 82, 30)), (6, 11, (255, 249, 230))))),
         'own_ring.bclim': bclim(32, paint(32, ((0, 6, (255, 200, 0)), (5, 2, None)))),
         'own_rim.bclim': bclim(64, tab_rim(TAB_W, TAB_H + 2, 2)),
+        **{f'own_flow{shape}.bclim': bclim(16, flow_arrow(shape)) for shape in range(len(terrain_arrows.SHAPES))},
         **edge_images(),
     }
 
@@ -254,6 +268,8 @@ def main_layout() -> bytes:
         a.pic(f'MapF{i}', 3 + n, 27 + n, 204 - 2 * n, 176 - 2 * n, flat, white=colour)
     for i in range(42):
         a.pic(f'm{i:02d}', MAP_X + i % 7 * CELL, MAP_Y + i // 7 * CELL, ACRE, ACRE, 'grd_F_0.bclim')
+    for i in range(FLOWS):
+        a.pic(f'f{i:02d}', 0, 0, FLOW, FLOW, 'own_flow0.bclim', shown=False)
     for i in range(HOUSES):
         a.pic(f'h{i:02d}', 0, 0, 16, 16, 'tc_mpi_A_00.bclim', (0, 0, .25, .25), shown=False)
     for i in range(LEAVES):
@@ -269,6 +285,7 @@ def main_layout() -> bytes:
         x, y = LIST_X + i % 2 * LIST_DX, LIST_Y + i // 2 * LIST_DY
         a.pic(f'b{i}', x - 1, y - 1, LIST_PIC + 2, LIST_PIC + 2, flat, white=(196, 140, 60, 255))
         a.pic(f'c{i}', x, y, LIST_PIC, LIST_PIC, 'grd_F_0.bclim')
+        a.pic(f'g{i}', x, y, FLOW, FLOW, 'own_flow0.bclim', shown=False)
     ring(a, 'RingL', LIST_X - 4.5, LIST_Y - 4.5, LIST_PIC + 9)
     # 送りの棒はゲームの共通のスクロールバー（scroll_bar）を使うので、ここには無い
     a.end()
@@ -327,9 +344,12 @@ def header() -> str:
     constants = ''.join(f'inline constexpr int {k} = {v};\n' for k, v in (
         ('MapX', MAP_X), ('MapY', MAP_Y), ('Cell', CELL), ('Acre', ACRE), ('ListX', LIST_X), ('ListY', LIST_Y), ('ListDx', LIST_DX), ('ListDy', LIST_DY),
         ('ListPic', LIST_PIC), ('TabX', TAB_X), ('TabDx', TAB_DX), ('TabW', TAB_W), ('TabH', TAB_H), ('BarX', BAR_X), ('BarY', BAR_Y),
-        ('CapX', CAP_X), ('CapY', CAP_Y), ('CapW', CAP_W), ('CapH', CAP_H), ('Houses', HOUSES), ('Leaves', LEAVES)))
+        ('CapX', CAP_X), ('CapY', CAP_Y), ('CapW', CAP_W), ('CapH', CAP_H), ('Houses', HOUSES), ('Leaves', LEAVES),
+        ('Flows', FLOWS), ('Flow', FLOW)))
     pictures = images()
     out = '// terrain_layout.py が作る。編集しない。\n#pragma once\nnamespace gohan::game::terrain::layout {\n' + constants
+    out += 'struct Arrow { unsigned char number, x, y, shape; }; // x・y は、区画の辺を 128 とした矢印の中心\ninline constexpr Arrow Arrows[] = {'
+    out += ', '.join('{%d, %d, %d, %d}' % place for place in terrain_arrows.PLACES) + '};\n'
     out += array('Main', main_layout()) + array('Ask', ask_layout())
     for i, data in enumerate(pictures.values()):
         out += array(f'Image{i}', data)
