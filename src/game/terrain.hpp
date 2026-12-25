@@ -1,4 +1,5 @@
 #pragma once
+#include "game/terrain_marks.hpp"
 #include "game/terrain_rules.hpp"
 #include <span>
 #include <string>
@@ -11,6 +12,7 @@ bool Read(Map &out);
 const char *Name(std::uint16_t number); // モデルの名前。無ければ ""
 std::uint8_t Kind(std::uint16_t number);
 bool PlayerCell(unsigned &cell);
+unsigned Marks(std::span<Mark> out); // 今の村の建物の印。ゲームの地図と同じ物を、入れた数だけ返す
 bool Town(std::array<std::uint8_t, Backup::IdentityBytes> &out); // 控えに付ける、村の印
 // 名前（grd_…）ごとのモデルの大きさ。1 回でまとめて調べる。作業のスレッドで。無い物は 0。一覧を読めなければ false
 bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out);

@@ -5,6 +5,7 @@
 #include "features/terrain/apply.hpp"
 #include "features/terrain/editor_rules.hpp"
 #include "game/game_sound.hpp"
+#include "game/style_sound.hpp"
 #include "game/town_buildings.hpp"
 #include "menu/notice.hpp"
 #include "ui/input/buttons.hpp"
@@ -39,7 +40,8 @@ bool touching = false;
 int touch_y = 0, drag_row = 0;
 Session session;
 std::shared_ptr<const land::Assets> assets;
-std::uint64_t houses = 0;
+std::array<land::Mark, land::MaxMarks> marks{};
+unsigned mark_count = 0;
 unsigned cautions = 0;
 
 ui::TerrainPanel &Panel() { return ui::native_panels::Terrain(); }
@@ -48,19 +50,12 @@ menu::Result Tell(const char *text, bool bad = true) {
     return bad ? menu::Result::Told : menu::Result::Ok;
 }
 struct Job { std::shared_ptr<land::Assets> assets; unsigned id; };
-void CountHouses() {
-    houses = 0;
-    game::town::Slot slots[game::town::Slots];
-    if (!game::town::ReadSlots(slots)) return;
-    for (const auto &s : slots)
-        if (s.id < game::town::EmptyId && s.x / land::TilesPerAcre < land::Width && s.y / land::TilesPerAcre < land::Height)
-            houses |= std::uint64_t(1) << land::At(s.x / land::TilesPerAcre, s.y / land::TilesPerAcre);
-}
 bool Start() {
     land::Map map;
     if (!land::Read(map)) return false;
     session.Begin(map, *assets);
-    CountHouses();
+    marks = {};
+    mark_count = land::Marks(marks);
     Panel().Content().Prepare(assets);
     Panel().Open();
     asking = Ask::None;
@@ -122,7 +117,7 @@ bool Activate(Target t) {
     case Target::Decide: {
         if (!session.Changed()) { sound::Play(sound::Invalid); break; }
         if (session.Percent() > 100) { sound::Play(sound::Invalid); Tell("容量が100%を超えています。川や海岸の区画を減らしてください"); break; }
-        sound::Play(sound::Decide);
+        sound::Play(game::style_sound::SoundDecide); // HHD 式スタイル変更の「けってい」と同じ
         return ApplyMap(session.Now()) != menu::Result::Ok; // 始まったら閉じる
     }
     case Target::AskCancel:
@@ -234,7 +229,8 @@ bool StepButtons(const ui::input::Snapshot &pad, std::uint16_t pressed) {
 void Publish() {
     land::View v;
     session.Fill(v);
-    v.houses = houses;
+    v.marks = marks;
+    v.mark_count = mark_count;
     v.hand = hand;
     if (touching && !dragging && (hold.inside || hold.target.kind == Target::Rail)) v.pressed = hold.target;
     if (v.pressed.kind == Target::Rail) v.row = knob_row;

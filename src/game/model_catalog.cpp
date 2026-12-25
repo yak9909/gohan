@@ -6,6 +6,7 @@
 #include "game/heap.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include "game/style_sound.hpp"
 #include "game/vtable_override.hpp"
 #include <algorithm>
 
@@ -24,6 +25,8 @@ constexpr Address ListMaker = 0x008489A8, WorksList = 0x007F3688; // 種類 1 �
 constexpr std::uint8_t WorksKind = 1, CatalogMenu = 124;
 // 画面の中。
 constexpr std::uint32_t PricePane = 2764, Buttons = 5268, ScreenList = 8156, ScreenLayout = 1328;
+// 下のボタン 2 つ（もどる・けってい）: 並びの先頭の番地がある欄・1 つの大きさ・決めた時に鳴らす音の番号の欄。
+constexpr std::uint32_t ButtonList = 264, ButtonBytes = 1304, ButtonSound = 204;
 constexpr int TextBack = 77, TextDecide = 79; // もどる・けってい
 // 一覧の仮想表の番号。
 constexpr unsigned Slots = 26, DtorSlot = 0, DeleteSlot = 1, CurrentSlot = 8, NameSlot = 9, RefusedSlot = 10, PriceSlot = 11, BuildSlot = 13, WordSlot = 25;
@@ -54,6 +57,13 @@ void HidePrice(Address screen) {
     for (unsigned i = 0; i < 3; ++i) if (auto *pane = At<NwLytPane *>(screen, PricePane + 4 * i)) pane->flags &= ~1u;
     for (const char *name : {"P_tagL_sh_00", "P_tagL_00"})
         if (auto *pane = CALL(SsysMaLayoutNode_FindPane)(reinterpret_cast<SsysMaLayoutNode *>(screen + ScreenLayout), name)) pane->flags &= ~1u;
+}
+
+// 「けってい」の音を、HHD 式スタイル変更の「けってい」と同じにする。部品はこの画面の物なので、閉じれば無くなる。
+void SetDecideSound(Address screen) {
+    const auto buttons = At<const std::uint32_t>(screen, Buttons + ButtonList);
+    if (!memory::Readable(buttons, ButtonBytes * 2)) return;
+    At<std::uint32_t>(buttons, ButtonBytes + ButtonSound) = style_sound::SoundDecide;
 }
 
 // ---- 一覧の仮想関数 ----
@@ -166,6 +176,7 @@ void Step() {
     if (!list) return;
     if (const int row = SelectedRow(); row != seen_row) { seen_row = row; usable = false; }
     if (!Live()) return;
+    if (const auto screen = Screen()) SetDecideSound(screen);
     if (closing && !close_sent) { RequestBottomScreenClose(); close_sent = true; return; }
     if (!placed) {
         placed = true;

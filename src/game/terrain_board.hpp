@@ -3,6 +3,8 @@
 #include "game/lyt/scroll_bar.hpp"
 #include "game/panel_content.hpp"
 #include "game/terrain_assets.hpp"
+#include "game/terrain_marks.hpp"
+#include <array>
 #include <memory>
 
 // 地形エディターの下画面。何を出すかは View で渡し、見た目と動きだけを持つ。全部ゲームのスレッドで触る。
@@ -16,7 +18,9 @@ struct Target { // 触れる所
 struct View {
     static constexpr unsigned Shown = 8;
     Map map{};
-    std::uint64_t changed = 0, houses = 0; // 区画ごとの印
+    std::uint64_t changed = 0; // 替えた区画
+    std::array<Mark, MaxMarks> marks{}; // 建物の印
+    unsigned mark_count = 0;
     int cell = -1;                         // 選んだ区画
     Tab tab = Tab::Fit;
     struct Item { int number = -1; bool operator==(const Item &) const = default; } items[Shown];
@@ -55,6 +59,7 @@ class Board final : public PanelContent {
     generated::NwLytPane *Find(const char *format, int index = 0);
     generated::NwLytPicture *Picture(const char *format, int index = 0) { return reinterpret_cast<generated::NwLytPicture *>(Find(format, index)); }
     void Place(const char *format, int index, float x, float y, float w, float h); // 左上の画素で置く（親は画面の中心から動かない組）
+    bool Arrow(const char *format, int index, int number, float x, float y, float acre); // 流れの矢印。無い区画なら偽
     void Text(const char *name, const char *text, bool ask = false);
     void Apply();
     void Animate();

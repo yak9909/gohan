@@ -68,6 +68,21 @@ void TestChoices() {
     c = Choices(shapes, map, At(0, 3), Tab::River);
     assert(c.size() == 1 && c[0].fits); // 端は、村の外側を見ない
 }
+// 川を 1 つだけ置いた隣では、その川を続けられる物を出す。川の来ていない所では、途切れる川を出さない。
+void TestLeads() {
+    std::vector<Shape> shapes{Describe(Block().data.data(), "grd_F_0"), River({49, 32, 33, 154, 34, 49}), River({49, 30, 29, 150, 28, 49}, "grd_Rw_0")};
+    Map map{};
+    map[At(3, 3)] = 1; // 東へ流れる川
+    auto c = Choices(shapes, map, At(4, 3), Tab::Fit);
+    assert(c.size() == 2 && c[0].number == 0 && !c[0].fits && c[1].number == 1 && c[1].fits); // 今の草地と、東へ続く川
+    assert(Around(shapes, map, At(4, 3), 1) == Match::Leads && Around(shapes, map, At(4, 3), 2) == Match::No); // 向きが逆の川は出さない
+    c = Choices(shapes, map, At(4, 3), Tab::River);
+    assert(c.size() == 2 && c[0].number == 1 && c[0].fits && !c[1].fits);
+    c = Choices(shapes, map, At(3, 1), Tab::Fit);
+    assert(c.size() == 1 && c[0].number == 0 && Around(shapes, map, At(3, 1), 1) == Match::No);
+    map[At(5, 3)] = 1; // 両側に川があれば、全部つながる
+    assert(Around(shapes, map, At(4, 3), 1) == Match::Full);
+}
 void TestArchive() {
     darc::Writer w;
     w.Add("own_white.bclim", {1, 2, 3});
@@ -106,6 +121,6 @@ void TestWindow() {
 }
 } // namespace
 int main() {
-    TestFits(); TestChoices(); TestArchive(); TestWindow();
+    TestFits(); TestChoices(); TestLeads(); TestArchive(); TestWindow();
     std::puts("terrain_fit OK");
 }

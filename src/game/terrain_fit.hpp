@@ -1,5 +1,6 @@
 #pragma once
 #include "game/terrain_rules.hpp"
+#include <algorithm>
 #include <vector>
 
 // 隣り合う区画がつながるか。ゲームの区画のデータの、ふちの 16 マスの地面の番号を比べる。PC で試験する。
@@ -43,9 +44,12 @@ inline Shape Describe(const std::uint8_t *block, const char *name) {
     s.sea_below = kind == 'E' && name[5] == 'n' && std::strstr(name, "_M_");
     return s;
 }
+inline constexpr Side Opposite[] = {South, North, East, West};
+inline bool RiverAt(const Shape &s, Side side) {
+    return std::any_of(std::begin(s.edge[side]), std::end(s.edge[side]), IsRiver);
+}
 // a の side 側に b が来る時。
 inline bool Fits(const Shape &a, Side side, const Shape &b) {
-    constexpr Side Opposite[] = {South, North, East, West};
     if (side == North) return Fits(b, South, a);
     if (side == West) return Fits(b, East, a);
     const auto &p = a.edge[side], &q = b.edge[Opposite[side]];
@@ -73,23 +77,40 @@ inline bool Fits(const Shape &a, Side side, const Shape &b) {
     }
     return different <= 2; // 海岸線の少しのずれは、ゲームの村にもある
 }
-inline bool FitsAround(std::span<const Shape> shapes, const Map &map, unsigned cell, std::uint16_t number) {
-    const unsigned x = cell % Width, y = cell / Width;
-    const auto ok = [&](bool inside, Side side, unsigned other) {
-        return !inside || map[other] >= shapes.size() || Fits(shapes[number], side, shapes[map[other]]);
-    };
-    return ok(y > 0, North, cell - Width) && ok(y + 1 < Height, South, cell + Width) && ok(x > 0, West, cell - 1) && ok(x + 1 < Width, East, cell + 1);
+// a の side 側にある b には川が無く、a の川がそこで途切れる時。川の所を除いた地面が合えば、続きをこれから置ける。
+inline bool Leads(const Shape &a, Side side, const Shape &b) {
+    if (!RiverAt(a, side) || RiverAt(b, Opposite[side])) return false;
+    Shape bare = a;
+    for (unsigned i = 0; i < TilesPerAcre; ++i) if (IsRiver(bare.edge[side][i])) bare.edge[side][i] = b.edge[Opposite[side]][i];
+    return Fits(bare, side, b);
 }
-struct Choice { std::uint16_t number; bool fits; };
-// 一覧に出す物。つながる物が先。「つながる」はつながる物だけ（今の物は必ず入れる）。
+enum class Match : std::uint8_t { No, Leads, Full }; // Leads: 来ている川にはつながり、続きの区画がまだ無い
+inline Match Around(std::span<const Shape> shapes, const Map &map, unsigned cell, std::uint16_t number) {
+    const unsigned x = cell % Width, y = cell / Width;
+    bool full = true, joined = false;
+    const auto ok = [&](bool inside, Side side, unsigned other) {
+        if (!inside || map[other] >= shapes.size()) return true;
+        const auto &next = shapes[map[other]];
+        joined = joined || RiverAt(next, Opposite[side]);
+        if (Fits(shapes[number], side, next)) return true;
+        full = false;
+        return Leads(shapes[number], side, next);
+    };
+    if (!(ok(y > 0, North, cell - Width) && ok(y + 1 < Height, South, cell + Width) && ok(x > 0, West, cell - 1) && ok(x + 1 < Width, East, cell + 1))) return Match::No;
+    return full ? Match::Full : joined ? Match::Leads : Match::No; // 川の来ていない所では、途切れる川を勧めない
+}
+struct Choice { std::uint16_t number; bool fits; }; // fits: つながるか、来ている川を続けられる
+// 一覧に出す物。全部の側がつながる物、来ている川を続けられる物の順に先。「つながる」はその 2 つだけ（今の物は必ず入れる）。
 inline std::vector<Choice> Choices(std::span<const Shape> shapes, const Map &map, unsigned cell, Tab tab) {
-    std::vector<Choice> out, rest;
+    std::vector<Choice> out, leads, rest;
     for (std::uint16_t n = 0; n < shapes.size(); ++n) {
         if (!shapes[n].town || (tab != Tab::Fit && shapes[n].tab != tab)) continue;
-        const bool fits = FitsAround(shapes, map, cell, n);
-        if (fits || (tab == Tab::Fit && n == map[cell])) out.push_back({n, fits});
+        const auto match = Around(shapes, map, cell, n);
+        if (match == Match::Leads) leads.push_back({n, true});
+        else if (match == Match::Full || (tab == Tab::Fit && n == map[cell])) out.push_back({n, match == Match::Full});
         else if (tab != Tab::Fit) rest.push_back({n, false});
     }
+    out.insert(out.end(), leads.begin(), leads.end());
     out.insert(out.end(), rest.begin(), rest.end());
     return out;
 }
