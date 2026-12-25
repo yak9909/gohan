@@ -119,6 +119,7 @@ def main() -> int:
     run(['tests/host/test_grass_copies.cpp'], 'test_grass_copies')
     run(['tests/host/test_switch_watch.cpp'], 'test_switch_watch')
     run(['tests/host/test_player_switch.cpp'], 'test_player_switch')
+    run(['tests/host/test_menu_load.cpp'], 'test_menu_load')
     run(['tests/host/test_terrain.cpp'], 'test_terrain')
     run(['tests/host/test_pocket_select.cpp'], 'test_pocket_select')
     run(['tests/host/test_terrain_fit.cpp', 'src/game/romfs.cpp'], 'test_terrain_fit')
