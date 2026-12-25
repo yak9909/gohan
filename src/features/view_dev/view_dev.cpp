@@ -30,8 +30,13 @@ void Shutdown() {
     game::PausedGame pause;
     view::Shutdown();
 }
+menu::Result SetFlat(bool on) {
+    const auto result = menu::FromGame(view::SetFlat(on));
+    if (result == menu::Result::Ok && view::FlatWaiting()) menu::PostText("地面と物を平らにする", "建物に入って、外へ出ると変わります");
+    return result;
+}
 const menu::Bound bindings[] = {
-    GOHAN_ITEM(menu::MenuId::DevViewFlat, menu::Patch{.set = [](bool on) { return menu::FromGame(view::SetFlat(on)); }, .is_active = view::FlatActive}),
+    GOHAN_ITEM(menu::MenuId::DevViewFlat, menu::Patch{.set = SetFlat, .is_active = view::FlatActive}),
     GOHAN_ITEM(menu::MenuId::DevViewWide, menu::Patch{.set = [](bool on) { return menu::FromGame(view::SetWide(on)); }, .is_active = view::WideActive}),
     GOHAN_ITEM(menu::MenuId::DevViewAngle, menu::SettingValue{.applied = [](menu::s32 v) { view::SetAngle(int(v)); }}),
 };
