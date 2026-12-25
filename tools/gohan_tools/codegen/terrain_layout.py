@@ -66,7 +66,8 @@ class Layout:
                 body += struct.pack('<HBB', self._texture(texture), 4 | wrap, 4 | wrap)
             for _, _, scale in maps:
                 body += struct.pack('<5f', 0, 0, 0, *scale)
-            body += b'\0' * 4 * count + tev
+            # 座標の作り方。2 バイト目が、使う座標の組の番号。i 枚目の絵には i 組目を使う。
+            body += b''.join(struct.pack('<4B', 0, i, 0, 0) for i in range(count)) + tev
         else:
             body += struct.pack('<I', 0)
         self.materials.append(body)

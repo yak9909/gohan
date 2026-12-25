@@ -37,6 +37,20 @@ def test_layouts_are_well_formed():
                 assert length <= room and body[116 + length - 2:116 + length] == b'\0\0'
 
 
+def test_each_picture_uses_its_own_coordinates():
+    """縞のタブは絵が 2 枚。2 枚目が 1 枚目の座標を使うと、縞が出ずに色が淡くなる。"""
+    mat = dict(sections(layout.main_layout()))[b'mat1']
+    double = 0
+    for at in struct.unpack_from(f'<{struct.unpack_from("<I", mat, 8)[0]}I', mat, 12):
+        flags = struct.unpack_from('<I', mat, at + 48)[0]
+        maps, transforms, generators = flags & 3, flags >> 2 & 3, flags >> 4 & 3
+        assert maps == transforms == generators
+        first = at + 52 + 4 * maps + 20 * transforms
+        assert [mat[first + 4 * i + 1] for i in range(generators)] == list(range(generators))
+        double += maps == 2
+    assert double == len(layout.TABS)
+
+
 def test_pictures():
     pictures = layout.images()
     assert len(pictures) == 16
