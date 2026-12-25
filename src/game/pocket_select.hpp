@@ -9,7 +9,6 @@ bool Wire();
 bool Ready(); // 持ち物の画面が入力を待っていて、選び始められる
 bool Start(Mode mode);
 Mode Now();
-std::uint16_t Mask();
 // 印を付けた枠（One）とその品。無ければ負・0。
 int Slot();
 std::uint16_t Item();

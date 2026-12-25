@@ -3,6 +3,7 @@
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include "game/pocket_discard.hpp"
 #include "game/pocket_screen.hpp"
 #include "game/pocket_select.hpp"
 #include <CTRPluginFramework.hpp>
@@ -41,13 +42,9 @@ constexpr std::uint16_t EmptyItem = 0x7FFE;
 constexpr unsigned RetryFrames = 30, RetireFrames = 3;
 constexpr std::uint32_t SoundOver = 0x0100080B, SoundThrow = 0x01000962, SoundDeleteAll = 0x01000393, SoundPlain = 0x0100038E, SoundCancel = 0x01000392;
 // ゴミ箱を押した時の窓の行と、行ごとにする事。
-enum class Act : std::uint8_t { None, Choose, All, Marked, End };
-constexpr ChoiceWindow::Row FirstRows[] = {{u"捨てるものをえらぶ", SoundPlain}, {u"全て削除", SoundDeleteAll}, {u"やめる", SoundCancel}};
-constexpr Act FirstActs[] = {Act::Choose, Act::All, Act::None};
-constexpr ChoiceWindow::Row MarkedRows[] = {{u"捨てる", SoundDeleteAll}, {u"つづける", SoundPlain}, {u"やめる", SoundCancel}};
-constexpr Act MarkedActs[] = {Act::Marked, Act::None, Act::End};
-constexpr ChoiceWindow::Row NoneRows[] = {{u"つづける", SoundPlain}, {u"やめる", SoundCancel}}; // まだ何も選んでいない
-constexpr Act NoneActs[] = {Act::None, Act::End};
+enum class Act : std::uint8_t { None, Choose, All };
+constexpr ChoiceWindow::Row Rows[] = {{u"捨てるものをえらぶ", SoundPlain}, {u"全て削除", SoundDeleteAll}, {u"やめる", SoundCancel}};
+constexpr Act Acts[] = {Act::Choose, Act::All, Act::None};
 
 constexpr int GroundTarget = 18; // 落とし先の番号: 地面
 bool wired = false, enabled = false;
@@ -56,9 +53,8 @@ HhdTrash trash;
 ConfirmChoice confirm;
 bool choosing = false, build_failed = false;
 Player *choice_player = nullptr;
-const Act *choice_acts = FirstActs;
-bool started = false, b_held = true;
-bool Selecting() { return pocket_select::Now() == pocket_select::Mode::Many; }
+bool refused = false;
+std::uint16_t waiting_throw = 0; // 選び終えて、ゴミ箱が出るのを待っている枠
 alignas(8) std::uint8_t node_storage[sizeof(Node)], group_storage[sizeof(Group)];
 bool node_made = false, group_made = false;
 // 今の持ち物の画面へ足している間の控え。
@@ -215,14 +211,8 @@ __attribute__((noinline)) int WaitInput(Screen *screen) {
         }
         if (decided && from && !control->target) {
             FinishDrag(control);
-            if (pocket_select::Now() == pocket_select::Mode::One) return 0; // ドロップアイテムを選んでいる間は使わない
-            const bool marked = pocket_select::Mask() != 0;
-            const auto open = [](std::span<const ChoiceWindow::Row> rows, const Act *acts, unsigned cancel) {
-                if (!confirm.Open(center_x, center_y, rows, cancel)) return false;
-                choice_acts = acts;
-                return true;
-            };
-            if (!choosing && (!Selecting() ? open(FirstRows, FirstActs, 2) : marked ? open(MarkedRows, MarkedActs, 1) : open(NoneRows, NoneActs, 0))) {
+            if (pocket_select::Now() != pocket_select::Mode::Off) return 0; // ドロップアイテムを選んでいる間は使わない
+            if (!choosing && confirm.Open(center_x, center_y, Rows, 2)) {
                 choosing = true;
                 choice_player = CurrentPlayer();
             }
@@ -267,6 +257,11 @@ const CodeCheck checks[] = {
 };
 HookBatch batch(NativeHookBackend(), hooks);
 
+void Throw(Screen *screen, Player &player, std::uint16_t slots) {
+    for (unsigned i = 0; i < 16; ++i) if (slots >> i & 1) EmptyPocket(screen, player, i);
+    trash.Play(HhdTrash::Motion::Ok);
+    sound::Play(SoundThrow);
+}
 void StepChoice(const Input &in, Screen *screen, bool context) {
     const bool valid = choosing && context && screen == linked && choice_player && CurrentPlayer() == choice_player;
     confirm.Step(valid, in.keys, in.touching, in.x, in.y); // 取消の後の片付けもここで進む
@@ -275,23 +270,17 @@ void StepChoice(const Input &in, Screen *screen, bool context) {
     choosing = false;
     confirm.TakeResult();
     if (!valid) return;
-    std::uint16_t throwing = 0;
-    switch (choice_acts[confirm.Row()]) {
-    case Act::Choose: started = pocket_select::Start(pocket_select::Mode::Many); return;
-    case Act::End: pocket_select::Stop(); return;
-    case Act::None: return;
-    case Act::All: throwing = 0xFFFF; break;
-    case Act::Marked: throwing = pocket_select::Mask(); pocket_select::Stop(); break; // 印を消してから枠を空にする
+    switch (Acts[confirm.Row()]) {
+    case Act::Choose: refused = !pocket_discard::Start(screen); break;
+    case Act::All: Throw(screen, *choice_player, 0xFFFF); break;
+    case Act::None: break;
     }
-    for (unsigned i = 0; i < 16; ++i) if (throwing >> i & 1) EmptyPocket(screen, *choice_player, i);
-    trash.Play(HhdTrash::Motion::Ok);
-    sound::Play(SoundThrow);
 }
 } // namespace
 
 Result Wire() {
     if (wired) return Result::Ok;
-    if (!VerifyNative(checks) || !pocket_select::Wire()) return Result::Unsupported;
+    if (!VerifyNative(checks) || !pocket_select::Wire() || !pocket_discard::Wire()) return Result::Unsupported;
     const auto result = batch.Wire();
     wired = result == Result::Ok;
     return result;
@@ -309,12 +298,10 @@ Output Step(const Input &in) {
                          !in.menu_visible;
     StepChoice(in, screen, context);
     pocket_select::Step();
-    const bool b = in.menu_visible || choosing || in.keys.b; // 窓を閉じた B では、選ぶのをやめない
-    if (Selecting() && ((b && !b_held && !choosing && !in.menu_visible) || !enabled)) pocket_select::Stop();
-    b_held = b;
-    out.selecting = Selecting();
-    out.started = started;
-    started = false;
+    if (const auto slots = pocket_discard::Step()) waiting_throw = slots;
+    out.refused = refused;
+    refused = false;
+    if (!context || !enabled) waiting_throw = 0; // 捨てる前に画面を移った・OFF にした時は、捨てずに忘れる
     void *letter = screen ? Letter(screen) : nullptr;
     auto *letter_hit = letter ? At<NwLytPane *>(letter, LetterButton + ButtonHitPane) : nullptr;
     const bool valid = enabled && letter && letter_hit && At<std::uint8_t>(screen, BuildStage) >= BuiltStage &&
@@ -340,6 +327,11 @@ Output Step(const Input &in) {
     if (!Link(screen, letter)) return out;
     Follow(screen, letter, letter_hit);
     const auto *control = &screen->drag_icon_control;
+    // 選んで戻って来た時は、ゴミ箱が出終わってから捨てる。
+    if (waiting_throw && !control->source && (trash.Current() != HhdTrash::Motion::In || trash.Done())) {
+        if (auto *player = CurrentPlayer()) Throw(screen, *player, waiting_throw);
+        waiting_throw = 0;
+    }
     const bool over = IsOwn(control->target) || (IsOwn(control->source) && !control->dragging);
     // 捨てるアニメの途中は替えない。
     if ((trash.Current() != HhdTrash::Motion::Ok || trash.Done()) && over != hover) {
@@ -356,6 +348,7 @@ void Shutdown() {
     choosing = false;
     confirm.Shutdown();
     pocket_select::Shutdown();
+    pocket_discard::Shutdown();
     Unlink();
     trash.Detach();
     batch.Shutdown();
