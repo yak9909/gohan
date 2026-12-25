@@ -2,6 +2,8 @@
 #include "game/field_view_rules.hpp"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
+#include <limits>
 
 using namespace gohan::game::field_view;
 
@@ -56,9 +58,29 @@ void OffWhileAway() {
     other.Step(keeper, false, Wide);
     assert(other.writes == 0 && other.lens.angle == Street); // 自分が書いていない物は戻さない
 }
+
+void UnsafeAngles() {
+    LensKeeper keeper;
+    Scene town(0x1000, Town);
+    for (const float bad : {0.0f, -Wide, 180 * RadiansPerDegree, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        town.Step(keeper, true, bad);
+        assert(town.writes == 0 && town.lens.angle == Town);
+    }
+    // メニューで選べる端の値と、何も決めていない時の値は使える
+    assert(Safe(10 * RadiansPerDegree) && Safe(100 * RadiansPerDegree) && Safe(DefaultAngle * RadiansPerDegree));
+    // 元の値が読めない時は、戻す値として 0 を書かない
+    town.Step(keeper, true, Wide);
+    town.original = 0;
+    town.Step(keeper, false, Wide);
+    assert(town.lens.angle == Wide);
+    town.original = Town;
+    town.Step(keeper, false, Wide);
+    assert(town.lens.angle == Town);
+}
 } // namespace
 
 int main() {
+    UnsafeAngles();
     OnAndOff();
     SceneChange();
     OffWhileAway();

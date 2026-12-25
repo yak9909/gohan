@@ -144,6 +144,14 @@ def test_repository_docs_match_spec():
     assert menu.check(ROOT / 'spec/menu.toml', ROOT / 'docs/menu.md')
 
 
+def test_view_angle_default_matches_code():
+    # メニューは値を変えて決めるまで部品へ渡さないので、部品の初めの値が既定と違うと、表示と違う画角になる。
+    spec = (ROOT / 'spec/menu.toml').read_text(encoding='utf-8')
+    code = (ROOT / 'src/game/field_view_rules.hpp').read_text(encoding='utf-8')
+    default = re.search(r'id = "dev\.view\.angle".*?\ndefault = (\d+)', spec, re.S).group(1)
+    assert re.search(r'DefaultAngle = (\d+);', code).group(1) == default
+
+
 def test_shared_default_hotkeys_are_explicit_pairs(tmp_path):
     body = item(['hotkey = "L+A"']) + item(['hotkey = "A+L"']).replace('"a"', '"b"')
     assert len(load(tmp_path, 'shared_hotkeys = [["a", "b"]]\n' + body)) == 2
