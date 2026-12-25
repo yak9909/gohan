@@ -102,8 +102,11 @@ bool LayoutNodes::Register(Screen screen) {
         return true;
     }
     node.draw_info.text_work = &manager->text_work;
-    if (Overlay(*api_, screen)) { // 載せるのはこのノードだけ
-        list->head = list->tail = &node;
+    if (Overlay(*api_, screen)) { // いつも一番手前
+        node.prev = list->tail;
+        node.next = nullptr;
+        (list->tail && list->head ? list->tail->next : list->head) = &node;
+        list->tail = &node;
         return true;
     }
     api_->addLayout(manager, &node, static_cast<unsigned>(screen));

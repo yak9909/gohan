@@ -30,7 +30,7 @@ constexpr Address SharedLuts[] = {0x00A123BC, 0x00AA91A0}; // アイテムとプ
 constexpr CodeCheck Checks[] = {{0x00270C38, 32, 0x599A78E2}, {0x00270E98, 32, 0xA5FFD7A6}, {0x0023D0E4, 32, 0xCD106384}, {0x0023D528, 32, 0xAC1DD213},
                                 {0x006BDDD0, 32, 0x3B10D9E1}, {0x006C0338, 32, 0xE4968B55}, {0x00569BA0, 32, 0xA0AA56C4}, {0x00139574, 32, 0x298B20B3},
                                 {generated::GpuCache_QueueFlushRange_addr, 32, 0xB19D3837}, {WornPart, 32, 0xA0100795}, {ItemKind, 32, 0x34A2CB78},
-                                {InTable, 32, 0x72C36017}, {IsMiiMask, 32, 0xCA716A9D}, {IsDesign, 32, 0x9140A0A4}, {HasDesign, 32, 0x07F3006D}};
+                                {InTable, 32, 0x72C36017}, {generated::ItemParam_GetRecord_addr, 32, 0x54BB9F84}, {IsMiiMask, 32, 0xCA716A9D}, {IsDesign, 32, 0x9140A0A4}, {HasDesign, 32, 0x07F3006D}};
 constexpr std::uint32_t Alignment = 128;
 // ゲーム全体の置き場から借りる時に、連続で残す分。場面の始めは、この後にまだ多くの物が読まれる。
 constexpr std::uint32_t KeepFree = 256 * 1024, KeepFreeAtStart = 512 * 1024, MaxBorrowed = 384 * 1024;
@@ -167,6 +167,12 @@ bool Supports(std::uint16_t id) {
 bool Fits(const Model &model, std::uint16_t id) {
     const ItemWord item{id, 0};
     return !model.report.problem && Supports(id) && (Value(WornPart, &item) != PartTool || ToolFits(model.report, &item));
+}
+model_preview::Stage StageOf(std::uint16_t id) {
+    if (!Supports(id)) return model_preview::Stage::Plain;
+    const ItemWord item{id, 0};
+    const auto *record = reinterpret_cast<const generated::ItemParamRecord *(*)(const ItemWord *)>(generated::ItemParam_GetRecord_addr)(&item);
+    return record ? model_preview::StageOfKind(record->furnitureFamily, unsigned(Value(ItemKind, &item))) : model_preview::Stage::Plain;
 }
 const char *ModelName(std::uint16_t id) {
     const auto *name = wired && id >= FirstModel && id < FirstModel + ModelNameCount ? reinterpret_cast<const char *const *>(ModelNames)[id - FirstModel] : nullptr;

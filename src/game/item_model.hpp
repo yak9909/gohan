@@ -19,6 +19,8 @@ void Inspect(Model &model); // 無いメッシュの項目を付け替えてか�
 bool Supports(std::uint16_t id);
 // 調べ終わったモデルが、このアイテムに使えるか。道具は、種類によって要る骨やアニメがある。
 bool Fits(const Model &model, std::uint16_t id);
+// ゲームのカタログで、このアイテムの見本をどう見せるか。
+model_preview::Stage StageOf(std::uint16_t id);
 // ゲームが同じファイルのモデルを使うアイテムの番号。スコップなどは 1 つのモデルに番号が 2 つある。
 std::vector<std::uint16_t> SameModel(std::uint16_t id);
 // ゲームの中の、モデルのファイルの名前（scoop・axe など。フォルダと拡張子は無い）。英数字と _ だけ。無ければ ""。

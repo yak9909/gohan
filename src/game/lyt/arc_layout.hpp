@@ -39,6 +39,8 @@ class ArcLayout {
     bool Build(Arc &, const char *name, unsigned command_bytes, std::uint8_t priority = 2);
     bool BuildData(Arc &, std::vector<std::uint8_t> data, unsigned command_bytes, std::uint8_t priority = 2);
     bool Commit(unsigned screen = 1);
+    // 上画面の、ゲームの一覧でない list の先頭（一番奥）へ載せる。list は毎フレーム空になる物。
+    bool CommitTo(generated::SsysMaLayoutList *list);
     void Detach();
     void Reset(); // 描画登録をやめ、GPU の参照が無くなってから呼ぶ。
     generated::NwLytPane *Find(const char *name);
@@ -49,6 +51,7 @@ class ArcLayout {
     std::vector<std::uint8_t> data_;
     Arc *arc_ = nullptr;
     generated::SsysMaLayoutMgr *manager_ = nullptr;
+    generated::SsysMaLayoutList *other_ = nullptr; // CommitTo で載せた先
     unsigned screen_ = 1;
     bool made_ = false, built_ = false;
 };
@@ -79,6 +82,7 @@ bool Reparent(generated::NwLytPane *, generated::NwLytPane *parent, PaneLog *bor
 bool MirrorPane(const generated::NwLytPane *src, generated::NwLytPane *dst, PaneLog *borrowed = nullptr);
 bool MirrorPane(const generated::NwLytTextBox *src, generated::NwLytTextBox *dst, PaneLog *borrowed = nullptr);
 bool SetTexture(generated::NwLytPicture *, Arc &, const char *name);
+void SetUv(generated::NwLytPicture *, unsigned set, const float (&uv)[4][2]); // 絵の set 枚目の、4 隅の座標
 // ゲームの線形ヒープにある正方形の絵（ETC1A4、size 画素角）を貼る。
 bool SetTexture(generated::NwLytPicture *, const void *pixels, unsigned size);
 // 文字箱の書体で測った文字列の幅（折り返し無し）。

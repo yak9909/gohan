@@ -40,6 +40,7 @@ Target HitTest(int x, int y, bool ask) {
 #ifdef GOHAN_DEV
 #include "core/utf.hpp"
 #include "game/heap.hpp"
+#include "game/lyt/tab_look.hpp"
 #include <cmath>
 #include <cstring>
 
@@ -49,15 +50,10 @@ using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
 constexpr unsigned MainCommands = 0x18000, AskCommands = 0x4000, PartCommands = 4 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
 constexpr std::uint8_t Priority = 0xFF;
-constexpr unsigned StripeFrames = 40, BackFrames = 125, PulseFrames = 48; // 縞・背景の 1 周はゲームと同じ
+constexpr unsigned BackFrames = 125, PulseFrames = 48; // 背景の 1 周はゲームと同じ
 constexpr float Pi = 3.14159265f;
 using Colour = std::uint8_t[4];
 
-void SetUv(NwLytPicture *p, unsigned set, const float (&uv)[4][2]) {
-    if (!p || !p->tex_coords || set >= p->tex_coord_count) return;
-    std::memcpy(p->tex_coords[set].coordinates, uv, sizeof(uv));
-    p->uv_calculated = 0;
-}
 void Paint(NwLytPicture *p, unsigned index, const Colour &c) {
     if (!p || !p->material) return;
     auto *at = reinterpret_cast<std::uint8_t *>(p->material->colors) + 4 * index;
@@ -163,7 +159,7 @@ void Board::Apply() {
             const auto look = LookOf(mark.kind);
             lyt::SetTexture(picture, arc_, look.second ? "tc_mpi_B_00.bclim" : "tc_mpi_A_00.bclim");
             const float u = float(look.column) / 4, v = float(look.row) / 4, uv[4][2] = {{u, v}, {u + .25f, v}, {u, v + .25f}, {u + .25f, v + .25f}};
-            SetUv(picture, 0, uv);
+            lyt::SetUv(picture, 0, uv);
             picture->pane.rotate[2] = float(look.turn);
             // ゲームと同じく、マスの位置を画素に丸めてから、種類ごとのずれを足す。
             const auto at = [](std::uint8_t tile) { return float((int(tile) * Cell * 2 + int(TilesPerAcre)) / (int(TilesPerAcre) * 2)); };
@@ -209,25 +205,7 @@ void Board::Apply() {
     scroll_.Set(now.knob, now.row);
     const auto pressed_tab = [](const View &v) { return v.pressed.kind == Target::Tab ? v.pressed.index : -1; };
     if (all || now.tab != was.tab || pressed_tab(now) != pressed_tab(was)) {
-        // 選んだタブだけ、明るい地と縞・白いふち・濃い文字。押している間は、色はそのままで 2 画素下がる。
-        constexpr std::uint32_t Dark[] = {0xFF223AA8, 0xFF9C5F13, 0xFF666A0B, 0xFF187A3D, 0xFF0A5796}, White = 0xFFFFFFFF, Glow = 0xFFF0FDFF;
-        constexpr std::uint32_t Edge[] = {0xFF344AB0, 0xFFA86F1F, 0xFF787A12, 0xFF28844A, 0xFF1A69A8};
-        for (int i = 0; i < int(Tab::Count); ++i) {
-            const bool on = i == int(now.tab);
-            auto *group = Find("tb%d", i);
-            lyt::SetPosition(group, group->translate[0], i == pressed_tab(now) ? -2.0f : 0.0f);
-            lyt::SetVisible(Find("w%d", i), on);
-            lyt::SetVisible(Find("s%d", i), on);
-            lyt::SetVisible(Find("t%d", i), !on);
-            const auto colour = [&](const char *format, std::uint32_t c) {
-                auto *box = reinterpret_cast<NwLytTextBox *>(Find(format, i));
-                std::memcpy(&box->top_color, &c, 4);
-                std::memcpy(&box->bottom_color, &c, 4);
-                box->dirty |= 1;
-            };
-            colour("x%d", on ? Dark[i] : White);
-            colour("y%d", on ? Glow : Edge[i]);
-        }
+        for (int i = 0; i < int(Tab::Count); ++i) lyt::ShowTab(main_, i, i, i == int(now.tab), i == pressed_tab(now));
     }
     if (all || now.percent != was.percent) {
         std::snprintf(name, sizeof(name), "容量 %u%%", now.percent);
@@ -267,19 +245,8 @@ void Board::Animate() {
     // 背景の模様が斜めに流れる。
     const float b = float(time_ % BackFrames) / BackFrames;
     const float back[4][2] = {{-b, -b}, {6.75f - b, -b}, {-b, 3.75f - b}, {6.75f - b, 3.75f - b}};
-    SetUv(Picture("Back"), 0, back);
-    // 選んだタブの縞: 8×8 の素材を 45 度・4 倍で敷き、40 フレームで 1 周。
-    {
-        const float go = float(time_ % StripeFrames) / StripeFrames, c = std::cos(Pi / 4) * 4, w = float(TabW) / 32, h = float(TabH + 2) / 32;
-        const float corner[4][2] = {{0, 0}, {w, 0}, {0, h}, {w, h}};
-        float uv[4][2];
-        for (unsigned i = 0; i < 4; ++i) {
-            const float u = corner[i][0] - .5f, v = corner[i][1] - .5f;
-            uv[i][0] = (u - v) * c + .5f - go;
-            uv[i][1] = (u + v) * c + .5f - go;
-        }
-        SetUv(Picture("s%d", int(applied_.tab)), 1, uv);
-    }
+    lyt::SetUv(Picture("Back"), 0, back);
+    lyt::FlowTab(main_, int(applied_.tab), time_, float(TabW), float(TabH + 2));
     // 選んだ枠はゆっくり光る。
     const auto glow = std::uint8_t(205 + 50 * std::cos(2 * Pi * float(time_ % PulseFrames) / PulseFrames));
     for (int j = 0; j < 3; ++j) for (int i = 0; i < 3; ++i) for (const char *ring : {"RingM", "RingL"}) {

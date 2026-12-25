@@ -40,12 +40,13 @@ def section(tag: bytes, body: bytes) -> bytes:
 
 
 class Layout:
-    def __init__(self) -> None:
+    def __init__(self, width: int = SCREEN_W) -> None:
+        self.width = width
         self.textures: list[str] = []
         self.materials: list[bytes] = []
         self.panes: list[bytes] = []
         self.names: set[str] = set()
-        self.origin = [(SCREEN_W / 2, SCREEN_H / 2)]
+        self.origin = [(width / 2, SCREEN_H / 2)]
 
     def _base(self, name: str, x: float, y: float, w: float, h: float, alpha: int, shown: bool, scale: tuple[float, float], rotate: float) -> bytes:
         """(x, y) は中心の画素。"""
@@ -115,12 +116,12 @@ class Layout:
                 if pw > 0 and ph > 0:
                     self.pic(f'{name}{j}{i}', x + xs[i], y + ys[j], pw, ph, texture, (us[i], us[j], us[i + 1], us[j + 1]), white=colour)
 
-    def text(self, name: str, x: float, y: float, w: float, h: float, value: str, size: float, colour, bottom=None, room: int = 32) -> None:
-        """(x, y) は箱の中心。size は字の高さ。"""
+    def text(self, name: str, x: float, y: float, w: float, h: float, value: str, size: float, colour, bottom=None, room: int = 32, left: bool = False) -> None:
+        """(x, y) は箱の中心。size は字の高さ。left: 左揃え。"""
         index = self._material(name, NONE, WHITE4)
         raw = value.encode('utf-16-le') + b'\0\0'
         body = self._base(name, x, y, w, h, 255, True, (1, 1), 0)
-        body += struct.pack('<HHHHBBH', max(room * 2, len(raw)), len(raw), index, 0, 4, 0, 0) + struct.pack('<I', 116)
+        body += struct.pack('<HHHHBBH', max(room * 2, len(raw)), len(raw), index, 0, 3 if left else 4, 0, 0) + struct.pack('<I', 116)
         body += bytes(colour) + bytes(bottom or colour) + struct.pack('<4f', size * .75, size, 0, 0) + raw
         self.panes.append(section(b'txt1', body))
 
@@ -136,8 +137,8 @@ class Layout:
             table.append(start + len(blob))
             blob += material
         root = section(b'pan1', struct.pack('<4B', 1, 4, 255, 0) + pack_name('RootPane', 16) + b'\0' * 8
-                       + struct.pack('<10f', 0, 0, 0, 0, 0, 0, 1, 1, SCREEN_W, SCREEN_H))
-        parts = [section(b'lyt1', struct.pack('<I2f', 1, SCREEN_W, SCREEN_H)), names(b'txl1', self.textures), names(b'fnl1', [FONT]),
+                       + struct.pack('<10f', 0, 0, 0, 0, 0, 0, 1, 1, self.width, SCREEN_H))
+        parts = [section(b'lyt1', struct.pack('<I2f', 1, self.width, SCREEN_H)), names(b'txl1', self.textures), names(b'fnl1', [FONT]),
                  section(b'mat1', struct.pack('<I', len(self.materials)) + struct.pack(f'<{len(table)}I', *table) + blob),
                  root, section(b'pas1', b''), *self.panes, section(b'pae1', b''), section(b'grp1', pack_name('RootGroup', 16) + struct.pack('<I', 0))]
         data = b''.join(parts)
@@ -257,6 +258,28 @@ def ring(layout: Layout, name: str, x: float, y: float, size: float) -> None:
     layout.end()
 
 
+def tab(a: Layout, i: int, label: str, colour: int) -> None:
+    """上から下がるタブ。i = 名前と並びの番号、colour = 色の組の番号。"""
+    shape, uv = 'my_men_tab_00.bclim', (6 / 64, 5 / 32, 58 / 64, 31 / 32)  # 上の 2 画素は、押して下がった時に見える所
+    hi = ((255, 146, 104), (86, 190, 236), (64, 200, 184), (136, 204, 84), (246, 190, 72))[colour]
+    lo = ((206, 84, 60), (38, 128, 190), (20, 136, 132), (78, 148, 44), (206, 136, 32))[colour]
+    stripe = ((255, 184, 146), (146, 220, 250), (132, 228, 212), (184, 230, 132), (255, 220, 130))[colour]
+    edge = ((176, 74, 52), (31, 111, 168), (18, 122, 120), (74, 132, 40), (168, 105, 26))[colour]
+    dull = lambda c, to, t: tuple(int(p + (q - p) * t) for p, q in zip(c, to))
+    x = TAB_X + i * TAB_DX
+    a.pic(f'tsh{i}', x + 2, 2, TAB_W, TAB_H, shape, uv, white=(80, 40, 0, 255), black=(80, 40, 0, 0), alpha=60)
+    a.group(f'tb{i}', x + TAB_W / 2, 0)
+    a.pic(f't{i}', x, -2, TAB_W, TAB_H + 2, shape, uv, white=(*dull(hi, (150, 120, 90), .18), 255), black=(*dull(lo, (110, 80, 60), .16), 0))
+    # 選択中: 地・縞・影の色を別に持つ。白いふちは、上から重ねる
+    ground, light = dull(hi, lo, .10), dull(stripe, WHITE4, .62)
+    a.pic(f's{i}', x, -2, TAB_W, TAB_H + 2, shape, uv, white=(*light, 255), black=(*lo, 0), shown=False, vertex=((*ground, 255),) * 4,
+          stripe='my_cmn_BaseStripeL8_01.bclim')
+    a.pic(f'w{i}', x, -2, 64, 64, 'own_rim.bclim', shown=False)
+    a.text(f'y{i}', x + TAB_W / 2 + 1, 12, TAB_W, 16, label, 15, (*edge, 255))
+    a.text(f'x{i}', x + TAB_W / 2, 11, TAB_W, 16, label, 15, WHITE4)
+    a.end()
+
+
 def main_layout() -> bytes:
     a = Layout()
     flat = 'own_white.bclim'
@@ -291,25 +314,8 @@ def main_layout() -> bytes:
     a.end()
     # 種類のタブ。t = ふだん、s = 選択中（縞）、w = 選択中の白いふち、y・x = 字の影と字
     a.group('N_Tabs', 160, 0)
-    shape, uv = 'my_men_tab_00.bclim', (6 / 64, 5 / 32, 58 / 64, 31 / 32)  # 上の 2 画素は、押して下がった時に見える所
-    hi = ((255, 146, 104), (86, 190, 236), (64, 200, 184), (136, 204, 84), (246, 190, 72))
-    lo = ((206, 84, 60), (38, 128, 190), (20, 136, 132), (78, 148, 44), (206, 136, 32))
-    stripe = ((255, 184, 146), (146, 220, 250), (132, 228, 212), (184, 230, 132), (255, 220, 130))
-    edge = ((176, 74, 52), (31, 111, 168), (18, 122, 120), (74, 132, 40), (168, 105, 26))
-    dull = lambda c, to, t: tuple(int(p + (q - p) * t) for p, q in zip(c, to))
     for i, label in enumerate(TABS):
-        x = TAB_X + i * TAB_DX
-        a.pic(f'tsh{i}', x + 2, 2, TAB_W, TAB_H, shape, uv, white=(80, 40, 0, 255), black=(80, 40, 0, 0), alpha=60)
-        a.group(f'tb{i}', x + TAB_W / 2, 0)
-        a.pic(f't{i}', x, -2, TAB_W, TAB_H + 2, shape, uv, white=(*dull(hi[i], (150, 120, 90), .18), 255), black=(*dull(lo[i], (110, 80, 60), .16), 0))
-        # 選択中: 地・縞・影の色を別に持つ。白いふちは、上から重ねる
-        ground, light = dull(hi[i], lo[i], .10), dull(stripe[i], WHITE4, .62)
-        a.pic(f's{i}', x, -2, TAB_W, TAB_H + 2, shape, uv, white=(*light, 255), black=(*lo[i], 0), shown=False, vertex=((*ground, 255),) * 4,
-              stripe='my_cmn_BaseStripeL8_01.bclim')
-        a.pic(f'w{i}', x, -2, 64, 64, 'own_rim.bclim', shown=False)
-        a.text(f'y{i}', x + TAB_W / 2 + 1, 12, TAB_W, 16, label, 15, (*edge[i], 255))
-        a.text(f'x{i}', x + TAB_W / 2, 11, TAB_W, 16, label, 15, WHITE4)
-        a.end()
+        tab(a, i, label, i)
     a.end()
     # 容量。左右のボタンはゲームの共通のボタン（common_button）を使うので、ここには無い
     a.group('N_Foot', 160, 223)
@@ -337,10 +343,19 @@ def ask_layout() -> bytes:
     return a.build()
 
 
+def array(name: str, data: bytes) -> str:
+    rows = [', '.join(str(b) for b in data[i:i + 32]) for i in range(0, len(data), 32)]
+    return f'alignas(4) inline constexpr unsigned char {name}[] = {{\n    ' + ',\n    '.join(rows) + '};\n'
+
+
+def write(path: Path, text: str) -> None:
+    """中身が変わった時だけ書く。"""
+    if not path.exists() or path.read_text(encoding='utf-8') != text:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8', newline='\n')
+
+
 def header() -> str:
-    def array(name: str, data: bytes) -> str:
-        rows = [', '.join(str(b) for b in data[i:i + 32]) for i in range(0, len(data), 32)]
-        return f'alignas(4) inline constexpr unsigned char {name}[] = {{\n    ' + ',\n    '.join(rows) + '};\n'
     constants = ''.join(f'inline constexpr int {k} = {v};\n' for k, v in (
         ('MapX', MAP_X), ('MapY', MAP_Y), ('Cell', CELL), ('Acre', ACRE), ('ListX', LIST_X), ('ListY', LIST_Y), ('ListDx', LIST_DX), ('ListDy', LIST_DY),
         ('ListPic', LIST_PIC), ('TabX', TAB_X), ('TabDx', TAB_DX), ('TabW', TAB_W), ('TabH', TAB_H), ('BarX', BAR_X), ('BarY', BAR_Y),
@@ -361,11 +376,7 @@ def header() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    args = parser.parse_args()
-    text = header()
-    if not args.out.exists() or args.out.read_text(encoding='utf-8') != text:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding='utf-8', newline='\n')
+    write(parser.parse_args().out, header())
 
 
 if __name__ == '__main__':
