@@ -1,18 +1,19 @@
 #include "game/inventory_options_rules.hpp"
 
 namespace gohan::game::inventory_options {
-unsigned PlanRows(unsigned count, unsigned capacity, unsigned mask, bool bellBag, Kind out[KindCount]) {
-    static constexpr Kind normal[KindCount] = {Duplicate, Wrap, Store, RepayLoan};
-    static constexpr Kind bag[KindCount] = {RepayLoan, Duplicate, Wrap, Store};
-    const Kind *order = bellBag ? bag : normal;
+RowPlan PlanRows(unsigned count, unsigned capacity, unsigned mask, bool bellBag, Kind out[KindCount]) {
+    static constexpr Kind normal[] = {Duplicate, Wrap, Store, RepayLoan};
+    static constexpr Kind bag[] = {RepayLoan, Duplicate, Wrap, Store};
     const unsigned limit = capacity < MaxRows ? capacity : MaxRows;
-    unsigned n = 0;
-    for (unsigned i = 0; i < KindCount; ++i) {
-        const Kind kind = order[i];
+    const bool pick = (mask & BitOf(Pick)) && limit >= 2; // 取消と並べて 2 行要る
+    const unsigned room = limit - (pick ? 1 : 0);
+    RowPlan plan{pick && count > room ? room : count, 0};
+    for (const Kind kind : bellBag ? bag : normal) {
         // 元の行で埋まる品にも取消を残す（足すのは上限の手前まで）。
-        if (count + n < limit && (mask & (1u << kind)) && (kind != RepayLoan || bellBag)) out[n++] = kind;
+        if (plan.kept + plan.extra < room && (mask & BitOf(kind)) && (kind != RepayLoan || bellBag)) out[plan.extra++] = kind;
     }
-    return n;
+    if (pick) out[plan.extra++] = Pick;
+    return plan;
 }
 
 int FindRawEmpty(const std::uint32_t *slots, unsigned count) {

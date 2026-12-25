@@ -31,16 +31,18 @@ constexpr std::uint32_t ActionBase = 0x40; // 自前の行の動作の番号（0
 constexpr std::uint8_t RowSoundKind = 7;   // 行の区分（旧版と同じ）
 constexpr unsigned BellBagCategory = 2;
 constexpr std::uint32_t SoundDuplicate = 0x01000406, SoundStore = 0x0100038E, SoundRepay = 0x01000492;
-const char16_t *const RowText[KindCount] = {u"複製", u"ラッピング", u"収納する", u"ローンを返す"};
+constexpr std::size_t KeepHandRows = 1254; // 窓の中: 決めた後に手のカーソルを戻さない行（行の番号のビット）
+const char16_t *const RowText[KindCount] = {u"複製", u"ラッピング", u"収納する", u"ローンを返す", u"指定"};
 
 NoticeSink notice = nullptr;
+PickSink pick = nullptr;
 unsigned mask = 0;
 bool wired = false;
 // 組み立ての間だけ立つ印（入れ子で呼ばれても戻せるよう、前の値を控えて戻す）。
 BsMenuItem *building = nullptr;
 // 最後に足した窓の控え。決定の時、画面・枠・品が今も同じ時だけ処理する。
 BsMenuItem *shownScreen = nullptr;
-unsigned shownSlot = 0, originalCount = 0, extraCount = 0;
+unsigned shownSlot = 0, originalCount = 0, keptCount = 0, extraCount = 0; // 元の行の数・そのうち残す数（どちらも取消を含む）・足す数
 std::uint32_t shownItem = 0;
 Kind extraKinds[KindCount];
 alignas(8) Descriptor cancel{};
@@ -109,6 +111,10 @@ void RunKind(BsMenuItem *screen, Kind kind) {
         sound::Play(SoundRepay);
         return;
     }
+    case Pick:
+        if (pick) pick(std::uint16_t(item & 0x7FFF));
+        sound::Play(sound::Decide);
+        return;
     default: return;
     }
 }
@@ -116,7 +122,7 @@ void RunKind(BsMenuItem *screen, Kind kind) {
 __attribute__((noinline)) int Build(BsMenuItem *screen, unsigned slot) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     BsMenuItem *const saved = building;
-    building = (mask & 0xF) && slot < 16 && Owned(screen) ? screen : nullptr;
+    building = (mask & OwnBits) && slot < 16 && Owned(screen) ? screen : nullptr;
     extraCount = 0;
     cancelCopied = false;
     const int result = hook.OriginalFunction<int>(screen, slot);
@@ -136,10 +142,12 @@ __attribute__((noinline)) int SetCount(System *system, int count, int cancelInde
             shownSlot = slot;
             shownItem = Word(player->pocket[slot]);
             if (!IsEmptyItem(shownItem)) {
-                extraCount = PlanRows(originalCount, system->capacity, mask,
-                                      Category(player->pocket[slot]) == BellBagCategory, extraKinds);
-                count += int(extraCount);
-                cancelIndex += int(extraCount);
+                const auto plan = PlanRows(originalCount, system->capacity, mask,
+                                           Category(player->pocket[slot]) == BellBagCategory, extraKinds);
+                keptCount = plan.kept;
+                extraCount = plan.extra;
+                count = int(keptCount + extraCount);
+                cancelIndex = count - 1;
             }
         }
     }
@@ -160,8 +168,11 @@ __attribute__((noinline)) int Commit(System *system) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
     if (building && system == &building->choice_item.base && extraCount && cancelCopied) {
         committing = true;
+        // 外した元の行の所には、自前の行か取消を上書きする。その行に付いていた印も消す。
+        auto *keep = reinterpret_cast<std::uint16_t *>(reinterpret_cast<std::uint8_t *>(&building->choice_item.select_window) + KeepHandRows);
+        *keep = std::uint16_t(*keep & ((1u << (keptCount - 1)) - 1));
         for (unsigned i = 0; i < extraCount; ++i) {
-            const unsigned index = originalCount - 1 + i;
+            const unsigned index = keptCount - 1 + i;
             alignas(8) Descriptor row{};
             row.action_id = ActionBase + extraKinds[i];
             row.sound_kind = RowSoundKind;
@@ -171,7 +182,7 @@ __attribute__((noinline)) int Commit(System *system) {
             const auto set = (*reinterpret_cast<void (***)(void *, const void *)>(word))[6];
             set(word, &text);
         }
-        CALL(ItemSelectSystem_SetOptionDescriptor)(system, int(originalCount - 1 + extraCount), &cancel);
+        CALL(ItemSelectSystem_SetOptionDescriptor)(system, int(keptCount - 1 + extraCount), &cancel);
         committing = false;
     }
     return hook.OriginalFunction<int>(system);
@@ -185,7 +196,7 @@ __attribute__((noinline)) unsigned Decide(BsMenuItem *screen) {
         if (action >= ActionBase && action < ActionBase + KindCount) {
             CALL(ItemSelectSystem_ClearSelection)(&screen->choice_item.base);
             const auto kind = static_cast<Kind>(action - ActionBase);
-            if (mask & (1u << kind)) RunKind(screen, kind);
+            if (mask & BitOf(kind)) RunKind(screen, kind);
             // 旧版と同じく、切り替えの関数が r0 に残した値をそのまま返す。
             return reinterpret_cast<unsigned (*)(void *, unsigned, int)>(BsMenuItem_ChangeState_addr)(
                 &screen->state_vtbl, BsMenuItem_WaitInput_Calc_addr, 0);
@@ -220,7 +231,7 @@ struct NativeOption { unsigned bit; PatchSet &patch; };
 NativeOption native[] = {{EatBit, eat}, {DropBit, drop}};
 } // namespace
 
-Result Wire(NoticeSink sink) {
+Result Wire(NoticeSink sink, PickSink picked) {
     if (wired) return Result::Ok;
     if (!VerifyNative(checks)) return Result::Unsupported;
     if (eat.Wire() != Result::Ok || drop.Wire() != Result::Ok) {
@@ -230,6 +241,7 @@ Result Wire(NoticeSink sink) {
     const auto result = batch.Wire();
     if (result != Result::Ok) { eat.Shutdown(); drop.Shutdown(); return result; }
     notice = sink;
+    pick = picked;
     wired = true;
     return Result::Ok;
 }
@@ -262,6 +274,7 @@ void Shutdown() {
     eat.Shutdown();
     drop.Shutdown();
     notice = nullptr;
+    pick = nullptr;
     wired = false;
 }
 } // namespace gohan::game::inventory_options

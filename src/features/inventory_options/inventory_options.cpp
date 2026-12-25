@@ -1,12 +1,16 @@
 #include "features/inventory_options/inventory_options.hpp"
 #include "game/inventory_options.hpp"
 #include "game/hook_batch.hpp"
+#include "game/item_names.hpp"
 #include "core/frame.hpp"
 #include "core/request.hpp"
 #include "core/signal.hpp"
+#include "menu/engine.hpp"
 #include "menu/game_result.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
+#include <cstdio>
+#include <utility>
 
 namespace gohan::features::inventory_options {
 namespace {
@@ -22,9 +26,27 @@ void Told(game_options::Notice n) {
     case game_options::Notice::BankFull: Tell("余ったベルを貯金できません。"); return;
     }
 }
+// 「指定」: 選んだ品を「ドロップアイテム」に入れる。
+std::uint16_t picked = 0;
+void Picked(std::uint16_t item) { picked = item; }
+void StepPick() {
+    const auto item = std::exchange(picked, std::uint16_t(0));
+    if (!item) return;
+    constexpr const char *DropTitle = "ドロップアイテム";
+    if (!menu::WriteSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), item)) {
+        menu::PostText(DropTitle, "このアイテムは使えません", true);
+        return;
+    }
+    char name[96], text[128];
+    if (!game::items::SharedNames().NameUtf8(item, name, sizeof(name))) name[0] = '\0';
+    std::snprintf(text, sizeof(text), "%04X %s にしました", unsigned(item), name);
+    menu::PostText(DropTitle, text);
+}
 void Step() {
+    StepPick();
     menu::s32 value;
     if (!pending.TryTake(value)) return;
+    if (unsigned(value) & game_options::BitOf(game_options::Pick)) game::items::SharedNames().Request(); // 知らせに出す名前
     const auto result = game_options::SetMask(static_cast<unsigned>(value));
     if (result == game::Result::Failed) Tell("持ち物の項目のパッチが競合しています。");
     else if (result != game::Result::Ok) {
@@ -43,7 +65,7 @@ void Applied(menu::s32 value) {
 }
 bool Wire() {
     // フックは起動時にここで全部かける（ゲームのスレッドからはかけない）。項目が OFF の間は元の処理を通す。
-    if (game_options::Wire(Told) != game::Result::Ok) return false;
+    if (game_options::Wire(Told, Picked) != game::Result::Ok) return false;
     const auto change = core::frame::Global().Add(Step, 57);
     if (change.result != core::frame::Result::Queued && change.result != core::frame::Result::Unchanged) {
         game::PausedGame pause;
