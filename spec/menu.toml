@@ -679,7 +679,7 @@ desc = "下の項目で選んだアニメの速さです。百分率です。"
 control = "number"
 source = "setting"
 default = 400
-range = [10, 2000]
+range = [10, 9999]
 step = 50
 dev = true
 
