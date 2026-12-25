@@ -17,6 +17,7 @@ class ListModel {
   public:
     void Set(std::vector<Row> rows) { rows_ = std::move(rows); ++generation_; if (selected_ >= rows_.size()) selected_ = rows_.empty() ? 0 : rows_.size() - 1; }
     void Close() { std::vector<Row>().swap(rows_); selected_ = 0; ++generation_; }
+    bool SetExtra(std::size_t i, const std::string &text) { if (i >= rows_.size()) return false; rows_[i].extra = text; return true; } // 世代は進めない
     std::size_t Size() const { return rows_.size(); }
     const Row &At(std::size_t i) const { return rows_[i]; }
     std::uint32_t Generation() const { return generation_; }

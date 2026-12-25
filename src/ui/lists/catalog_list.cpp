@@ -13,6 +13,11 @@ bool CatalogList::Show(std::vector<Row> rows, std::string label, bool extras, bo
 }
 bool CatalogList::InUse() { core::LockGuard lock(mutex_); return wanted_ || !panel_.Drained(); }
 void CatalogList::Select(int row) { core::LockGuard lock(mutex_); select_ = row; decision_ = -1; }
+void CatalogList::SetExtra(int row, const std::string &text) {
+    core::LockGuard lock(mutex_);
+    // 組み立て済みの一覧が今の行の物でなければ、次に組む時に model_ の文字が使われる。
+    if (row >= 0 && model_.SetExtra(std::size_t(row), text) && generation_ == model_.Generation()) content_.SetExtra(row, text);
+}
 std::uint32_t CatalogList::Generation() { core::LockGuard lock(mutex_); return model_.Generation(); }
 void CatalogList::Close() { core::LockGuard lock(mutex_); wanted_ = false; }
 void CatalogList::Stop() { core::LockGuard lock(mutex_); wanted_ = false; stopping_ = true; panel_.Stop(); }

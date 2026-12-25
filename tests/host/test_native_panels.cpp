@@ -100,6 +100,12 @@ void Lists() {
     list.Step(Hidden(), 0, 501, false, 0, 0, true); assert(list.TakeDecision() == 12);
     list.Step(Hidden(), 0, 502, false, 0, 0, true); assert(list.TakeDecision() == -1);
     picked = 35; list.Step(Hidden(), 0, 503, false, 0, 0, false); assert(list.TakeDecision() == 35);
+    // 出したまま行の追加テキストだけを替える。選択も一覧の番号も変わらず、組み直しても残る。
+    {
+        const auto number = list.Generation();
+        list.SetExtra(3, "400%"); list.SetExtra(40, "x"); list.SetExtra(-1, "x");
+        assert(catalog_rows[3].extra == "400%" && catalog_rows[4].extra == "extra" && selected == 12 && list.Generation() == number);
+    }
     // メニュー中は方向・A・タッチの決定を処理しない。
     picked = 8;
     list.Step(Hidden(), ui::lists::DpadRepeat::Right, 504, true, 20, 30, true, false);
@@ -111,6 +117,7 @@ void Lists() {
     for (unsigned i = 0; i < 3; ++i) list.Step(Hidden(), 0, 520 + i, false, 0, 0, false);
     assert(catalog_rows.size() == 40 && catalog_rows[3].message == 4);
     assert(selected == 12); // 選んでいた行に戻す
+    assert(catalog_rows[3].extra == "400%");
     list.Close();
     list.Step(Hidden(), 0, 599, false, 0, 0, true);
     assert(list.TakeDecision() == -1); // 閉じる途中のAを決定として出さない
@@ -279,6 +286,7 @@ bool Open() { return chat_open; }
 }
 namespace gohan::game {
 bool CatalogContent::Set(std::vector<CatalogRow> r, std::string, bool e) { catalog_rows = std::move(r); extra_calls += e; return true; }
+void CatalogContent::SetExtra(int n, const std::string &t) { catalog_rows[unsigned(n)].extra = t; }
 PanelBuild CatalogContent::Build() { return PanelBuild::Ready; }
 void CatalogContent::Show(bool b) { catalog_shown = b; }
 void CatalogContent::Update() {}

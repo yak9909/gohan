@@ -689,7 +689,7 @@ dev = true
 [[item.item.item]]
 id = "dev.anim.pick"
 label = "最近のアニメから選ぶ"
-desc = "自分が最近したアニメを、新しい順に下画面に出します。選ぶと上の速さになり、もう一度選ぶと元に戻ります。"
+desc = "自分が最近したアニメを、新しい順に下画面に出します。選ぶと上の速さになり、もう一度選ぶと元に戻ります。続けて選べます。Bで閉じます。"
 control = "action"
 behavior = "trigger"
 dev = true
