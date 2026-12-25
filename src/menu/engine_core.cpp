@@ -8,6 +8,11 @@ bool ReadSetting(u16 item, s32 &value) { return settings_engine && settings_engi
 bool WriteSetting(u16 item, s32 value) { return settings_engine && settings_engine->WriteSetting(item, value); }
 bool Ask(const Question &question) { return settings_engine && settings_engine->Ask(question); }
 void CancelAsk() { if (settings_engine) settings_engine->CancelAsk(); }
+bool ItemOn(u16 item, bool &fixed) {
+    if (!settings_engine || settings_engine->Def(item).behavior != Behavior::State) return false;
+    fixed = settings_engine->State(item).fixed;
+    return settings_engine->Applied(item) != 0;
+}
 bool Engine::ReadSetting(u16 item, s32 &value) const {
     if (!Has(item) || defs_[item].behavior != Behavior::Value || defs_[item].source != Source::Setting) return false;
     value = state_[item].applied;

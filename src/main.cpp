@@ -6,6 +6,10 @@
 #include "features/pocket_trash/pocket_trash.hpp"
 #include "features/chat/chat_commands.hpp"
 #include "features/drop_item/drop_item.hpp"
+#include "core/trace.hpp"
+#include "game/crash_screen.hpp"
+#include "menu/engine.hpp"
+#include "menu_ids.hpp"
 #include "features/item_pick/item_pick.hpp"
 #include "features/kanji/kanji.hpp"
 #include "core/feature.hpp"
@@ -79,6 +83,22 @@ void ToggleGohanMenu(CTRPluginFramework::MenuEntry *) {
 void ToggleInput(CTRPluginFramework::MenuEntry *) { gohan::game::ToggleInputHooks(); }
 #endif
 
+// 止まった時の記録に、ON の項目と、開発版では直前の動きを足す。
+void WriteCrashDetails(gohan::core::TextWriter &out) {
+    for (gohan::menu::u16 i = 0; i < gohan::menu::kMenuItemCount; ++i) {
+        bool fixed = false;
+        if (!gohan::menu::ItemOn(i, fixed)) continue;
+        out.Append("on ").Append(gohan::menu::kMenuItems[i].key).Append(fixed ? " fixed\n" : "\n");
+    }
+#ifdef GOHAN_DEV
+    for (std::size_t i = 0; i < gohan::core::trace::Count(); ++i) {
+        const auto e = gohan::core::trace::At(i);
+        out.Append("trace ").Unsigned(e.frame).Append(" ").Append(e.tag ? e.tag : "?").Append(" ").Unsigned(e.a, 16, 8).Append(" ").Unsigned(e.b, 16, 8).Append("\n");
+    }
+#endif
+    out.Append("end\n");
+}
+
 bool OpenCtrpfMenu() {
     const bool allow = gohan::features::menu_screen::ShouldOpenCtrpfMenu();
     if (allow) gohan::game::InputCtrpfOpening();
@@ -100,6 +120,7 @@ void OnProcessEvent(CTRPluginFramework::Process::Event event) {
 
 namespace CTRPluginFramework {
 int main() {
+    gohan::game::crash_screen::Install(WriteCrashDetails); // ほかの物より先に
     Process::SetProcessEventCallback(OnProcessEvent);
     PluginMenu menu("gohan", 3, 0, 0, "日本版の無印＋更新に対応。作り直し中です。");
     menu.SynchronizeWithFrame(true);
