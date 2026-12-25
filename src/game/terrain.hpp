@@ -1,4 +1,5 @@
 #pragma once
+#include "game/terrain_live.hpp"
 #include "game/terrain_marks.hpp"
 #include "game/terrain_rules.hpp"
 #include <span>
@@ -17,7 +18,10 @@ bool Town(std::array<std::uint8_t, Backup::IdentityBytes> &out); // 控えに付
 // 名前（grd_…）ごとのモデルの大きさ。1 回でまとめて調べる。作業のスレッドで。無い物は 0。一覧を読めなければ false
 bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out);
 Refusal Ready();
-Refusal Apply(const Map &map); // None なら始まった
+// None なら始まった。sizes は map のモデルの大きさ。できる時は部屋にいるまま替え、できない時は部屋を読み直す。
+Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes);
+ReloadWhy LastReload(); // 最後に部屋を読み直した理由。その場で替えたなら None
 Event Step();                  // 毎フレーム
 bool Busy();
+void Shutdown();
 } // namespace gohan::game::terrain

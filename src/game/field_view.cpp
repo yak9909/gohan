@@ -54,6 +54,7 @@ constexpr Address UsesCurve = 0x005B40B4;  // (部屋) 丸い場所か
 constexpr Address CurveValues = 0x009A55F4; // 半径、奥行き 1 あたりの角度
 constexpr unsigned CellHolders = 8, HolderStride = 264, RowStride = 1848, HolderData = 8, CellsPerRow = 7;
 constexpr float CellSize = 512;
+LoadGate load_gate = nullptr;
 bool flat_want = false, flat_live = false, flat_ready = false;
 
 bool Curved() {
@@ -72,8 +73,12 @@ void Open(Address holder, bool bridge) {
 }
 __attribute__((noinline)) int LoadCellHook(Address models, unsigned column, unsigned row, int number) {
     auto &hook = CTRPluginFramework::HookContext::GetCurrent();
+    const bool inside = column < CellsPerRow && row < CellsPerRow;
+    if (load_gate && inside && !load_gate(models, column, row)) return 0;
     const int done = hook.OriginalFunction<int>(models, column, row, number);
-    if (done && flat_live && column < CellsPerRow && row < CellsPerRow && Curved()) Open(models + CellHolders + RowStride * row + HolderStride * column, false);
+    const Address holder = models + CellHolders + RowStride * row + HolderStride * column;
+    if (done && load_gate && inside && !Word(holder + HolderData)) return 0; // 読めなかった。このまま組み立てると止まる
+    if (done && flat_live && inside && Curved()) Open(holder, false);
     return done;
 }
 // 橋のモデルは、丸みに乗った高さで作ってあり、ゲームは高さと奥行きを 0 にして回すだけで置く。平らな時は、モデルを開いて、奥行きへ置く。
@@ -290,6 +295,8 @@ void Wire() {
     lens_ready = IsSupportedTitle() && VerifyCode(NativeHookBackend(), Checks);
     if (!field_lists::Wire()) range_ready = false; // 一覧があふれるので、範囲は広げない
 }
+bool CanGate() { return flat_ready; }
+void SetLoadGate(LoadGate gate) { load_gate = gate; }
 Result SetFlat(bool on) {
     if (!flat_ready) return Result::Unsupported;
     flat_want = on;
@@ -316,6 +323,7 @@ void Step() {
 bool Crowded() { return (wide || field_orbit::Active()) && (reach_things.Held() || reach_land.Held()); }
 void Shutdown() {
     if (lens_ready) { Apply(false); Widen(1, false); }
+    load_gate = nullptr;
     range_patch.Shutdown();
     range_ready = false;
     field_lists::Restore();
