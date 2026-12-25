@@ -28,7 +28,7 @@ unsigned warned_cell = land::Cells, warned_number = land::Numbers; // 1 度知�
 const char *Reason(land::ReloadWhy why) {
     using land::ReloadWhy;
     switch (why) {
-    case ReloadWhy::Player: return "足元の区画";
+    case ReloadWhy::Player: return "立てる所がない";
     case ReloadWhy::Passage: return "外周の区画";
     case ReloadWhy::Building: return "建物の高さ";
     case ReloadWhy::Memory: return "メモリの空き";

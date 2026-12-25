@@ -38,6 +38,7 @@ void Translate(void *actor, float x, float z) {
     auto *position = reinterpret_cast<float *>(static_cast<std::uint8_t *>(actor) + 0x14);
     position[0] += x; position[2] += z;
 }
+void SetHeight(void *actor, float y) { reinterpret_cast<float *>(static_cast<std::uint8_t *>(actor) + 0x14)[1] = y; }
 void SetXZ(void *actor, float x, float z) {
     auto *position = reinterpret_cast<float *>(static_cast<std::uint8_t *>(actor) + 0x14);
     position[0] = x; position[2] = z;
