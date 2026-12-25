@@ -40,8 +40,15 @@ void TestMatrices() {
     // 建物: 少し横を向けて、高さ 96・奥行き 1500 に置く
     const float c = std::cos(0.7f), s = std::sin(0.7f);
     const Matrix flat{{c, 0, s, 800, 0, 1, 0, 96, -s, 0, c, 1500}};
-    const Matrix bent = Bent(Town, flat), back = Straight(Town, bent);
+    const Matrix bent = Bent(Town, flat), back = Straight(Town, bent, 1500);
     for (unsigned i = 0; i < 12; ++i) assert(Near(back.v[i], flat.v[i], 0.01f));
+    // 村の北の端から南の端まで。丸みは 1 周する
+    for (float z = 16; z < 3072; z += 16) for (const float off : {-400.0f, 0.0f, 400.0f}) {
+        Matrix at = flat;
+        at.v[11] = z;
+        const Matrix again = Straight(Town, Bent(Town, at), z + off);
+        for (unsigned i = 0; i < 12; ++i) assert(Near(again.v[i], at.v[i], 0.05f));
+    }
     // 建物の中の点を動かした結果は、頂点を丸める計算と、根元の近くで一致する
     float point[3] = {800, 96, 1500};
     Roll(Town, point, nullptr, nullptr);

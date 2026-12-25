@@ -42,7 +42,9 @@ constexpr std::uint32_t VramFirst = 0x1F000000, VramLast = 0x1F600000;
 
 bool ready = false, to_flat = false;
 Address manager = 0;
-unsigned next = 0;
+unsigned next = 0, stuck = 0;
+constexpr unsigned StuckLimit = 120; // これだけ続けて送れなければ、あきらめる
+Report report;
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
 bool Heap(Address at, std::uint32_t bytes) { return memory::IsHeapPointer(at) && memory::Readable(at, bytes); }
@@ -67,6 +69,7 @@ bool Reshape(Address data) {
     const std::uint32_t size = Word(data + 12);
     if (!memory::Readable(data, size)) return false;
     field_flat::Sheet sheet(reinterpret_cast<std::uint8_t *>(data), size);
+    if (sheet.Done() == to_flat) return true; // もうその形
     if (!(to_flat ? sheet.Flatten(Town()) : sheet.Bend(Town()))) return false;
     Send(sheet, data);
     return true;
@@ -90,10 +93,10 @@ bool IsStructure(Address actor, bool &bridge) {
     if (!memory::Readable(info, 8)) return false;
     const Address text = Word(info + 4);
     if (!memory::Readable(text, 16)) return false;
-    std::string_view name(reinterpret_cast<const char *>(text), 16);
+    std::string_view name(reinterpret_cast<const char *>(text), 16); // 見分けるのに足りる長さ
     while (!name.empty() && name[0] >= '0' && name[0] <= '9') name.remove_prefix(1);
     bridge = name.starts_with("AcStrcBridge");
-    return name.starts_with("AcStrc");
+    return name.starts_with("AcStrc") || name.starts_with("AcHomeTicket"); // 役場の家の切符の機械
 }
 // 節のモデルが入っているファイルの先頭。モデルはファイルの初めの方にある。
 Address FileOf(Address node) {
@@ -111,7 +114,7 @@ Matrix Convert(const Matrix &now, Kind kind, const float *actor) {
     const auto curve = Town();
     if (kind == Kind::Shell) return field_flat::BridgeMatrix(curve, actor[0], actor[2], to_flat);
     if (kind == Kind::Turned) return field_flat::Turn(now, field_flat::AngleOf(curve, actor[2]) * (to_flat ? -1.0f : 1.0f));
-    return to_flat ? field_flat::Straight(curve, now) : field_flat::Bent(curve, now);
+    return to_flat ? field_flat::Straight(curve, now, actor[2]) : field_flat::Bent(curve, now);
 }
 // その物の部品として、つじつまの合う置き方か。違う物を触らない。
 bool Classify(const Matrix &now, const float *actor, Kind &kind) {
@@ -120,7 +123,7 @@ bool Classify(const Matrix &now, const float *actor, Kind &kind) {
         kind = Kind::Turned;
         return std::fabs(now.v[3] - actor[0]) < 1;
     }
-    const auto flat = to_flat ? field_flat::Straight(Town(), now) : now;
+    const auto flat = to_flat ? field_flat::Straight(Town(), now, actor[2]) : now;
     kind = Kind::Usual;
     return std::fabs(flat.v[3] - actor[0]) < Near && std::fabs(flat.v[7] - actor[1]) < Near && std::fabs(flat.v[11] - actor[2]) < Near;
 }
@@ -154,8 +157,9 @@ void ConvertStructures() {
             Matrix now;
             __builtin_memcpy(now.v, reinterpret_cast<const void *>(node + NodeMatrix), sizeof(now.v));
             Kind kind = Kind::Shell;
-            if (!(shell && at == actor + BridgeModel + 4) && !Classify(now, position, kind)) continue;
-            if (count == std::size(seen)) return;
+            if (!(shell && at == actor + BridgeModel + 4) && !Classify(now, position, kind)) { ++report.left; continue; }
+            if (count == std::size(seen)) { ++report.left; return; }
+            ++report.parts;
             seen[count++] = node;
             Put(node, Convert(now, kind, position));
         }
@@ -178,14 +182,16 @@ void ConvertBuildingShadows() {
         Matrix now;
         Kind kind = Kind::Shell;
         const auto *position = reinterpret_cast<const float *>(actor + ActorPosition);
-        if (!shadow.Read(now) || (!(bridge && ShellBridge(actor)) && !Classify(now, position, kind))) continue;
+        if (!shadow.Read(now) || (!(bridge && ShellBridge(actor)) && !Classify(now, position, kind))) { ++report.left; continue; }
+        ++report.shadows;
         shadow.Write(Convert(now, kind, position));
     }
 }
 bool ConvertAcre(unsigned x, unsigned y) {
     const Address cell = manager + CellsAt + CellRow * y + CellStride * x;
     if (!*reinterpret_cast<const std::uint8_t *>(cell)) return false; // これから読む区画は、読んだ時に開かれる
-    Reshape(Word(manager + HoldersAt + HolderRow * y + HolderStride * x + HolderData));
+    // 頂点を読めない形の区画は、読み込みの時も丸いまま並べている。
+    ++(Reshape(Word(manager + HoldersAt + HolderRow * y + HolderStride * x + HolderData)) ? report.acres : report.failed);
     Matrix matrix{};
     reinterpret_cast<int (*)(float *, unsigned, unsigned)>(CellMatrix)(matrix.v, x, y);
     if (const Address node = Word(cell + CellModel + 4); IsNode(node)) Put(node, matrix);
@@ -214,16 +220,25 @@ bool Can() {
 }
 void Start(bool flat) {
     to_flat = flat;
+    report = {};
+    stuck = 0;
+    if (const Address list = Word(GpuWork); memory::Readable(list, WorkCount + 4)) report.capacity = Word(list + WorkCapacity), report.used = Word(list + WorkCount);
     manager = Word(Background);
     next = 0;
     ConvertBuildingShadows(); // 橋の形を見分けるので、どちらが先でもよい
     ConvertStructures();
 }
-void Step() {
-    if (!manager) return;
-    if (Word(Background) != manager) { manager = 0; return; } // 部屋を出た。次の部屋は、初めから新しい形で作られる
+bool Step(Report &out) {
+    if (!manager) return false;
+    if (Word(Background) != manager) { manager = 0; return false; } // 部屋を出た。次の部屋は、初めから新しい形で作られる
+    const unsigned before = next;
     for (unsigned done = 0; done < AcresPerFrame && next < Side * Rows && Room(WorkForAcre); ++next) done += ConvertAcre(next % Side, next / Side);
-    if (next == Side * Rows) manager = 0;
+    stuck = next == before ? stuck + 1 : 0;
+    if (next < Side * Rows && stuck < StuckLimit) return false;
+    report.finished = next == Side * Rows;
+    manager = 0;
+    out = report;
+    return true;
 }
 bool Busy() { return manager != 0; }
 void Shutdown() { manager = 0; ready = false; }

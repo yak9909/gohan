@@ -1,5 +1,6 @@
 #pragma once
 #ifdef GOHAN_DEV
+#include "game/field_flat_live.hpp"
 #include "game/patch_set.hpp"
 #include <cstdint>
 
@@ -11,6 +12,7 @@ Result SetFlat(bool on);
 bool FlatActive();
 bool FlatWaiting();  // 切り替えたが、まだ効いていない
 bool FlatNeedsMove(); // 今いる所では、その場で切り替えられない
+bool TakeFlatReport(field_flat_live::Report &out); // 置き直しが終わった後、1 度だけ true
 bool FlatChanging();  // 地面を少しずつ置き直している
 // 屋外の縦の画角。Step を毎フレーム、ゲームのスレッドで呼ぶ。
 Result SetWide(bool on);

@@ -58,8 +58,11 @@ inline Matrix Bent(const Curve &c, const Matrix &flat) {
     m.v[11] = std::sin(angle) * r;
     return m;
 }
-inline Matrix Straight(const Curve &c, const Matrix &bent) {
-    const float angle = std::atan2(bent.v[11], bent.v[7]);
+// near: だいたいの奥行き。村は 6 行で 1 周するので、角度だけでは、北の端と南の端の区別が付かない。
+inline Matrix Straight(const Curve &c, const Matrix &bent, float near) {
+    constexpr float Turned = 6.2831853f;
+    float angle = std::atan2(bent.v[11], bent.v[7]);
+    angle += std::round((AngleOf(c, near) - angle) / Turned) * Turned;
     Matrix m = Turn(bent, -angle);
     m.v[7] = std::hypot(bent.v[7], bent.v[11]) - c.radius;
     m.v[11] = angle * 57.29578f / c.degrees;

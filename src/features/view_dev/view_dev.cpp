@@ -9,6 +9,7 @@
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panel_input.hpp"
+#include <cstdio>
 
 namespace gohan::features::view_dev {
 namespace {
@@ -58,6 +59,12 @@ void StepOrbit() {
 void Step() {
     StepOrbit();
     view::Step();
+    if (game::field_flat_live::Report r; view::TakeFlatReport(r)) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "地面 %u（失敗 %u）・部品 %u・影 %u・そのまま %u・列 %u/%u%s", r.acres, r.failed, r.parts, r.shadows, r.left, r.used, r.capacity,
+                      r.finished ? "" : "。途中で止まりました。建物に入って外へ出ると直ります");
+        menu::PostText("地面と物を平らにする", text, !r.finished);
+    }
     const bool crowded = view::Crowded();
     if (crowded && !told) menu::PostText("映る広さを変える", "ここは物が多いので、遠くの物を減らしています");
     told = crowded;

@@ -58,6 +58,8 @@ constexpr Address CurveValues = 0x009A55F4; // 半径、奥行き 1 あたりの
 constexpr unsigned CellHolders = 8, HolderStride = 264, RowStride = 1848, HolderData = 8, CellsPerRow = 7;
 constexpr float CellSize = 512;
 LoadGate load_gate = nullptr;
+field_flat_live::Report flat_report;
+bool flat_reported = false;
 bool flat_want = false, flat_live = false, flat_ready = false;
 
 bool Curved() {
@@ -309,6 +311,12 @@ Result SetFlat(bool on) {
 bool FlatActive() { return flat_want; }
 bool FlatWaiting() { return flat_want != flat_live; }
 bool FlatNeedsMove() { return FlatWaiting() && Word(Background) && !field_flat_live::Busy() && !field_flat_live::Can(); }
+bool TakeFlatReport(field_flat_live::Report &out) {
+    if (!flat_reported) return false;
+    flat_reported = false;
+    out = flat_report;
+    return true;
+}
 bool FlatChanging() { return field_flat_live::Busy(); }
 Result SetWide(bool on) {
     if (!lens_ready) return Result::Unsupported;
@@ -327,7 +335,7 @@ void Step() {
             if (here) field_flat_live::Start(flat_live);
         }
     }
-    field_flat_live::Step();
+    if (field_flat_live::Step(flat_report)) flat_reported = true;
     field_lists::Enlarge();
     if (!lens_ready) return;
     const bool here = CurrentLens() != 0;
