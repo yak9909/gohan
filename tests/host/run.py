@@ -122,6 +122,7 @@ def main() -> int:
     run(['tests/host/test_menu_load.cpp'], 'test_menu_load')
     run(['tests/host/test_terrain.cpp'], 'test_terrain')
     run(['tests/host/test_pocket_select.cpp'], 'test_pocket_select')
+    run(['tests/host/test_pocket_discard.cpp'], 'test_pocket_discard')
     run(['tests/host/test_terrain_fit.cpp', 'src/game/romfs.cpp'], 'test_terrain_fit')
     run(['tests/host/test_terrain_marks.cpp', 'src/game/town_buildings_rules.cpp'], 'test_terrain_marks')
     run(['tests/host/test_terrain_editor.cpp', 'src/game/terrain_board.cpp'], 'test_terrain_editor')

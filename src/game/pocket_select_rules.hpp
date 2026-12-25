@@ -3,7 +3,7 @@
 
 // 持ち物の画面で、枠に印を付けて選ぶ時の判断。ゲームに触らず、PC で試験する。
 namespace gohan::game::pocket_select {
-enum class Mode : std::uint8_t { Off, Many, One }; // Many: 押すたびに付け外し。One: 別の枠を押すと印が移る
+enum class Mode : std::uint8_t { Off, One }; // One: 別の枠を押すと印が移る
 class Marks {
   public:
     static constexpr unsigned Slots = 16;
@@ -17,12 +17,10 @@ class Marks {
     bool Press(int slot, bool empty) {
         if (mode_ == Mode::Off || slot < 0 || slot >= int(Slots) || empty) return false;
         const auto bit = std::uint16_t(1u << slot);
-        const auto next = std::uint16_t(mode_ == Mode::Many ? mask_ ^ bit : bit);
-        if (next == mask_) return false;
-        mask_ = next;
+        if (bit == mask_) return false;
+        mask_ = bit;
         return true;
     }
-    void Clear() { mask_ = 0; }
 
   private:
     Mode mode_ = Mode::Off;
