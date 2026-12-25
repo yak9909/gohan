@@ -8,10 +8,12 @@ constexpr Page Turned(Page page, int way) {
     constexpr int Count = int(Page::Count);
     return Page((int(page) + way % Count + Count) % Count);
 }
-// 矢印は、手紙のボタンの絵の中心から左右へ ArrowDistance。絵の中心は、当たり（幅 64）の中心より 4 画素右にある。
-inline constexpr float ArrowShift = 4, ArrowDistance = 42;
+// 画面の端・矢印・手紙・矢印・キャラの枠の間を、どれも 4 画素にそろえる並び（矢印の絵は幅 16、手紙は 64）。
+// そのために手紙のボタンを LetterShift だけ動かす。矢印は、手紙の絵の中心から左右へ ArrowDistance。
+// ずれは、手紙の当たり（幅 64）の中心から測る。手紙の絵の中心はその 4 画素右。ゴミ箱の絵は、その当たりの中心より 6 画素右にある。
+inline constexpr float LetterShift = -3, ArrowShift = 4, ArrowDistance = 44, TrashShift = ArrowShift - 6;
 // 触れる所は、手紙のボタンの当たりと隣の部品に重ならない広さ。
-inline constexpr float ArrowInner = 36.5f, ArrowOuter = 53, ArrowHalfHeight = 17;
+inline constexpr float ArrowInner = 36.5f, ArrowOuter = 54, ArrowHalfHeight = 17;
 // 当たりの中心からのずれ（画素）が当たる矢印。-1 = 左、1 = 右、0 = 外。
 constexpr int HitArrow(float dx, float dy) {
     dx -= ArrowShift;

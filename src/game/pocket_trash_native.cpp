@@ -70,6 +70,7 @@ float center_x = 0, center_y = 0;
 lyt::SideArrows arrows;
 ArrowPress press;
 Page page = Page::Trash;
+bool letter_shifted = false;
 
 Node *OwnNode() { return reinterpret_cast<Node *>(node_storage); }
 Group *OwnGroup() { return reinterpret_cast<Group *>(group_storage); }
@@ -187,7 +188,14 @@ void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
     CALL(vc_ACSYSTEM_DATA2)(background);
     background->draw_info.flags = saved;
     Measure(letter_hit);
-    trash.Center(center_x, center_y);
+    trash.Center(center_x + TrashShift, center_y);
+}
+// 矢印が入るように、手紙のボタン（絵と当たり。手紙の一覧は含まない）を寄せる。OFF にしたら戻す。
+void ShiftLetter(void *letter, bool on) {
+    if (!on && !letter_shifted) return;
+    if (auto *pane = CALL(SsysMaLayoutNode_FindPane)(&At<SsysMaLayoutNode>(letter, LetterLayout), "N_btn"))
+        if (const float x = on ? LetterShift : 0.0f; pane->translate[0] != x) lyt::SetPosition(pane, x, pane->translate[1]);
+    letter_shifted = on;
 }
 // 手紙へ切り替えた: ゴミ箱を退かせてから、手紙のボタンを戻す。
 void StepLetter(Screen *screen, void *letter, NwLytPane *letter_hit) {
@@ -333,8 +341,9 @@ Output Step(const Input &in) {
     if (!context || !enabled) waiting_throw = 0; // 捨てる前に画面を移った・OFF にした時は、捨てずに忘れる
     void *letter = screen ? Letter(screen) : nullptr;
     auto *letter_hit = letter ? At<NwLytPane *>(letter, LetterButton + ButtonHitPane) : nullptr;
-    const bool valid = enabled && letter && letter_hit && At<std::uint8_t>(screen, BuildStage) >= BuiltStage &&
-                       screen->state_calc_fn != BsMenuItem_CloseUpdate_addr && !At<std::uint8_t>(letter, LetterOpen);
+    const bool built = letter && letter_hit && At<std::uint8_t>(screen, BuildStage) >= BuiltStage;
+    if (built) ShiftLetter(letter, enabled && !At<std::uint8_t>(letter, LetterOpen)); // 一覧の間は画面の端に近いので戻す
+    const bool valid = enabled && built && screen->state_calc_fn != BsMenuItem_CloseUpdate_addr && !At<std::uint8_t>(letter, LetterOpen);
     out.choosing = choosing;
     if (!valid || (linked && screen != linked)) {
         Unlink();
