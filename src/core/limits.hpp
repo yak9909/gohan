@@ -30,7 +30,7 @@ inline constexpr std::size_t ReadableRegions = 32;
 static_assert(RegisteredFrameSteps <= FrameSteps);
 inline constexpr std::size_t StatusText = 4096;
 // 入力の遮断。所有者の枠は内蔵の SELECT 用も含む。
-inline constexpr std::size_t InputBlockOwners = 16;
+inline constexpr std::size_t InputBlockOwners = 18;
 inline constexpr unsigned InputDeferWindowMs = 300;
 // メニュー（src/menu/）。項目数は codegen の上限と同じにする。
 inline constexpr std::size_t MenuItems = 192;

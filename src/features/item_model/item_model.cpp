@@ -2,8 +2,10 @@
 #ifdef GOHAN_DEV
 #include "core/files.hpp"
 #include "core/frame.hpp"
+#include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "features/item_model/assignments.hpp"
+#include "game/catalog_guard.hpp"
 #include "game/clock.hpp"
 #include "game/hook_batch.hpp"
 #include "game/item_model.hpp"
@@ -35,6 +37,10 @@ constexpr const char *Title = "アイテムのモデル", *Folder = "models", *L
 constexpr std::size_t FileLimit = 256 * 1024, TotalLimit = 1024 * 1024;
 constexpr unsigned SettleFrames = 8;            // 行を送っている間は読まない
 constexpr std::uint32_t ScreenOwner = 1u << 7;  // カタログを開いている間の、下画面の持ち主
+// カタログを出している間、ゲームへ渡さない物。カタログが使う A・B・十字・タッチは通し、プレイヤーの側を game::catalog_guard が止める。
+namespace block = core::input_block;
+constexpr block::Mask CatalogBlock = block::group::Everything & ~(block::part::A | block::part::B | block::group::DPad | block::part::Touch);
+block::Owner input_owner;
 
 void Tell(const char *text, bool red = false) { menu::PostText(Title, text, red); }
 void Tell(std::uint16_t id, const char *why) {
@@ -309,6 +315,9 @@ void StepScreen() {
         catalog::Clear();
         std::vector<std::string>().swap(files);
     }
+    const bool guard = phase == Phase::Opening || phase == Phase::Shown;
+    game::catalog_guard::Step(guard);
+    block::Global().Set(input_owner, {guard ? CatalogBlock : 0, 0});
 }
 void Step() {
     swap::Trouble trouble;
@@ -323,13 +332,16 @@ bool Wire() {
     const auto r = core::frame::Global().Add(Step, 46).result;
     if (r != core::frame::Result::Queued && r != core::frame::Result::Unchanged) return false;
     // 使えない版では、項目が「対応していない」になる
-    wired = swap::Wire() == game::Result::Ok && catalog::Wire() == game::Result::Ok && preview::Wire();
+    wired = swap::Wire() == game::Result::Ok && catalog::Wire() == game::Result::Ok && preview::Wire() &&
+            game::catalog_guard::Wire() && block::Global().Acquire("item model", input_owner) == block::Result::Ok;
     return true;
 }
 void Shutdown() {
     core::frame::Global().Remove(Step);
     on = false;
     game::PausedGame pause;
+    block::Global().Release(input_owner);
+    game::catalog_guard::Shutdown();
     preview::Shutdown();
     catalog::Shutdown();
     swap::Shutdown();
