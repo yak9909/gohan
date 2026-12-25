@@ -16,4 +16,5 @@ bool WorldGrid(unsigned &x, unsigned &z);
 bool Position(std::array<float, 3> &out);
 void Translate(void *actor, float x, float z);
 void SetXZ(void *actor, float x, float z);
+void SetHeight(void *actor, float y);
 } // namespace gohan::game::player

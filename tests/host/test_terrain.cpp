@@ -169,6 +169,26 @@ void TestLive() {
         assert(Run(live) == LiveEvent::Done && f.calls == "H3WDA.");
     }
 }
+void TestStand() {
+    Tile out{};
+    const auto any = [](Tile) { return true; };
+    assert(NearestTile({40, 40}, any, out) && out.x == 40 && out.y == 40);
+    assert(!NearestTile({40, 40}, [](Tile) { return false; }, out));
+    // 外周にいる・外周だけが立てる
+    assert(NearestTile({3, 40}, any, out) && out.x == 16 && out.y == 40);
+    assert(!NearestTile({20, 20}, [](Tile t) { return t.x < 16 || t.y >= 80; }, out));
+    // どの形でも、全部を調べた答えと同じ近さになる
+    for (unsigned seed = 1; seed < 40; ++seed) {
+        const auto open = [&](Tile t) { return (unsigned(t.x) * 73856093u ^ unsigned(t.y) * 19349663u ^ seed * 83492791u) % 97 == 0; };
+        const Tile here{int(16 + seed * 2), int(16 + seed)};
+        int best = -1;
+        for (int y = 16; y < 80; ++y) for (int x = 16; x < 96; ++x) {
+            const int far = (x - here.x) * (x - here.x) + (y - here.y) * (y - here.y);
+            if (open({x, y}) && (best < 0 || far < best)) best = far;
+        }
+        assert(NearestTile(here, open, out) && open(out) && (out.x - here.x) * (out.x - here.x) + (out.y - here.y) * (out.y - here.y) == best);
+    }
+}
 void TestHeight() {
     std::array<std::uint8_t, TileBytes * TilesPerAcre * TilesPerAcre> a{}, b{};
     assert(SameHeight(a.data(), b.data(), 15, 15));
@@ -181,6 +201,6 @@ void TestHeight() {
 }
 } // namespace
 int main() {
-    TestLive(); TestHeight(); TestSwap(); TestNames(); TestCautions(); TestMemory(); TestBackup();
+    TestLive(); TestStand(); TestHeight(); TestSwap(); TestNames(); TestCautions(); TestMemory(); TestBackup();
     std::puts("terrain OK");
 }

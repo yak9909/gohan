@@ -39,6 +39,22 @@ inline std::uint32_t Needed(std::span<const std::uint32_t, Cells> sizes) {
     for (const auto size : sizes) sum += (size + 127) / 128 * 128 + PerModel;
     return sum;
 }
+// 立てるマスのうち、一番近い物。自分のマスが立てるなら、動かない。外周の区画は選ばない。
+struct Tile { int x, y; };
+template <class CanStand> bool NearestTile(Tile here, CanStand can_stand, Tile &out) {
+    constexpr int First = TilesPerAcre, EndX = (Width - 1) * TilesPerAcre, EndY = (Height - 1) * TilesPerAcre;
+    int best = -1;
+    // 四角い輪を広げていく。輪の番号の 2 乗が、見つけた物までの距離の 2 乗を超えたら、もっと近い物は無い。
+    for (int ring = 0; ring < int(Width * TilesPerAcre) && (best < 0 || ring * ring < best); ++ring)
+        for (int dy = -ring; dy <= ring; ++dy) for (int dx = -ring; dx <= ring; dx += (dy == -ring || dy == ring || !ring) ? 1 : 2 * ring) {
+            const Tile t{here.x + dx, here.y + dy};
+            const int far = dx * dx + dy * dy;
+            if (t.x < First || t.x >= EndX || t.y < First || t.y >= EndY || (best >= 0 && far >= best) || !can_stand(t)) continue;
+            best = far;
+            out = t;
+        }
+    return best >= 0;
+}
 // 前の地形の控え。別の村の物を書き戻さないよう、住人の村の印も入れる。
 struct Backup {
     static constexpr std::uint32_t Mark = 0x31545247; // "GRT1"

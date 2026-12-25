@@ -185,7 +185,7 @@ ReloadWhy CanLive(const Map &now, const Map &map) {
     if (manager || field_view::FlatChanging() || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return ReloadWhy::Cells;
     if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !owner || !Known(Word(owner + ShadowHeap))) return ReloadWhy::Heaps;
     unsigned here = 0;
-    if (!PlayerCell(here) || now[here] != map[here]) return ReloadWhy::Player;
+    if (!PlayerCell(here)) return ReloadWhy::Player;
     for (unsigned i = 0; i < Cells; ++i)
         if (now[i] != map[i] && Cautions(i, now[i], map[i], Kind)) return ReloadWhy::Passage;
     // 建物の高さは、作る時に決まる。高さの変わる所にあれば、部屋ごと作り直す。
