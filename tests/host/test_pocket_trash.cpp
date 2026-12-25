@@ -14,7 +14,7 @@ int main() {
     for (float x = -32; x <= 32; x += .5f) assert(HitArrow(x, 0) == 0);
     for (const int way : {-1, 1}) { // 矢印の絵の上は、全部当たる
         const float middle = ArrowShift + float(way) * ArrowDistance;
-        for (float x = -5; x <= 5; ++x) assert(HitArrow(middle + x, 0) == way && HitArrow(middle + x, 17) == way && HitArrow(middle + x, -18) == 0);
+        for (float x = -7; x <= 7; ++x) assert(HitArrow(middle + x, 0) == way && HitArrow(middle + x, 17) == way && HitArrow(middle + x, -18) == 0);
         assert(HitArrow(middle + float(way) * 12, 0) == 0);
     }
 

@@ -30,9 +30,10 @@ bool ScrollBar::Build(Arc &arc, std::uint8_t priority) {
 bool ScrollBar::BuildArrows(Arc &arc, std::uint8_t priority, float distance) {
     if (!Build(arc, priority)) return false;
     for (const char *name : {"N_btn_00", "N_bar_00"}) SetVisible(layout_.Find(name), false);
-    SetPosition(layout_.Find("N_triT_00"), 0, distance / Shrink);
-    SetPosition(layout_.Find("N_triB_00"), 0, -distance / Shrink);
+    SetPosition(layout_.Find("N_triT_00"), 0, distance);
+    SetPosition(layout_.Find("N_triB_00"), 0, -distance);
     layout_.Find("N_All")->rotate[2] = 90; // 上の矢印が左へ、下の矢印が右へ来る
+    Scale(layout_.Find("N_All"), 1, 1);    // 矢印は等倍
     for (const char *name : {"P_shT_00", "P_shB_00"}) SetPosition(layout_.Find(name), -2, 0); // 影は、回した後も下へ落とす
     up_ = down_ = true;
     Look();
