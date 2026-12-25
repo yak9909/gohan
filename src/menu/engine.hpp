@@ -318,4 +318,5 @@ bool ReadSetting(u16 item, s32 &value);
 bool WriteSetting(u16 item, s32 value);
 bool Ask(const Question &question);
 void CancelAsk();
+bool ItemOn(u16 item, bool &fixed); // 効果のある項目が ON か。止まった時の記録にも使うので、読むだけ
 } // namespace gohan::menu
