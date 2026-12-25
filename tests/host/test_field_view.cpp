@@ -83,6 +83,42 @@ void Widths() {
     const float w = WidthOf(Wide, Town);
     assert(w > 1.86f && w < 1.88f && WidthOf(Wide, Street) < w);
 }
+// 村の丸みと、斜め上からのカメラ
+View Sloped(float distance, float degrees_down, bool round) {
+    const float a = degrees_down * RadiansPerDegree;
+    View v{96, 96, 96 + distance * std::sin(a), distance * std::cos(a), 0, 0};
+    if (round) v.radius = 376.92f, v.degrees = 60.0f / 512;
+    return v;
+}
+void Covers() {
+    constexpr float Aspect = 5.0f / 3;
+    for (const bool round : {true, false}) for (const float distance : {300.0f, 415.0f, 600.0f}) for (const float down : {30.0f, 45.0f, 60.0f}) {
+        const View v = Sloped(distance, down, round);
+        Cover last = CoverOf(v, Town, Aspect);
+        assert(last.side > 0 && last.near_side > 0 && last.near_side <= last.side);
+        for (int degrees = 24; degrees <= 100; degrees += 4) { // 画角を広げるほど、どの向きにも広くなる
+            const Cover c = CoverOf(v, degrees * RadiansPerDegree, Aspect);
+            assert(c.side >= last.side && c.back >= last.back && c.front >= last.front);
+            last = c;
+            const Extra e = ExtraOf(v, degrees * RadiansPerDegree, Town, Aspect);
+            assert(e.side >= 0 && e.side <= 28 * 32 && e.back >= 0 && e.back <= 22 * 32 && e.front >= 0 && e.front <= 14 * 32 && e.cut >= -4.5f);
+        }
+        const Extra none = ExtraOf(v, Town, Town, Aspect);
+        assert(!none.side && !none.back && !none.front && !none.cut);
+    }
+    // 平らな地面なら、手前の端は紙の上で計算できる: 目の高さ ÷ tan(見下ろす角 + 画角の半分)。高さ 64 の物の頭まで入れる
+    const View flat = Sloped(400, 45, false);
+    const float height = 400 * std::sin(45 * RadiansPerDegree), away = 400 * std::cos(45 * RadiansPerDegree);
+    const float edge = away - (height - 64) / std::tan((45 + 20) * RadiansPerDegree);
+    const Cover c = CoverOf(flat, 40 * RadiansPerDegree, Aspect);
+    assert(c.front >= edge - 16 && c.front <= edge + 16);
+    // 手前に要る広さは、映る幅の倍率より大きく増える（同じ倍率で広げていた時に、手前の物が消えて見えた理由）
+    const Cover narrow = CoverOf(flat, Town, Aspect), wide = CoverOf(flat, 60 * RadiansPerDegree, Aspect);
+    assert(wide.front > narrow.front * 1.5f);
+    // カメラの値がおかしい時は、広げない
+    const Extra bad = ExtraOf(View{}, Wide, Town, Aspect);
+    assert(!bad.side && !bad.back && !bad.front && !bad.cut);
+}
 void ReachGrowsAndStops() {
     constexpr std::uint32_t Room = 1000;
     Reach r;
@@ -114,6 +150,7 @@ void ReachGrowsAndStops() {
 
 int main() {
     Widths();
+    Covers();
     ReachGrowsAndStops();
     UnsafeAngles();
     OnAndOff();

@@ -42,16 +42,72 @@ inline float WidthOf(float angle, float original) {
     if (!Safe(angle) || !Safe(original)) return 1;
     return std::max(1.0f, std::tan(angle / 2) / std::tan(original / 2));
 }
-// 地形とマスの物を描く範囲の倍率。映る幅まで少しずつ広げ、描画の命令の置き場が埋まりそうになったら縮める。
+// 斜めに見下ろすので、画角を広げると、左右・奥・手前に要る広さは別々に増える。同じ倍率で広げると、手前が足りず、奥が余る。
+// そこで、今のカメラから、地面のどこまでが画面に入るかを計算する。長さはゲームの単位（1 マス 32）で、見ている所から測る。
+struct View {
+    float ground = 0;                     // 足元の高さ
+    float at_y = 0, eye_y = 0, eye_z = 0; // 見ている所と目の高さ、目が手前に離れている長さ
+    float radius = 0, degrees = 0;        // 丸みの半径と、奥行き 1 あたりの角度。平らなら 0
+};
+struct Cover { float side = 0, back = 0, front = 0, near_side = 0; }; // near_side: 一番手前の所での左右
+inline Cover CoverOf(const View &view, float angle, float aspect) {
+    constexpr float Step = 16, Far = 1750, Reach = 60 * 32;
+    constexpr float Heights[] = {0, 64}; // 地面と、木や置いた物の高さ
+    Cover out;
+    if (!Safe(angle)) return out;
+    struct Point { float y, z; };
+    const bool round = view.radius > 1 && view.degrees > 0;
+    const auto place = [&](float y, float z) {
+        if (!round) return Point{y, z};
+        const float a = z * view.degrees * RadiansPerDegree;
+        return Point{std::cos(a) * (view.radius + y), std::sin(a) * (view.radius + y)};
+    };
+    const Point eye = place(view.eye_y, view.eye_z), at = place(view.at_y, 0);
+    Point forward{at.y - eye.y, at.z - eye.z};
+    const float length = std::sqrt(forward.y * forward.y + forward.z * forward.z);
+    if (!(length > 1)) return out;
+    forward = {forward.y / length, forward.z / length};
+    const float slope = std::tan(angle / 2);
+    float nearest = -Reach;
+    for (const float height : Heights) for (float z = -Reach; z <= Reach; z += Step) {
+        const Point p = place(view.ground + height, z);
+        const Point ray{p.y - eye.y, p.z - eye.z};
+        const float depth = ray.y * forward.y + ray.z * forward.z, up = ray.z * forward.y - ray.y * forward.z;
+        if (depth < 1 || depth > Far || std::fabs(up) > slope * depth) continue;
+        if (round && !height) { // 丸い地面の向こう側は見えない
+            const float a = z * view.degrees * RadiansPerDegree;
+            if (std::fabs(a) > 1.5f || ray.y * std::cos(a) + ray.z * std::sin(a) >= 0) continue;
+        } else if (round && std::fabs(z * view.degrees) > 90) continue;
+        const float side = slope * aspect * depth;
+        out.side = std::max(out.side, side);
+        out.back = std::max(out.back, -z);
+        out.front = std::max(out.front, z);
+        if (z > nearest) { nearest = z; out.near_side = side; }
+    }
+    return out;
+}
+// 元の範囲に足す分。元の画角で計算した広さとの差を使うので、ゲームが元から取っている余裕は、そのまま残る。
+struct Extra { float side = 0, back = 0, front = 0, cut = 0; }; // cut: 手前ほど左右を狭める分（マス）
+inline Extra ExtraOf(const View &view, float angle, float original, float aspect) {
+    constexpr float Tile = 32, MostSide = 28 * Tile, MostBack = 22 * Tile, MostFront = 14 * Tile, OriginalCut = 4.5f;
+    if (!(angle > original)) return {};
+    const Cover wide = CoverOf(view, angle, aspect), normal = CoverOf(view, original, aspect);
+    if (!(normal.side > 0)) return {}; // カメラの値がおかしい
+    const auto more = [](float a, float b, float most) { return std::clamp(a - b, 0.0f, most); };
+    Extra out{more(wide.side, normal.side, MostSide), more(wide.back, normal.back, MostBack), more(wide.front, normal.front, MostFront), 0};
+    out.cut = std::max((out.side - more(wide.near_side, normal.near_side, MostSide)) / Tile, -OriginalCut);
+    return out;
+}
+// 足す分をどこまで使うか（1 = 使わない、2 = 全部）。少しずつ広げ、描画の命令の置き場が埋まりそうになったら縮める。
 // 置き場があふれると、ゲームは確かめずに書き、GPU が止まる。
 class Reach {
   public:
-    static constexpr float Most = 2.5f, Grow = 0.02f, Shrink = 0.1f;
+    static constexpr float Most = 2, Grow = 0.02f, Shrink = 0.1f;
     static constexpr std::uint32_t High = 80, Low = 65; // 置き場の何 % で縮めるか・広げてよいか
     static constexpr unsigned Settle = 30;              // 縮めた後、物が消えて量が減るまで待つフレーム
     void Restart() { *this = Reach{}; }                 // 場面が変わった・OFF にした
     float Now() const { return now_; }
-    bool Held() const { return held_; } // 量が多くて、映る幅まで広げられずにいる
+    bool Held() const { return held_; } // 量が多くて、全部は広げられずにいる
     float Step(float want, std::uint32_t used, std::uint32_t room) {
         want = std::clamp(want, 1.0f, Most);
         if (wait_) --wait_;
