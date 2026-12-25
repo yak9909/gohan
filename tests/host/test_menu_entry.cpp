@@ -10,7 +10,9 @@ using namespace menu_test;
 namespace {
 void Demand(const Rig &rig, bool wanted) {
     const auto claim = rig.shell.InputDemand();
-    assert(claim.block == (wanted ? gohan::core::input_block::group::Buttons : 0));
+    // 数字のキーボードが出ている間は、下のゲームの画面にも触らせない。
+    namespace group = gohan::core::input_block::group;
+    assert(claim.block == (!wanted ? 0 : rig.shell.BottomVisible(rig.now) ? group::Everything : group::Buttons));
     assert(claim.defer == 0);
 }
 u16 Idx(MenuId id) { return static_cast<u16>(id); }
@@ -46,6 +48,19 @@ const Command *Large(const RecordingSurface &s, const std::string &text) {
     for (const Command &c : s.commands)
         if (c.kind == Command::Text && c.scale == 1 && c.numeric && c.bounds.x >= 236 && c.text == text) return &c;
     return nullptr;
+}
+
+// 下画面のキーを触って離す。
+void Touch(Rig &rig, int row, int column) {
+    const Rect r = NumberPad::KeyRect(row, column);
+    rig.TapAt(r.x + r.w / 2, r.y + r.h / 2);
+}
+RecordingSurface Bottom(Rig &rig) {
+    rig.Advance(300);
+    RecordingSurface s(320, static_cast<int>(gohan::core::limits::RendererTexts), static_cast<int>(gohan::core::limits::RendererBottomRects));
+    rig.shell.DrawBottom(s, rig.now);
+    assert(s.dropped == 0);
+    return s;
 }
 
 struct Fixture {
@@ -86,34 +101,96 @@ void NumberEntry() {
     // 数字用の書体で大きく出し、ボタンの枠と決定・取消がある。説明や足は出さない。
     const Command *value = Large(s, "10");
     assert(value && value->numeric && value->scale == 1 && value->color == gohan::core::design::ca2::Color::Text);
-    assert(s.HasText("決定") && s.HasText("取消") && !s.HasText("HOTKEY"));
+    assert(s.HasText("打つ") && s.HasText("取消") && !s.HasText("±") && !s.HasText("HOTKEY"));
     assert(s.dropped == 0 && s.texts <= static_cast<int>(gohan::core::limits::RendererTexts) && s.rects <= static_cast<int>(gohan::core::limits::RendererRects));
-    // 右で step（5）、上で 10 倍。A で編集値に入り、適用待ちになる。
-    f.rig.Tap(key::Right);
+    // 下画面に数字のキーボード。十字で選んで A で打つ。字は今の値の後ろに付き、決定で範囲（100 まで）に収まる。
+    RecordingSurface pad = Bottom(f.rig);
+    assert(pad.HasText("数値入力") && pad.HasText("MIN") && pad.HasText("決定") && pad.HasText("取消"));
+    f.rig.Tap(key::Down);  // 7 → 4
+    f.rig.Tap(key::Right); // 5
+    f.rig.Tap(key::A);
+    assert(Bottom(f.rig).HasText("105") && f.e().State(Idx(MenuId::Num)).value == 10);
     f.rig.Tap(key::Up);
+    f.rig.Tap(key::Up); // 一番上から一番下（取消・決定）へ回る。右の列は決定
     f.rig.Tap(key::A);
     assert(f.e().Ui().kind == UiKind::None && !f.rig.shell.Modal());
-    assert(f.e().State(Idx(MenuId::Num)).value == 65 && f.e().Applied(Idx(MenuId::Num)) == 10);
+    assert(f.e().State(Idx(MenuId::Num)).value == 100 && f.e().Applied(Idx(MenuId::Num)) == 10);
     assert(f.e().Dirty(Idx(MenuId::Num)));
-    // B で取り消す。
+    f.rig.Advance(300);
+    assert(!f.rig.shell.BottomVisible(f.rig.now));
+    // タッチ: 消す・打つ・決定。B は取り消し。
     f.rig.Tap(key::A);
-    f.rig.Tap(key::Left);
+    for (int i = 0; i < 4; ++i) Touch(f.rig, 4, 3);
+    assert(Bottom(f.rig).HasText("0"));
+    Touch(f.rig, 1, 2);
+    Touch(f.rig, 1, 1);
     f.rig.Tap(key::B);
-    assert(f.e().State(Idx(MenuId::Num)).value == 65 && !f.rig.shell.Modal());
-    // 長押しの繰り返し（200ms 後から 60ms ごと）。範囲で止まる。
+    assert(f.e().State(Idx(MenuId::Num)).value == 100 && !f.rig.shell.Modal());
     f.rig.Tap(key::A);
-    f.rig.Hold(key::Up);
-    f.rig.Advance(1200);
-    f.rig.Release();
-    f.rig.Tap(key::A);
-    assert(f.e().State(Idx(MenuId::Num)).value == 100);
+    for (int i = 0; i < 4; ++i) Touch(f.rig, 4, 3);
+    Touch(f.rig, 1, 2);
+    Touch(f.rig, 1, 1);
+    // 決定に触れた指は、キーボードが閉じても、離すまでゲームに渡さない。
+    const Rect ok = NumberPad::KeyRect(5, 1);
+    f.rig.TouchAt(ok.x + 5, ok.y + 5);
+    assert(!f.rig.shell.Modal() && f.e().State(Idx(MenuId::Num)).value == 65);
+    assert(f.rig.shell.InputDemand().block & gohan::core::input_block::part::Touch);
+    f.rig.Untouch();
+    assert(!(f.rig.shell.InputDemand().block & gohan::core::input_block::part::Touch));
+}
+
+void PadKeys() {
+    NumberPad pad;
+    const auto touch = [&](int row, int column) {
+        const Rect r = NumberPad::KeyRect(row, column);
+        const auto answer = pad.Step(0, false, false, true, r.x, r.y);
+        pad.Step(0, false, false, false, 0, 0);
+        return answer;
+    };
+    const auto is = [&](const char *text) { return std::string(pad.Text()) == text; };
+    pad.Open("数", 0, -50, 9999, Format::Decimal, 0);
+    assert(touch(0, 0) == NumberPad::Answer::None && is("0")); // 開いた時に触れていた指は使わない
+    touch(0, 0);
+    touch(0, 3); // A は十進では打てない
+    touch(4, 1); // 小数点も
+    assert(is("7"));
+    touch(4, 0);
+    assert(is("-7") && pad.Value() == -7);
+    touch(4, 0);
+    touch(3, 0);
+    touch(4, 2); // 70 → 16 進
+    assert(pad.Hex() && is("46") && pad.Value() == 70);
+    touch(0, 3);
+    assert(is("46A") && pad.Value() == 0x46A);
+    touch(4, 2);
+    assert(!pad.Hex() && is("1130"));
+    for (int i = 0; i < 30; ++i) touch(0, 2);
+    assert(pad.Value() == 9999 && std::string(pad.Text()).size() == 20); // どれだけ打っても範囲に収まる
+    touch(4, 3); // 満杯の時は符号も入らないので、1 字消す
+    touch(4, 0);
+    assert(pad.Value() == -50);
+    assert(touch(5, 0) == NumberPad::Answer::Cancel && touch(5, 1) == NumberPad::Answer::Submit);
+    pad.Close(0);
+    pad.Open("量", 50, 1, 999, Format::Decimal1, 0);
+    pad.Step(0, false, false, false, 0, 0);
+    assert(is("5"));
+    touch(4, 1);
+    touch(4, 1);
+    touch(1, 1);
+    assert(is("5.5") && pad.Value() == 55);
+    touch(4, 2); // 小数の値に 16 進は無い
+    assert(!pad.Hex());
+    for (int row = 0; row < NumberPad::Rows; ++row) { // キーは画面の中で、重ならない
+        const Rect a = NumberPad::KeyRect(row, 0), b = NumberPad::KeyRect(row, 1);
+        assert(a.x >= 0 && a.x + a.w < b.x && a.y + a.h <= 240 && b.x + b.w <= 320);
+    }
 }
 
 void NumberIgnoresTouch() {
     Fixture f; f.EnterFolder(); f.Select(MenuId::Num); f.rig.Tap(key::A);
-    f.rig.TapAt(280, 60); f.rig.TapAt(360, 30);
+    f.rig.TapAt(280, 60); f.rig.TapAt(360, 30); // キーの無い所
     assert(f.e().Ui().kind == UiKind::Number);
-    f.rig.Tap(key::A);
+    Touch(f.rig, 5, 1);
     assert(f.e().State(Idx(MenuId::Num)).value == 10);
 }
 
@@ -123,8 +200,9 @@ void DecimalAndHex() {
     f.Select(MenuId::Amount);
     f.rig.Tap(key::A);
     RecordingSurface s = f.Draw();
-    assert(Large(s, "5.0"));
-    f.rig.Tap(key::Right);
+    assert(Large(s, "5"));
+    Touch(f.rig, 4, 1);
+    Touch(f.rig, 1, 1);
     s = f.Draw();
     assert(Large(s, "5.5"));
     f.rig.Tap(key::B);
@@ -225,9 +303,9 @@ void TriggerInputWhileClosed() {
     bool centered = false;
     for (const Command &c : s.commands) centered = centered || (c.kind == Command::Slice && c.bounds.x == 236 && c.bounds.w == 160);
     assert(centered);
-    f.rig.Tap(key::Up); // 十六進は 16 ずつ
-    f.rig.Tap(key::Right);
-    f.rig.Tap(key::A);
+    Touch(f.rig, 2, 0);
+    Touch(f.rig, 2, 0);
+    Touch(f.rig, 5, 1);
     assert(g.pocket_runs == 1 && g.pocket_input == 0x11);
     assert(!f.rig.shell.Modal());
     Demand(f.rig, false);
@@ -241,13 +319,14 @@ void EntryUsesRequestId() {
     f.e().Activate(num, f.rig.now);
     f.rig.Frame();
     assert(f.Draw().HasText("数"));
-    f.rig.Tap(key::Right);
-    f.rig.Tap(key::A);
+    Touch(f.rig, 4, 3);
+    Touch(f.rig, 1, 1);
+    Touch(f.rig, 5, 1);
     assert(f.e().State(num).value == 15 && f.e().State(selected).value == 0);
     assert(f.e().Selected() == selected && f.e().Folder() == folder);
     f.e().Activate(num, f.rig.now);
     f.rig.Frame();
-    f.rig.Tap(key::Right); f.rig.Tap(key::B);
+    Touch(f.rig, 4, 3); f.rig.Tap(key::B);
     assert(f.e().State(num).value == 15);
     assert(f.e().OpenHotkey(num));
     f.rig.Frame(); f.rig.Release(); // 全ボタンを離してから収集する
@@ -258,6 +337,7 @@ void EntryUsesRequestId() {
 } // namespace
 
 int main() {
+    PadKeys();
     EntryUsesRequestId();
     NumberEntry();
     NumberIgnoresTouch();

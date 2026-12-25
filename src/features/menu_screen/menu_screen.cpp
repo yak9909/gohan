@@ -46,7 +46,7 @@ static_assert(menu::key::ZL == input::button::ZL && menu::key::L == input::butto
 menu::Engine engine(menu::kMenuItems, menu::kMenuItemCount);
 menu::Shell shell(engine, {400});
 renderer::TopCanvas canvas;
-renderer::BottomCanvas bottom_canvas; // デスクトップの下画面の数字のキー
+renderer::BottomCanvas bottom_canvas; // 下画面の数字のキー（一覧・デスクトップ）
 bool enable_requested = false;
 bool drawn = false;
 bool bottom_drawn = false;
@@ -186,6 +186,7 @@ void FrameStep() {
     }
     menu::Input in;
     in.held = pad.buttons;
+    in.touch = {pad.touching, pad.x, pad.y};
     bool toggle = false;
     toggle_request.TryTake(toggle);
     const std::uint32_t now = input::NowMs();
@@ -241,14 +242,17 @@ void FrameStep() {
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
         if (renderer::Commit(canvas, kScreen)) drawn = need;
     }
-    // 下画面: デスクトップの数値の入力欄をクリックした時の数字のキーと、長押しの進み具合のバー（マップエディター）、
+    // 下画面: 数値の入力の数字のキー（一覧では入力の枠と一緒に、デスクトップでは入力欄のクリックで出る）と、長押しの進み具合のバー（マップエディター）、
     // 漢字変換の候補欄（数字のキーが出ていない時だけ）。
     // しまったら空の画面を 1 回確定する。
-    const bool need_bottom = desktop.BottomVisible() || ui::pick_bar::Visible() || ui::candidate_bar::Visible();
+    const bool need_bottom = desktop.BottomVisible() || shell.BottomVisible(now) || ui::pick_bar::Visible() || ui::candidate_bar::Visible();
     if (need_bottom || bottom_drawn) {
         bottom_canvas.Begin(renderer::Screen::Bottom);
         if (desktop.BottomVisible()) desktop.DrawBottom(bottom_canvas);
-        else ui::candidate_bar::Draw(bottom_canvas);
+        else if (shell.BottomVisible(now)) {
+            CanvasSurface surface(bottom_canvas, renderer::Screen::Bottom);
+            shell.DrawBottom(surface, now);
+        } else ui::candidate_bar::Draw(bottom_canvas);
         ui::pick_bar::Draw(bottom_canvas);
         if (renderer::Commit(bottom_canvas, renderer::Screen::Bottom)) bottom_drawn = need_bottom;
     }

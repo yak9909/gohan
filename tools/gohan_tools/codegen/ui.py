@@ -117,6 +117,10 @@ def sprites(v):
     for state in ('normal', 'reserved', 'ok'):
         fill, edge, _ = map(rgba, v['color.button.' + state])
         part('button.' + state, 'button', fill, [edge], 3)
+    part('pad.key', 'pad', color('pad.fill'), [color('paper.edge'), color('paper.inner')], 3)
+    part('pad.on', 'pad', color('band.fill'), [color('band.edge'), color('pad.on_inner')], 3)
+    part('pad.sel', 'pad', color('sel.band.fill'), [color('sel.band.edge'), color('sel.band.inner')], 3)
+    part('pad.off', 'pad', (0, 0, 0, 0), [color('pad.off_edge')], 3)
     part('bar', 'bar', color('bar.fill'), [color('bar.edge')], 3)
     part('track', 'scroll', color('track.fill'), [color('track.fill')], 3)
     part('scroll.track', 'scroll', color('scroll.track'), [], 4)

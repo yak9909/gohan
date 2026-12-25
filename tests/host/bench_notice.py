@@ -30,7 +30,7 @@ def main():
         subprocess.run([sys.executable, f'tools/gohan_tools/codegen/{tool}.py', *extra], cwd=tree, check=True)
     engine = [f'src/menu/{name}.cpp' for name in (
         'engine_core', 'engine_edit', 'engine_action', 'engine_input', 'engine_view', 'engine_settings', 'engine_persist',
-        'persist', 'hotkey', 'notice', 'value_text', 'surface', 'notices', 'panel', 'modal', 'action_list', 'reorder',
+        'persist', 'hotkey', 'notice', 'value_text', 'surface', 'notices', 'panel', 'modal', 'number_pad', 'action_list', 'reorder',
         'shell')]
     sources = [root / 'tests/host/bench_notice.cpp', root / 'tests/host/menu/sample_items.cpp',
                *[tree / f'src/core/{name}.cpp' for name in ('frame', 'feature', 'utf', 'format')],

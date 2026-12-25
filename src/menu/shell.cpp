@@ -56,11 +56,12 @@ void Shell::Step(u32 now, const Input &sensed, bool toggle) {
     }
     const UiKind kind = engine_.Ui().kind;
     if (kind != UiKind::None && kind != UiKind::Actions && kind != UiKind::Reorder && (!defer_ || kind == UiKind::Key)) {
-        if (!entry_.Active()) entry_.Begin(engine_, input, config_.screen_width);
+        if (!entry_.Active()) entry_.Begin(engine_, input, config_.screen_width, now);
         else if (entry_before) entry_.Step(engine_, now, input, engine_.Visible());
     } else {
-        entry_.End();
+        entry_.End(now);
     }
+    pad_touch_ = input.touch.down && (pad_touch_ || entry_.Pad().Active());
     // R の操作のリストが開いていた間の A（実行して閉じた A を含む）では、一覧の行を揺らさない。
     if (!Modal() && engine_.Visible() && !list_before) {
         if ((pressed & key::A) != 0 && !folder) panel_.NudgeAction(now);
@@ -88,7 +89,10 @@ bool Shell::NeedsDraw(u32 now) const {
 }
 
 core::input_block::Claim Shell::InputDemand() const {
-    return {engine_.Visible() || Modal() ? core::input_block::group::Buttons : 0, 0};
+    namespace block = core::input_block;
+    // 数字のキーボードの間は、下のゲームの画面を触らせない。
+    if (entry_.Pad().Active()) return {block::group::Everything, 0};
+    return {(engine_.Visible() || Modal() ? block::group::Buttons : 0) | (pad_touch_ ? block::part::Touch : 0), 0};
 }
 
 void Shell::Draw(Surface &surface, u32 now) {

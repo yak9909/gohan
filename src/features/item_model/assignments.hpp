@@ -18,13 +18,33 @@ class Assignments {
     static constexpr std::size_t Max = 32, MaxName = 96;
     static constexpr std::uint16_t First = 0x2000, Last = 0x372A;
     static bool ValidId(long id) { return id >= First && id <= Last; }
-    // 「models」の中のファイルの名前だけ。フォルダをまたぐ物と、行を壊す物は使わない。
+    // 「models」の中のファイルか、その中のフォルダ 1 つ下のファイル（フォルダ/名前.bcres）。外へ出る物と、行を壊す物は使わない。
     static bool ValidFile(std::string_view name) {
-        if (name.size() <= 6 || name.size() > MaxName || name.find_first_of("/\\:") != name.npos) return false;
+        if (name.size() > MaxName || name.find_first_of("\\:") != name.npos) return false;
         for (const char c : name) if (static_cast<unsigned char>(c) < 0x20) return false;
+        if (const auto slash = name.find('/'); slash != name.npos) {
+            if (!slash || name.front() == '.') return false;
+            name.remove_prefix(slash + 1);
+        }
+        if (name.size() <= 6 || name.find('/') != name.npos) return false;
         constexpr std::string_view extension = ".bcres";
         const auto tail = name.substr(name.size() - extension.size());
         return std::equal(tail.begin(), tail.end(), extension.begin(), [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; });
+    }
+    // 一覧に出す名前。フォルダと「.bcres」は出さない。
+    static std::string Shown(std::string_view file) {
+        if (const auto slash = file.find('/'); slash != file.npos) file.remove_prefix(slash + 1);
+        return std::string(file.substr(0, file.size() - 6));
+    }
+    // 一覧に出す物。own は、選ぶアイテムのモデルの名前のフォルダの中身で、先に並べる。common は「models」の直下。
+    static std::vector<std::string> Choices(std::string_view model, std::vector<std::string> own, std::vector<std::string> common, std::size_t max) {
+        for (auto &name : own) name = std::string(model) + "/" + name;
+        std::sort(own.begin(), own.end());
+        std::sort(common.begin(), common.end());
+        own.insert(own.end(), common.begin(), common.end());
+        std::erase_if(own, [](const std::string &name) { return !ValidFile(name); });
+        if (own.size() > max) own.resize(max);
+        return own;
     }
     const std::vector<Assignment> &All() const { return list_; }
     const std::string *Find(std::uint16_t id) const {

@@ -42,7 +42,7 @@ inline constexpr std::size_t PersistBytes = 16384;
 // 自前描画の予算。上画面の板・文字枠・記録量は CA2 の設計表から取る。
 // ゲーム側の構造体やヒープの大きさとは独立。
 inline constexpr std::size_t RendererRects = design::ca2::Budget::Rects;
-inline constexpr std::size_t RendererBottomRects = 48;
+inline constexpr std::size_t RendererBottomRects = 96; // 数字のキーボードが 89 枚使う
 inline constexpr std::size_t RendererTexts = design::ca2::Budget::Texts;
 inline constexpr std::size_t RendererChars = 28;
 inline constexpr std::size_t RendererCommands = RendererRects + RendererTexts;

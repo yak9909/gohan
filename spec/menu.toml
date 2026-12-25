@@ -615,7 +615,7 @@ dev = true
 [[item.item.item]]
 id = "dev.item.pick"
 label = "モデルを選ぶ"
-desc = "「ドロップアイテム」のアイテムに使うモデルを、カタログの画面で選びます。SDカードの luma/plugins/gohan/common/models に入れた bcres が並びます。けっていで使い、もどるで何もせず閉じます。一番上を選ぶと元のモデルに戻ります。"
+desc = "「ドロップアイテム」のアイテムに使うモデルを、カタログの画面で選びます。SDカードの luma/plugins/gohan/common/models に入れた bcres が並びます。その中に scoop や axe などモデルの名前のフォルダを作ると、中の物はそのモデルのアイテムの時だけ並びます。モデルの名前は、開いた時の通知に出ます。けっていで使い、もどるで何もせず閉じます。一番上を選ぶと元のモデルに戻ります。"
 control = "action"
 behavior = "mode"
 group = "editor"

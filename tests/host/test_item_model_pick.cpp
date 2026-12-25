@@ -22,6 +22,16 @@ void TestAssignments() {
     for (const char *name : {"", ".bcres", "a.txt", "../a.bcres", "a\\b.bcres", "sd:a.bcres", "a\nb.bcres"}) assert(!Assignments::ValidFile(name) && !a.Set(0x3000, name));
     assert(!Assignments::ValidFile(std::string(Assignments::MaxName, 'a') + ".bcres"));
     assert(a.All().size() == 1);
+    // フォルダは 1 つ下まで
+    assert(a.Set(0x3359, "scoop/星 1.bcres") && Assignments::Parse(a.Text()).All() == a.All());
+    for (const char *name : {"/a.bcres", "a/b/c.bcres", "./a.bcres", "scoop/", "scoop/.bcres", "scoop/a.txt", "..\\a.bcres"}) assert(!Assignments::ValidFile(name));
+}
+void TestChoices() {
+    const auto c = Assignments::Choices("scoop", {"b.bcres", "a.bcres", "memo.txt"}, {"z.bcres", "c.BCRES", "x.png"}, 99);
+    assert((c == std::vector<std::string>{"scoop/a.bcres", "scoop/b.bcres", "c.BCRES", "z.bcres"}));
+    assert(Assignments::Shown(c[0]) == "a" && Assignments::Shown(c[3]) == "z");
+    assert(Assignments::Choices("scoop", {"b.bcres"}, {"z.bcres"}, 1).size() == 1);
+    assert((Assignments::Choices("", {}, {"z.bcres"}, 9) == std::vector<std::string>{"z.bcres"}));
 }
 void TestParse() {
     // 壊れた行は飛ばし、残りを読む。同じ番号は後の行。
@@ -60,6 +70,7 @@ void TestMeasure() {
 } // namespace
 int main() {
     TestAssignments();
+    TestChoices();
     TestParse();
     TestTurn();
     TestMeasure();

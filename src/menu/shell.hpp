@@ -31,6 +31,9 @@ class Shell {
     core::input_block::Claim InputDemand() const;
     void Notify(const Notice &notice, u32 now) { notices_.Add(notice, now); }
     void Draw(Surface &surface, u32 now);
+    // 下画面の数字のキーボード。出ていない時は描かない。
+    bool BottomVisible(u32 now) const { return entry_.Pad().Visible(now); }
+    void DrawBottom(Surface &surface, u32 now) const { entry_.Pad().Draw(surface, now); }
 
     Engine &engine() { return engine_; }
     const Panel &panel() const { return panel_; }
@@ -58,6 +61,7 @@ class Shell {
     u16 prev_held_ = 0;
     u16 ignored_ = 0; // 離すまで入力に使わないボタン
     bool was_modal_ = false;
+    bool pad_touch_ = false; // キーボードに触れた指。閉じた後も、離すまでゲームに渡さない
     bool defer_ = false;
 };
 } // namespace gohan::menu

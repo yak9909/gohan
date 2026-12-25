@@ -37,6 +37,7 @@ constexpr std::uint32_t KeepFree = 256 * 1024, KeepFreeAtStart = 512 * 1024, Max
 constexpr std::uint32_t ToolExtra = 8 * 1024; // 道具だけが置き場に作る、アニメと光の分
 constexpr Address ModelNames = 0x0086BD78; // アイテムの番号順の、モデルのファイルの名前
 constexpr unsigned ModelNameCount = 5931;
+constexpr std::uint16_t FirstModel = 0x2000;
 constexpr int PartHeadwear = 1, PartAccessory = 2, PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
 
 core::SpinMutex mutex;
@@ -165,13 +166,16 @@ bool Fits(const Model &model, std::uint16_t id) {
     const ItemWord item{id, 0};
     return !model.report.problem && Supports(id) && (Value(WornPart, &item) != PartTool || ToolFits(model.report, &item));
 }
+const char *ModelName(std::uint16_t id) {
+    const auto *name = wired && id >= FirstModel && id < FirstModel + ModelNameCount ? reinterpret_cast<const char *const *>(ModelNames)[id - FirstModel] : nullptr;
+    return name ? name : "";
+}
 std::vector<std::uint16_t> SameModel(std::uint16_t id) {
-    constexpr std::uint16_t First = 0x2000;
-    const auto *names = reinterpret_cast<const char *const *>(ModelNames);
     std::vector<std::uint16_t> out{id};
-    if (id < First || id >= First + ModelNameCount || !names[id - First]) return out;
+    const auto *name = ModelName(id);
+    if (!*name) return out;
     for (unsigned i = 0; i < ModelNameCount; ++i)
-        if (names[i] && First + i != id && !std::strcmp(names[i], names[id - First])) out.push_back(std::uint16_t(First + i));
+        if (const auto other = std::uint16_t(FirstModel + i); other != id && !std::strcmp(ModelName(other), name)) out.push_back(other);
     return out;
 }
 Result Wire() {
