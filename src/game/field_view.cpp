@@ -31,6 +31,8 @@ constexpr Address Original = 0x00992520;    // 近い面・遠い面・縦の画
 constexpr Address LensClass = 0x008FF91C;   // 透視のレンズの仮想表
 constexpr Address SetLens = 0x00549DA8;     // 4 つの値を入れ、次に描く時の計算し直しを頼む
 constexpr Address TakeMatrix = 0x00748BC8;  // 頼まれていれば計算し直して、行列を返す
+constexpr unsigned FieldCamera = 0x1A4;     // 管理役の中: 見ている所と目の位置を決めるカメラ
+constexpr unsigned CoverFrames = 8;
 constexpr unsigned LensOffset = 36, ValuesOffset = 0x94, LensBytes = 0xB0;
 constexpr unsigned OutdoorRoom = 4;
 constexpr CodeCheck Checks[] = {{SetLens, 96, 0x7FA6AACD}, {TakeMatrix, 104, 0x112BA213}};
@@ -92,7 +94,6 @@ constexpr Known Marks[] = {{CalcCode, 0xE92D4FF0}, {0x4CD4C, 0xE92D4070}, {0x44C
 // 地形の区画を描く範囲は、注視点から左右 7・奥 8・手前 3 マス。モジュールのコードは書き込めないので、範囲の角を区画の番号に直す
 // 本体の関数の方を替え、モジュールのこの 2 か所から呼ばれた時だけ、角を外へずらす。
 constexpr std::uint32_t FarLeft = 0x44CD0, NearRight = 0x44CE0; // 呼んだ後に戻る所
-constexpr float Tile = 32, Side = 7 * Tile, Back = 8 * Tile, Front = 3 * Tile;
 constexpr int AcreSize = 512;
 constexpr float SkyMargin = 1.05f; // 空は、映る幅より少し大きくする
 // 上画面の 3D の命令を貯める所。2 面あり、1 面の大きさは決まっている。使った量は面ごとに +8。
@@ -101,7 +102,8 @@ constexpr unsigned SceneListStride = 20, SceneListBytes = 8;
 constexpr std::uint32_t SceneListRoom = 0x96000;
 Reach reach;
 Address module = 0;
-float item_reach = 1; // GohanFieldRange と GohanAcreOf が読む
+Extra extra;            // GohanFieldRange と GohanAcreOf が読む
+unsigned until_cover = 0; // 次に計算し直すまでのフレーム
 
 Address OutdoorModule() {
     const Address manager = Word(Background);
@@ -127,16 +129,19 @@ void PutReal(Address at, float value) {
     if (Word(at) == word || !Writable(at) || !NativePatchMemory().write(at, word)) return;
     NativePatchMemory().sync(at, 4);
 }
-// マスの物を作る・消す範囲を決めるゲームの関数の代わり。計算は同じで、幅だけを item_reach 倍にする。
+// マスの物を作る・消す範囲を決めるゲームの関数の代わり。計算は同じで、extra の分だけ広げる。
 // range: 左・奥・右・手前のマスと、手前ほど左右を狭める割合。
 extern "C" int GohanFieldRange(std::int32_t *range, const float *centre, float side, float back, float front, float cut) {
-    const float k = item_reach;
+    side += extra.side;
+    back += extra.back;
+    front += extra.front;
+    cut += extra.cut;
     const auto cell = reinterpret_cast<void (*)(std::int32_t *, std::int32_t *, const float *)>(generated::Field_WorldToCellXZ_addr);
-    const float first[3] = {centre[0] - side * k, centre[1], centre[2] - back * k}, last[3] = {centre[0] + side * k, centre[1], centre[2] + front * k};
+    const float first[3] = {centre[0] - side, centre[1], centre[2] - back}, last[3] = {centre[0] + side, centre[1], centre[2] + front};
     cell(&range[0], &range[1], first);
     cell(&range[2], &range[3], last);
     const int depth = range[3] - range[1];
-    const float slope = depth ? cut * k / float(depth) : 0.0f;
+    const float slope = depth ? cut / float(depth) : 0.0f;
     __builtin_memcpy(&range[4], &slope, 4);
     return depth;
 }
@@ -144,10 +149,9 @@ extern "C" int GohanFieldRange(std::int32_t *range, const float *centre, float s
 extern "C" void GohanAcreOf(std::int32_t *column, std::int32_t *row, const float *position) {
     const Address back_to = reinterpret_cast<Address>(__builtin_return_address(0));
     float x = position[0], z = position[2];
-    if (module && item_reach > 1) {
-        const float more = item_reach - 1;
-        if (back_to == module + FarLeft) { x -= Side * more; z -= Back * more; }
-        else if (back_to == module + NearRight) { x += Side * more; z += Front * more; }
+    if (module) {
+        if (back_to == module + FarLeft) { x -= extra.side; z -= extra.back; }
+        else if (back_to == module + NearRight) { x += extra.side; z += extra.front; }
     }
     const auto acre = [](float v) { return int(v) / AcreSize - (v < 0 ? 1 : 0); };
     *column = acre(x);
@@ -183,23 +187,43 @@ void Apply(bool want) {
     if (!keeper.Next(lens, now, original, want, target, next)) return;
     reinterpret_cast<void (*)(Address, float, float, float, float)>(SetLens)(lens, next.near_clip, next.far_clip, next.angle, next.aspect);
 }
-// 画角の倍率 width に合わせる。1 なら全部元の値へ戻す。
+// 今のカメラから、範囲に足す分を出す。カメラはゆっくりしか動かないので、数フレームごとでよい。
+bool ReadView(View &out) {
+    const Address context = Word(Camera);
+    if (!context || !memory::Readable(context + FieldCamera, 4)) return false;
+    const Address at = Word(context + FieldCamera);
+    if (!memory::IsHeapPointer(at) || !memory::Readable(at, 60)) return false;
+    const auto &camera = *reinterpret_cast<const generated::AcnlRoomCameraPrefix *>(at);
+    out = {camera.base[1], camera.target[1], camera.eye[1], camera.eye[2] - camera.target[2], 0, 0};
+    if (!flat_live && Curved()) out.radius = Real(CurveValues), out.degrees = Real(CurveValues + 4);
+    return true;
+}
+// 映る幅の倍率 width に合わせる。1 なら全部元の値へ戻す。
 void Widen(float width) {
     const Address now = OutdoorModule();
     if (now != module) reach.Restart(); // 場面が変わった。新しいモジュールの値は元のまま
     module = now;
-    if (!now) { item_reach = 1; return; }
+    if (!now) { extra = {}; until_cover = 0; return; }
     std::uint32_t used = 0;
     for (unsigned i = 0; i < 2; ++i) used = std::max(used, Word(SceneLists + SceneListStride * i + SceneListBytes));
     if (width <= 1) reach.Restart();
-    const float k = width <= 1 ? 1 : reach.Step(width, used, SceneListRoom);
+    const float share = width <= 1 ? 0 : reach.Step(Reach::Most, used, SceneListRoom) - 1;
+    static Extra whole;
+    if (width <= 1) { whole = {}; until_cover = 0; }
+    else if (!until_cover--) {
+        View view;
+        const Address lens = CurrentLens();
+        whole = lens && ReadView(view) ? ExtraOf(view, target, Real(Original + 8) * RadiansPerDegree, Real(lens + ValuesOffset + 24)) : Extra{};
+        until_cover = CoverFrames;
+    }
+    extra = {whole.side * share, whole.back * share, whole.front * share, whole.cut * share};
     if (const Address size = Word(now + SkySize); !(size & 3) && memory::Readable(size, 12)) {
         const float sky = width <= 1 ? 1 : width * SkyMargin;
         PutReal(size, sky);
         PutReal(size + 4, sky);
     }
-    item_reach = k;
-    if (range_ready && range_patch.IsApplied() != (k > 1)) range_patch.Set(k > 1);
+    const bool widen = share > 0;
+    if (range_ready && range_patch.IsApplied() != widen) range_patch.Set(widen);
 }
 } // namespace
 
