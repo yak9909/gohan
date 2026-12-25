@@ -54,7 +54,7 @@ inline bool Usable(const Backup &b, std::span<const std::uint8_t, Backup::Identi
     return true;
 }
 // 部屋を移る間に 1 回だけ書く。それまでは何も変えない。
-enum class Event { None, Done, Cancelled };
+enum class Event { None, Done, Cancelled, Broken }; // Broken: 番号は書いたが、部屋を読み直せず、地面が欠けている
 template <class Game> class Swap {
   public:
     explicit Swap(Game game = {}) : game_(game) {}

@@ -85,5 +85,6 @@ Outcome Rebuild(); // 表は変えずに当たり判定と占有だけ作り直�
 bool Pending();
 Outcome Step();
 // 建物の実体を消す・作り直す前に、光らせている材質を戻してもらう口（BuildingHighlight が登録）。
+void ForgetHeights(); // 部屋を移らずに地形が替わった時に呼ぶ。橋の高さを数え直す
 void SetBeforeVisualChange(void (*clear)());
 } // namespace gohan::game::town

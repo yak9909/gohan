@@ -71,6 +71,7 @@ LiveSwap<LiveNative> live{LiveNative{Native::Write, Leaving}};
 ReloadWhy why_reload = ReloadWhy::None;
 Map wanted{};              // その場で替えている途中の地形
 unsigned retry = 0;        // その場で続けられず、部屋の読み直しを頼むまでの残りフレーム
+bool written = false;      // 番号を書いた後の、部屋の読み直し
 constexpr unsigned RetryLimit = 600;
 } // namespace
 
@@ -158,6 +159,7 @@ Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes) {
         return Refusal::None;
     }
     const bool home = !PlayerCell(here) || now[here] != map[here];
+    written = false;
     swap = Swap<Native>{Native{home}};
     return swap.Start(map) ? Refusal::None : Refusal::Refused;
 }
@@ -174,12 +176,17 @@ Event Step() {
     }
     if (retry) { // 番号はもう書いてある。消えた区画は、部屋を作り直して出す
         swap = Swap<Native>{Native{false}};
-        retry = swap.Start(wanted) ? 0 : retry - 1;
+        written = true;
+        if (swap.Start(wanted)) retry = 0;
+        else if (!--retry) return Event::Broken;
         return Event::None;
     }
-    return swap.Step();
+    const auto event = swap.Step();
+    // 書いた後なら、書き直す時機を逃しても、次の部屋は新しい番号で作られる。
+    return event == Event::Cancelled && written ? Event::Done : event;
 }
 bool Busy() { return live.Busy() || retry || swap.Busy(); }
+bool Changing() { return live.Busy(); }
 ReloadWhy LastReload() { return why_reload; }
 void Shutdown() { ShutdownLive(); }
 } // namespace gohan::game::terrain

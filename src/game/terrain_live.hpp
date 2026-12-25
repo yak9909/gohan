@@ -6,9 +6,13 @@
 // 村の区画を、部屋にいるまま替えるための、ゲームの呼び出し。流れは terrain_rules の LiveSwap。全部ゲームのスレッドから呼ぶ。
 namespace gohan::game::terrain {
 // その場で替えずに、部屋を読み直す理由。
-enum class ReloadWhy : std::uint8_t { None, Unsupported, NotReady, Player, Passage, Building, Memory };
+enum class ReloadWhy : std::uint8_t { None, Unsupported, Heaps, Cells, Shadows, Player, Passage, Building, Memory };
 // 残りのメモリ（続いた空き、バイト）。調べられない物は 0。
-struct LiveRoom { std::uint32_t models = 0, display = 0, shadows = 0; };
+struct LiveRoom {
+    std::uint32_t models = 0, display = 0, shadows = 0;
+    unsigned cells_ready = 0, shadows_ready = 0, two_at_once = 0; // ゲームの印。上から、全区画の準備・影の用意・影を 2 つずつ作る
+    unsigned bare = 0; // 空きが足りず、影を作れなかった区画の数
+};
 
 struct LiveNative {
     using CellList = std::span<const std::uint8_t>;

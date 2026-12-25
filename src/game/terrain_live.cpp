@@ -1,5 +1,6 @@
 #include "game/terrain_live.hpp"
 #ifdef GOHAN_DEV
+#include "core/trace.hpp"
 #include "game/field_view.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
@@ -71,11 +72,11 @@ Shadow *ShadowOf(Address owner, unsigned cell) {
 bool Gate(Address models, unsigned column, unsigned row) {
     return !manager || models != manager + ModelsAt || row >= Height || !held[At(column, row)];
 }
-void MakeShadows(LiveNative::CellList cells) {
-    const Address owner = Owner();
-    if (!owner) return;
-    if (bare_manager != manager) { bare = {}; bare_manager = manager; }
-    for (const auto cell : cells) bare[cell] = true;
+void ForRoom(Address current) {
+    if (bare_manager != current) { bare = {}; bare_manager = current; }
+}
+// bare の区画の影を作る。
+void MakeShadows(Address owner) {
     // ゲームの関数は、空の区画を 1 回に 2 つまでしか見ず、影の無い区画もその数に入れる。数えるのをやめさせ、1 区画ずつ作らせる。
     const std::uint8_t two = Byte(owner + ShadowTwoAtOnce);
     Byte(owner + ShadowTwoAtOnce) = 0;
@@ -91,6 +92,17 @@ void MakeShadows(LiveNative::CellList cells) {
         bare[cell] = false;
     }
     Byte(owner + ShadowTwoAtOnce) = two;
+}
+// 影の無い区画が多いと、ゲームは用意をいつまでも終えられない。残りをここで作って、終わりにする。
+bool ShadowsReady(Address current, Address owner) {
+    if (Byte(owner + ShadowMade)) return true;
+    ForRoom(current);
+    for (unsigned cell = 0; cell < Cells; ++cell) if (const Shadow *s = ShadowOf(owner, cell); s && !s->words) bare[cell] = true;
+    MakeShadows(owner);
+    return Byte(owner + ShadowMade) != 0;
+}
+void Note(const char *tag, unsigned cell) {
+    core::trace::Mark(tag, cell << 24 | (Contiguous(Word(manager + ModelHeap), 128) & 0xFFFFFF), Contiguous(Word(manager + DisplayHeap)));
 }
 } // namespace
 
@@ -130,13 +142,24 @@ void LiveNative::Destroy(CellList cells) {
 bool LiveNative::Fits(std::uint32_t bytes) {
     return Contiguous(Word(manager + ModelHeap), 128) >= bytes + PerModel && Contiguous(Word(manager + DisplayHeap)) >= DisplaySpare;
 }
-void LiveNative::Allow(unsigned cell) { held[cell] = false; }
+void LiveNative::Allow(unsigned cell) {
+    Note("区画を読む", cell);
+    held[cell] = false;
+}
 CellState LiveNative::State(unsigned cell) {
-    if (Byte(CellAt(cell))) return CellState::Ready;
+    if (Byte(CellAt(cell))) {
+        Note("区画ができた", cell);
+        return CellState::Ready;
+    }
     return Byte(HolderAt(cell) + HolderFileState) == FileFailed ? CellState::Failed : CellState::Waiting;
 }
 void LiveNative::Finish(CellList cells) {
-    MakeShadows(cells);
+    if (const Address owner = Owner()) {
+        ForRoom(manager);
+        for (const auto cell : cells) bare[cell] = true;
+        MakeShadows(owner);
+    }
+    town::ForgetHeights();
     // 木・花・落ちている物は、作り直すと新しい高さに乗る。
     for (const auto cell : cells)
         for (unsigned y = 0; y < TilesPerAcre; ++y) for (unsigned x = 0; x < TilesPerAcre; ++x)
@@ -159,8 +182,8 @@ void StepLive() {
 ReloadWhy CanLive(const Map &now, const Map &map) {
     if (!ready || !field_view::CanGate()) return ReloadWhy::Unsupported;
     const Address current = Word(Background), owner = Owner();
-    if (manager || !owner || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady) || !Byte(owner + ShadowMade)) return ReloadWhy::NotReady;
-    if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !Known(Word(owner + ShadowHeap))) return ReloadWhy::Unsupported;
+    if (manager || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return ReloadWhy::Cells;
+    if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !owner || !Known(Word(owner + ShadowHeap))) return ReloadWhy::Heaps;
     unsigned here = 0;
     if (!PlayerCell(here) || now[here] != map[here]) return ReloadWhy::Player;
     for (unsigned i = 0; i < Cells; ++i)
@@ -176,7 +199,7 @@ ReloadWhy CanLive(const Map &now, const Map &map) {
         const auto *before = source(table, now[At(x, y)]), *after = source(table, map[At(x, y)]);
         if (!before || !after || town::IsBridge(slot.id) || !SameHeight(before, after, slot.x % TilesPerAcre, slot.y % TilesPerAcre)) return ReloadWhy::Building;
     }
-    return ReloadWhy::None;
+    return ShadowsReady(current, owner) ? ReloadWhy::None : ReloadWhy::Shadows;
 }
 LiveRoom ReadLiveRoom() {
     LiveRoom room;
@@ -184,8 +207,14 @@ LiveRoom ReadLiveRoom() {
     if (memory::IsHeapPointer(current) && memory::Readable(current, ManagerBytes)) {
         room.models = Contiguous(Word(current + ModelHeap), 128);
         room.display = Contiguous(Word(current + DisplayHeap));
+        room.cells_ready = Byte(current + AllReady);
+        if (bare_manager == current) room.bare = unsigned(std::count(bare.begin(), bare.end(), true));
     }
-    if (owner) room.shadows = Contiguous(Word(owner + ShadowHeap));
+    if (owner) {
+        room.shadows = Contiguous(Word(owner + ShadowHeap));
+        room.shadows_ready = Byte(owner + ShadowMade);
+        room.two_at_once = Byte(owner + ShadowTwoAtOnce);
+    }
     return room;
 }
 } // namespace gohan::game::terrain

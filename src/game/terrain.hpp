@@ -23,5 +23,6 @@ Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes);
 ReloadWhy LastReload(); // 最後に部屋を読み直した理由。その場で替えたなら None
 Event Step();                  // 毎フレーム
 bool Busy();
+bool Changing(); // 部屋にいるまま替えている途中。プレイヤーを動かさない
 void Shutdown();
 } // namespace gohan::game::terrain

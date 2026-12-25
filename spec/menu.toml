@@ -1226,7 +1226,7 @@ dev = true
 [[item.item.item]]
 id = "dev.terrain.show"
 label = "足元の区画を調べる"
-desc = "足元の区画の列・行・番号と、村の地形の大きさ、残りのメモリ（モデル・実体・影）を通知します。"
+desc = "足元の区画の列・行・番号と、村の地形の大きさ、残りのメモリ（モデル・実体・影）、準備の印を通知します。"
 control = "action"
 behavior = "trigger"
 dev = true
