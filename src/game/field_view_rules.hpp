@@ -37,6 +37,26 @@ class LensKeeper {
     std::uintptr_t camera_ = 0;
     float written_ = 0;
 };
+// 見せたい所へ寄る間だけ、画角を少しずつ替える。最後は、ぴったりの値にする。
+class Zoom {
+  public:
+    static constexpr float Share = 0.2f, Close = 0.2f * RadiansPerDegree;
+    void Clear() { angle_ = 0; }
+    // rest: 何もしない時の画角。look: 見せたい画角（0 なら無し）。返り値が 0 なら、替えなくてよい。
+    float Step(float rest, float look) {
+        if (!Safe(rest)) { angle_ = 0; return 0; }
+        const float goal = look ? std::max(rest, look) : rest;
+        if (!angle_) { if (goal == rest) return 0; angle_ = rest; }
+        angle_ += (goal - angle_) * Share;
+        if (std::fabs(goal - angle_) < Close) angle_ = goal;
+        if (angle_ != rest) return angle_;
+        angle_ = 0;
+        return 0;
+    }
+
+  private:
+    float angle_ = 0;
+};
 // 元の画角の時に映る幅を 1 とした、映る幅。狭くする時は 1（範囲は元のまま）。
 inline float WidthOf(float angle, float original) {
     if (!Safe(angle) || !Safe(original)) return 1;

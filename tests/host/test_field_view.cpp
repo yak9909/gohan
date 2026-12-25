@@ -78,6 +78,18 @@ void UnsafeAngles() {
     assert(town.lens.angle == Town);
 }
 
+void Zooms() {
+    Zoom z;
+    assert(z.Step(Town, 0) == 0); // 頼まれていなければ、何もしない
+    float last = Town;
+    for (int i = 0; i < 40; ++i) { const float a = z.Step(Town, Wide); assert(a >= last && a <= Wide && Safe(a)); last = a; }
+    assert(last == Wide);
+    int frames = 0;
+    while (const float a = z.Step(Town, 0)) { assert(a < last && a > Town); last = a; assert(++frames < 60); }
+    assert(z.Step(Town, 0) == 0);
+    for (int i = 0; i < 40; ++i) assert(z.Step(Wide, Street) == 0); // もう広い時は、狭めない
+    assert(z.Step(0, Wide) == 0); // 元の値が読めない
+}
 void Widths() {
     assert(WidthOf(Town, Town) == 1 && WidthOf(Town / 2, Town) == 1 && WidthOf(0, Town) == 1 && WidthOf(Wide, 0) == 1);
     const float w = WidthOf(Wide, Town);
@@ -173,6 +185,7 @@ void ReachGrowsAndStops() {
 } // namespace
 
 int main() {
+    Zooms();
     Widths();
     Covers();
     ReachGrowsAndStops();

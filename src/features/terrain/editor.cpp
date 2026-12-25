@@ -4,7 +4,10 @@
 #include "core/jobs.hpp"
 #include "features/terrain/apply.hpp"
 #include "features/terrain/editor_rules.hpp"
+#include "game/field_camera.hpp"
+#include "game/field_view.hpp"
 #include "game/game_sound.hpp"
+#include "game/generated/api.hpp"
 #include "game/style_sound.hpp"
 #include "game/town_buildings.hpp"
 #include "menu/notice.hpp"
@@ -24,6 +27,7 @@ using land::Target;
 constexpr const char *Title = "地形エディター";
 constexpr unsigned HoldFrames = 40; // X の長押し
 constexpr int DragStart = 10, DragRow = 40;
+constexpr int LookAngle = 50; // 1 区画の左右の端までが映る画角。元は 22
 enum class Phase { Closed, Loading, Open };
 enum class Ask { None, Caution, Discard };
 Phase phase = Phase::Closed;
@@ -44,6 +48,28 @@ std::array<land::Mark, land::MaxMarks> marks{};
 unsigned mark_count = 0;
 unsigned cautions = 0;
 
+// 選んだ区画を、上画面で見せる。カメラを借りられない時は、下画面だけで続ける。
+bool looking = false;
+int camera_owner = 0;
+void LookTarget(float (&out)[3]) {
+    constexpr float Acre = 512, South = 32; // 斜めに見下ろすので、少し手前を見ると区画の真ん中が画面の中央に来る
+    const unsigned cell = unsigned(session.Cell());
+    const float centre[3] = {(float(cell % land::Width) + .5f) * Acre, 0, (float(cell / land::Width) + .5f) * Acre};
+    out[0] = centre[0];
+    out[1] = reinterpret_cast<float (*)(const float *, unsigned)>(game::generated::Field_GetGroundHeightAtWorld_addr)(centre, 0);
+    out[2] = centre[2] + South;
+}
+void Look() {
+    if (looking || !game::field_camera::Available() || !game::field_camera::Acquire(&camera_owner, LookTarget, false)) return;
+    looking = true;
+    game::field_view::SetLook(LookAngle);
+}
+void LookAway() {
+    if (!looking) return;
+    looking = false;
+    game::field_view::SetLook(0);
+    game::field_camera::Release(&camera_owner);
+}
 ui::TerrainPanel &Panel() { return ui::native_panels::Terrain(); }
 menu::Result Tell(const char *text, bool bad = true) {
     menu::PostText(Title, text, bad);
@@ -111,6 +137,7 @@ bool Activate(Target t) {
     case Target::Cell:
         sound::Play(sound::SelectOn);
         session.Select(t.index);
+        Look();
         break;
     case Target::Choice: Put(session.Number(t.index)); break;
     case Target::Cancel: return Leave();
@@ -222,7 +249,7 @@ bool StepButtons(const ui::input::Snapshot &pad, std::uint16_t pressed) {
         const int before = session.Cell();
         hand = true;
         session.Move(bool(way & button::Right) - bool(way & button::Left), bool(way & button::Down) - bool(way & button::Up));
-        if (session.Cell() != before) sound::Play(sound::CarryStep);
+        if (session.Cell() != before) { sound::Play(sound::CarryStep); Look(); }
     }
     return true;
 }
@@ -280,6 +307,7 @@ menu::Result Open() {
     return menu::Result::Busy;
 }
 void Close() {
+    LookAway();
     if (phase == Phase::Open) Panel().Close();
     phase = Phase::Closed;
     asking = Ask::None;
@@ -302,6 +330,7 @@ bool Step() {
     } else if (Panel().Content().Live()) {
         stay = StepTouch(pad) && StepButtons(pad, pressed);
     }
+    if (stay && looking) game::field_camera::Step();
     if (stay && phase == Phase::Open) Publish();
     if (!stay) Close();
     return stay;
