@@ -146,7 +146,6 @@ int main() {
     features.Add(gohan::features::hidden_items::Feature());
     features.Add(gohan::features::inventory_options::Feature());
     features.Add(gohan::features::pocket_trash::Feature());
-    features.Add(gohan::features::item_pick::Feature()); // pocket_trash の後
     features.Add(gohan::features::hhd_style::Feature());
     features.Add(gohan::features::room_camera::Feature());
     features.Add(gohan::features::room_decorate::Feature());
@@ -177,7 +176,7 @@ int main() {
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings(), gohan::features::item_pick::Bindings()}) {
+                          gohan::features::player_switch::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV
@@ -188,8 +187,9 @@ int main() {
     features.Add(gohan::features::switch_dev::Feature());
     features.Add(gohan::features::terrain::Feature());
     features.Add(gohan::features::view_dev::Feature());
+    features.Add(gohan::features::item_pick::Feature()); // pocket_trash の後
     for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(),
-                          gohan::features::view_dev::Bindings(), gohan::features::hhd_style::clone_tuning::Bindings()})
+                          gohan::features::view_dev::Bindings(), gohan::features::hhd_style::clone_tuning::Bindings(), gohan::features::item_pick::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif
     // 開発用の機能が、同じ判定の関数を元の形で照合する。その後に横取りする。

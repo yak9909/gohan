@@ -55,7 +55,7 @@ void Step() {
     if (out.build_failed)
         menu::PostText(Title, "ゴミ箱の資源を読み込めません。", true);
     // 確認の間はゲームの入力を全部止める。開いた時の指は、離すまでゲームへ渡さない。
-    if (out.choosing && !was_choosing) touch_capture = true;
+    if ((out.choosing && !was_choosing) || out.capture) touch_capture = true;
     was_choosing = out.choosing;
     if (!pad.touching) touch_capture = false;
     block::Global().Set(input_owner, {out.choosing ? block::group::Everything : touch_capture ? block::part::Touch : 0, 0});

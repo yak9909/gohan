@@ -9,6 +9,8 @@ class ScrollBar {
     static constexpr const char *ArcPath = "Layout/common/scrl_bar.arc";
     enum class Part { None, Up, Down, Knob };
     bool Build(Arc &arc, std::uint8_t priority);
+    // 矢印だけを、左（Up）と右（Down）に向けて組む。distance は中心から矢印の中心まで。Set は使わない。
+    bool BuildArrows(Arc &arc, std::uint8_t priority, float distance);
     bool Ready() const { return layout_.Ready(); }
     void Place(float x, float y);             // バーの中心
     void Set(ScrollKnob knob, float row);     // row は小数でもよい（つまみを動かしている間）

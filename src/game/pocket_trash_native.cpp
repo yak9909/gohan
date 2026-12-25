@@ -3,9 +3,11 @@
 #include "game/hhd_trash.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include "game/lyt/side_arrows.hpp"
 #include "game/pocket_discard.hpp"
 #include "game/pocket_screen.hpp"
 #include "game/pocket_select.hpp"
+#include "game/pocket_trash_rules.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cstring>
 
@@ -64,6 +66,10 @@ bool hidden_was_visible = false, hover = false;
 std::uint8_t letter_was_enabled = 0;
 unsigned idle_frames = 0, retry_frames = 0;
 float center_x = 0, center_y = 0;
+// 左右の矢印と、今出している物。持ち物を開き直しても続く。
+lyt::SideArrows arrows;
+ArrowPress press;
+Page page = Page::Trash;
 
 Node *OwnNode() { return reinterpret_cast<Node *>(node_storage); }
 Group *OwnGroup() { return reinterpret_cast<Group *>(group_storage); }
@@ -157,6 +163,16 @@ bool Link(Screen *screen, void *letter) {
     trash.Play(HhdTrash::Motion::In);
     return true;
 }
+// 手紙のボタンの真ん中。
+void Measure(NwLytPane *letter_hit) {
+    alignas(8) AcnlUiRectF005 rect;
+    CALL(nwlyt_Pane_GetLocalRect)(&rect, letter_hit);
+    alignas(8) const AcnlUiPoint3F005 middle{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f, 0.0f};
+    alignas(8) AcnlUiPoint3F005 world;
+    CALL(Mtx34_TransformPoint)(&world, reinterpret_cast<const AcnlUiMtx34F005 *>(&letter_hit->global_mtx), &middle);
+    center_x = world.x;
+    center_y = world.y;
+}
 // 手紙のボタンを隠し、その真ん中へゴミ箱を置く。
 void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
     // 不透明度は子へ継がれないペインがあるので、可視の旗で手紙の部品ごと止める。
@@ -170,15 +186,27 @@ void Follow(Screen *screen, void *letter, NwLytPane *letter_hit) {
     background->draw_info.flags = saved | ForceMatrix;
     CALL(vc_ACSYSTEM_DATA2)(background);
     background->draw_info.flags = saved;
-    alignas(8) AcnlUiRectF005 rect;
-    CALL(nwlyt_Pane_GetLocalRect)(&rect, letter_hit);
-    alignas(8) const AcnlUiPoint3F005 middle{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f, 0.0f};
-    alignas(8) AcnlUiPoint3F005 world;
-    CALL(Mtx34_TransformPoint)(&world, reinterpret_cast<const AcnlUiMtx34F005 *>(&letter_hit->global_mtx), &middle);
-    center_x = world.x;
-    center_y = world.y;
+    Measure(letter_hit);
     trash.Center(center_x, center_y);
 }
+// 手紙へ切り替えた: ゴミ箱を退かせてから、手紙のボタンを戻す。
+void StepLetter(Screen *screen, void *letter, NwLytPane *letter_hit) {
+    if (!linked) {
+        if (++idle_frames >= RetireFrames && trash.Touched()) Free();
+        return;
+    }
+    if (trash.Current() == HhdTrash::Motion::Out && trash.Done()) {
+        Unlink();
+        idle_frames = 0;
+        return;
+    }
+    Follow(screen, letter, letter_hit);
+    if (trash.Current() != HhdTrash::Motion::Out && (trash.Current() != HhdTrash::Motion::Ok || trash.Done())) trash.Play(HhdTrash::Motion::Out);
+    hover = false;
+    trash.Step();
+    trash.Draw();
+}
+void DrawArrows(bool shown) { arrows.Step(shown, center_x + ArrowShift, center_y, press.Pressed(), ArrowDistance, Priority); }
 
 // ---- フック ----
 __attribute__((noinline)) int WaitInput(Screen *screen) {
@@ -287,6 +315,7 @@ Result Wire() {
 }
 void SetGroundDrop(GroundDrop handler) { ground_drop = handler; }
 void Enable(bool on) {
+    if (on && !enabled) page = Page::Trash; // ON にした時は、ゴミ箱から
     enabled = on && wired;
     build_failed = false;
 }
@@ -309,24 +338,42 @@ Output Step(const Input &in) {
     out.choosing = choosing;
     if (!valid || (linked && screen != linked)) {
         Unlink();
+        press = {};
+        DrawArrows(false);
         retry_frames = 0;
         if (++idle_frames >= RetireFrames && trash.Touched()) Free(); // 描くのをやめて数フレーム後に返す
         return out;
     }
-    if (retry_frames) { --retry_frames; return out; }
+    const auto *control = &screen->drag_icon_control;
+    if (!linked) Measure(letter_hit);
+    // 品を掴んでいる間と、ほかの操作の途中は受け付けない。画面の座標は、中央が 0・上が正。
+    const bool usable = context && arrows.Ready() && !choosing && !waiting_throw && !control->source && pocket_select::Now() == pocket_select::Mode::Off;
+    if (const int way = press.Step(usable, in.touching, HitArrow(float(in.x - 160) - center_x, float(120 - in.y) - center_y))) {
+        page = Turned(page, way);
+        sound::Play(way < 0 ? sound::ScrollUp : sound::ScrollDown);
+    }
+    out.capture = press.Holds();
+    if (page == Page::Letter) {
+        StepLetter(screen, letter, letter_hit);
+        DrawArrows(true);
+        return out;
+    }
+    if (retry_frames) { --retry_frames; DrawArrows(true); return out; }
     if (!BuildParts()) {
         // 入場の時だけヒープが足りないことがある。項目は ON のまま、少し後に組み直す。
         Free();
         retry_frames = RetryFrames;
         out.build_failed = !build_failed;
         build_failed = true;
+        DrawArrows(true);
         return out;
     }
     build_failed = false;
     idle_frames = 0;
     if (!Link(screen, letter)) return out;
+    if (trash.Current() == HhdTrash::Motion::Out) trash.Play(HhdTrash::Motion::In); // 退く途中で、また切り替えた
     Follow(screen, letter, letter_hit);
-    const auto *control = &screen->drag_icon_control;
+    DrawArrows(true);
     // 選んで戻って来た時は、ゴミ箱が出終わってから捨てる。
     if (waiting_throw && !control->source && (trash.Current() != HhdTrash::Motion::In || trash.Done())) {
         if (auto *player = CurrentPlayer()) Throw(screen, *player, waiting_throw);
@@ -351,6 +398,7 @@ void Shutdown() {
     pocket_discard::Shutdown();
     Unlink();
     trash.Detach();
+    arrows.Detach();
     batch.Shutdown();
     wired = false;
 }
