@@ -42,7 +42,7 @@ namespace gohan::game::terrain {
 namespace {
 using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
-constexpr unsigned MainCommands = 0x18000, DialogCommands = lyt::Dialog::Commands, PartCommands = 4 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
+constexpr unsigned MainCommands = 0x18000, DialogCommands = game::Dialog::Commands, PartCommands = 4 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
 constexpr std::uint8_t Priority = 0xFF;
 constexpr unsigned BackFrames = 125, PulseFrames = 48; // 背景の 1 周はゲームと同じ
 constexpr float Pi = 3.14159265f;
@@ -66,7 +66,7 @@ NwLytPane *Board::Find(const char *format, int index) {
 PanelBuild Board::Build() {
     if (*failure_) return PanelBuild::Failed;
     if (!assets_ || assets_->archive.empty()) return Fail("画面の部品がありません");
-    if (!button_arc_.LoadStep(Button::ArcPath) || !scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath) || !dialog_.LoadStep()) return PanelBuild::Pending;
+    if (!button_arc_.LoadStep(Button::ArcPath) || !scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath)) return PanelBuild::Pending;
     if (!arc_.Ready()) {
         const auto bytes = std::uint32_t(assets_->archive.size()) + ResourceSpare;
         if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
@@ -80,12 +80,12 @@ PanelBuild Board::Build() {
         return PanelBuild::Pending;
     }
     if (!heap::LayoutReserveLeft()) return Fail("画面を出すメモリが足りません。部屋を移ってから、もう一度開いてください");
-    if (!dialog_.Build(button_arc_, Priority)) return Fail("確認の窓を組み立てられませんでした");
     for (const char *name : {"N_Map", "N_List", "N_Tabs", "N_Foot", "Back", "RingM", "RingL", "CapF", "Hand"})
         if (!main_.Find(name)) return Fail("画面を組み立てられませんでした");
     if (!buttons_[No].Build(button_arc_, "やめる", Button::Left, Button::Bottom, false, Priority) || !buttons_[Ok].Build(button_arc_, "けってい", Button::Right, Button::Bottom, true, Priority))
         return Fail("ボタンを組み立てられませんでした");
     if (!scroll_.Build(scroll_arc_, Priority)) return Fail("スクロールバーを組み立てられませんでした");
+    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     built_ = true;
     applied_valid_ = false;
     return PanelBuild::Ready;
@@ -267,7 +267,7 @@ void Board::Draw() {
     main_.Commit(1);
     scroll_.Commit();
     for (auto &b : buttons_) b.Commit();
-    dialog_.Commit();
+    dialog_.Draw();
 }
 void Board::Detach() {
     main_.Detach();
@@ -278,7 +278,7 @@ void Board::Detach() {
 void Board::Reset() {
     main_.Reset();
     scroll_.Reset();
-    dialog_.Reset(); // 共通のボタンの資源より先に
+    dialog_.Reset();
     for (auto &b : buttons_) b.Reset();
     arc_.Reset();
     button_arc_.Reset();

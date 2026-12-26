@@ -11,11 +11,11 @@
 #include "game/style_sound.hpp"
 #include "game/town_buildings.hpp"
 #include "menu/notice.hpp"
-#include "ui/dialog_input.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
 #include "ui/timed_repeat.hpp"
+#include "ui/window_keys.hpp"
 #include <cstdlib>
 #include <memory>
 #include <new>
@@ -47,7 +47,6 @@ Session session;
 std::shared_ptr<const land::Assets> assets;
 std::array<land::Mark, land::MaxMarks> marks{};
 unsigned mark_count = 0;
-ui::DialogInput answers;
 
 // 選んだ区画を、上画面で見せる。カメラを借りられない時は、下画面だけで続ける。
 bool looking = false;
@@ -106,12 +105,12 @@ void Loaded(void *context) {
         phase = Phase::Closed;
     }
 }
-void Question(Ask what, const char *text, const char *yes) {
+void Question(Ask what, std::u16string_view text, std::u16string_view yes) {
     asking = what;
     touching = dragging = held_x = false; // 窓の間は、下の画面を触れない
     x_frames = 0;
     hold = {};
-    Panel().Content().Dialog().Open(text, "やめる", yes);
+    Panel().Content().Dialog().Open(text, u"やめる", yes);
 }
 // 今の区画を number に替える。聞く事があれば、先に窓を出す。
 void Put(int number) {
@@ -120,8 +119,8 @@ void Put(int number) {
     if (const unsigned why = session.Asks(std::uint16_t(number), land::Kind)) {
         wanted = std::uint16_t(number);
         sound::Play(sound::Decide);
-        Question(Ask::Caution, why & land::Passage ? "この区画は、ゲームが\n位置の計算に使っています。\n替えますか？"
-                                                   : "この区画は、ゲームが\n海の向きを決めるのに使います。\n替えますか？", "替える");
+        Question(Ask::Caution, why & land::Passage ? u"この{区画|くかく}は、ゲームが\n<2>{位置|いち}の{計算|けいさん}</>に{使|つか}っています。\n{替|か}えますか？"
+                                                   : u"この{区画|くかく}は、ゲームが\n<2>{海|うみ}の{向|む}き</>を{決|き}めるのに{使|つか}います。\n{替|か}えますか？", u"替える");
         return;
     }
     if (session.Put(std::uint16_t(number))) sound::Play(sound::Put);
@@ -131,7 +130,7 @@ void Undo(bool all) { sound::Play((all ? session.UndoAll() : session.Undo()) ? s
 bool Leave() {
     sound::Play(sound::Cancel);
     if (!session.Changed()) return false;
-    Question(Ask::Discard, "替えた区画は、\n村に反映されません。\nこのまま閉じますか？", "閉じる");
+    Question(Ask::Discard, u"{替|か}えた{区画|くかく}は、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"閉じる");
     return true;
 }
 bool Activate(Target t) {
@@ -160,13 +159,16 @@ bool Activate(Target t) {
     return true;
 }
 // 確認の窓。false を返すと、画面が終わる。
-bool StepQuestion(const ui::input::Snapshot &pad, std::uint16_t pressed) {
-    const auto answer = answers.Step(Panel().Content().Dialog(), pad, pressed);
-    if (answer == ui::DialogInput::Button::None) return true;
+bool StepQuestion(const ui::input::Snapshot &pad) {
+    using Answer = game::Dialog::Answer;
+    auto &dialog = Panel().Content().Dialog();
+    dialog.SetInput(ui::WindowKeys(pad), pad.touching, pad.x, pad.y);
+    const auto answer = dialog.TakeAnswer();
+    if (answer == Answer::None) return true;
     gate.Filter(ui::input::Read(), true); // 窓が消える間に触れた指は、離すまで使わない
     const auto was = asking;
     asking = Ask::None;
-    if (answer != ui::DialogInput::Button::Yes) return true;
+    if (answer != Answer::Yes) return true;
     if (was == Ask::Discard) return false;
     session.Agree();
     Put(wanted);
@@ -322,7 +324,7 @@ bool Step() {
         Tell(Text(why));
         stay = false;
     } else if (Panel().Content().Live()) {
-        stay = asking != Ask::None ? StepQuestion(pad, pressed) : StepTouch(pad) && StepButtons(pad, pressed);
+        stay = asking != Ask::None ? StepQuestion(pad) : StepTouch(pad) && StepButtons(pad, pressed);
     }
     if (stay && looking) game::field_camera::Step();
     if (stay && phase == Phase::Open) Publish();

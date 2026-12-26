@@ -16,6 +16,26 @@ class MenuPad {
   private:
     std::uint32_t previous_ = 0, hold_[32]{};
 };
+// ゲームの窓の処理を、こちらの入力で動かす。
+class WindowInput {
+  public:
+    void Set(const MenuKeys &keys, bool touching, int x, int y) { keys_ = keys; touching_ = touching; x_ = x; y_ = y; }
+    void Begin(); // 開いた時。今押している物と触れている指は、離すまで使わない
+    template <class Update> void Run(Update update) {
+        if (!touching_) blocked_ = false;
+        touch_.Step(x_, y_, touching_ && !blocked_);
+        const auto keys = pad_.Step(keys_);
+        NativeInputInjection inject;
+        inject.Begin(touch_, keys.trigger, keys.repeat);
+        update();
+    }
+  private:
+    MenuPad pad_;
+    NativeTouch touch_;
+    MenuKeys keys_;
+    bool touching_ = false, blocked_ = true;
+    int x_ = 0, y_ = 0;
+};
 // ゲームの持ち物の選択窓（最大 6 行）をそのまま使う。行の選択・音・アニメは窓が持つ。
 // 組み立ては 1 フレームに 1 段。全部ゲームのスレッドで触る。
 class ChoiceWindow {
