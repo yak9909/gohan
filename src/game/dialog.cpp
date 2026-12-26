@@ -73,7 +73,11 @@ Dialog::Load Dialog::LoadStep(std::uint8_t priority) {
     if (!reinterpret_cast<int (*)(void *)>(LoadArc)(window_)) return Load::Pending;
     if (!At<Address>(Buttons)) return Load::Failed;
     reinterpret_cast<int (*)(void *)>(Assemble)(window_);
-    built_ = true;
+    built_ = true; // ここから先は、失敗しても Reset がゲームの後片付けを通す
+    body_ = CALL(SsysMaLayoutNode_FindPane)(Layout(), "N_anime_00");
+    if (!body_) { Reset(); return Load::Failed; }
+    std::copy_n(body_->translate, 3, home_.translate);
+    std::copy_n(body_->rotate, 3, home_.rotate);
     At<std::uint8_t>(WindowPriority) = priority;
     return Load::Ready;
 }
@@ -104,6 +108,10 @@ void Dialog::Open(std::u16string_view text, std::u16string_view no, std::u16stri
     void *box = At<void *>(TextBox);
     reinterpret_cast<int (*)(void *, const Word *)>(EmitText)(box, &word);
     reinterpret_cast<void *(*)(void *)>(ShowText)(box);
+    // 左のボタンの消え方は、窓を下げて傾ける。出る動きはそれを戻さない（ゲームは窓を毎回作り直す）ので、組んだ時の形に戻す。
+    std::copy_n(home_.translate, 3, body_->translate);
+    std::copy_n(home_.rotate, 3, body_->rotate);
+    body_->flags &= std::uint8_t(~0x30u); // 行列を計算し直させる
     CALL(vc_ACSYSTEM_DATA2)(Layout());
     At<std::uint8_t>(ShadeShown) = 0; // 暗い幕も、初めから出す
     reinterpret_cast<void *(*)(void *, std::uint32_t, int)>(ChangeState)(window_, Entering, 0);
@@ -157,6 +165,7 @@ void Dialog::Reset() {
         reinterpret_cast<int (*)(void *)>(Destruct)(window_);
     }
     std::fill(std::begin(window_), std::end(window_), std::uint8_t(0));
+    body_ = nullptr;
     made_ = built_ = dismiss_ = false;
     stage_ = Stage::Closed;
     answer_ = Answer::None;
