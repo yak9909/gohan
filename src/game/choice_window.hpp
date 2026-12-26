@@ -5,14 +5,24 @@
 #include <span>
 
 namespace gohan::game {
+// 窓へ渡すボタン（押している物）。
+struct MenuKeys { bool a = false, b = false, up = false, down = false, left = false, right = false; };
+// 押しているボタンから、ゲームのメニューが読む「押した瞬間」と「リピート」を作る。間隔はゲームと同じ。
+class MenuPad {
+  public:
+    struct Out { std::uint32_t trigger = 0, repeat = 0; };
+    void Begin(const MenuKeys &held); // 今押している物は、離すまで新しい押下にしない
+    Out Step(const MenuKeys &keys);
+  private:
+    std::uint32_t previous_ = 0, hold_[32]{};
+};
 // ゲームの持ち物の選択窓（最大 6 行）をそのまま使う。行の選択・音・アニメは窓が持つ。
 // 組み立ては 1 フレームに 1 段。全部ゲームのスレッドで触る。
 class ChoiceWindow {
   public:
     static constexpr unsigned RowSlots = 6, RowChars = 10;
     struct Row { const char16_t *text; std::uint32_t sound; };
-    // 窓へ渡すボタン（押している物）。
-    struct Keys { bool a = false, b = false, up = false, down = false, left = false, right = false; };
+    using Keys = MenuKeys;
 
     ChoiceWindow() = default;
     ChoiceWindow(const ChoiceWindow &) = delete;
@@ -47,7 +57,7 @@ class ChoiceWindow {
     alignas(8) std::uint8_t window_[2880]{};
     alignas(8) std::uint8_t anchor_[80]{};
     bool made_ = false, loaded_ = false, built_ = false;
-    std::uint32_t previous_ = 0, hold_[32]{};
+    MenuPad pad_;
     int decided_ = -1;
     unsigned row_count_ = 0;
 };

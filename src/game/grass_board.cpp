@@ -4,24 +4,16 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
-#include <utility>
 
 namespace gohan::game::grass {
 namespace {
-using AskButton = lyt::CommonButton;
 static_assert(std::size(layout::Buttons) == ButtonCount && layout::Marks == int(terrain::MaxMarks));
-constexpr int AskLeft = 97, AskRight = 223, AskMiddle = 145; // 確認の窓のボタンの中心
 constexpr int ArrowAt = layout::BarHalf + 13;                // 棒の中心から、矢印の中心まで
 constexpr int FootTop = 207, ArrowReach = 13;
 bool Inside(int x, int y, int left, int top, int width, int height) { return x >= left && x < left + width && y >= top && y < top + height; }
 } // namespace
-Part HitTest(int x, int y, bool ask) {
+Part HitTest(int x, int y) {
     using namespace layout;
-    if (ask) {
-        for (const auto &[centre, part] : {std::pair{AskLeft, Part::AskNo}, std::pair{AskRight, Part::AskYes}})
-            if (Inside(x, y, centre - AskButton::Width / 2, AskMiddle - AskButton::Height / 2, AskButton::Width, AskButton::Height)) return part;
-        return Part::None;
-    }
     for (unsigned i = 0; i < ButtonCount; ++i) if (const auto &b = Buttons[i]; Inside(x, y, b.x, b.y, b.w, b.h)) return Part(i);
     if (Inside(x, y, MapX, MapY, MapW, MapH)) return Part::Map;
     if (y < FootTop) return Part::None;
@@ -49,7 +41,7 @@ namespace gohan::game::grass {
 namespace {
 using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
-constexpr unsigned MainCommands = 0x18000, AskCommands = 0x4000, PartCommands = 2 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
+constexpr unsigned MainCommands = 0x18000, DialogCommands = lyt::Dialog::Commands, PartCommands = 2 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
 constexpr std::uint8_t Priority = 0xFF;
 constexpr unsigned BackFrames = 125; // 背景の 1 周はゲームと同じ
 constexpr float MapCentreX = float(layout::MapX) + float(layout::MapW) / 2, MapCentreY = float(layout::MapY) + float(layout::MapH) / 2;
@@ -78,11 +70,11 @@ NwLytPane *Board::Find(const char *format, int index) {
 PanelBuild Board::Build() {
     if (*failure_) return PanelBuild::Failed;
     if (!assets_ || assets_->archive.empty()) return Fail("画面の部品がありません");
-    if (!button_arc_.LoadStep(AskButton::ArcPath) || !scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath)) return PanelBuild::Pending;
+    if (!button_arc_.LoadStep(lyt::CommonButton::ArcPath) || !scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath) || !dialog_.LoadStep()) return PanelBuild::Pending;
     if (!arc_.Ready()) {
         const auto bytes = std::uint32_t(assets_->archive.size()) + ResourceSpare;
         if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
-            !heap::Measure(heap::Kind::Command, 0x80).Allows(MainCommands + AskCommands + PartCommands + CommandSpare, MainCommands))
+            !heap::Measure(heap::Kind::Command, 0x80).Allows(MainCommands + DialogCommands + PartCommands + CommandSpare, MainCommands))
             return Fail("画面を出すメモリが足りません。部屋を移ってから、もう一度開いてください");
         if (!arc_.Copy(assets_->archive.data(), assets_->archive.size(), true)) return Fail("画面の部品を読み込めませんでした");
         return PanelBuild::Pending;
@@ -92,7 +84,7 @@ PanelBuild Board::Build() {
         return PanelBuild::Pending;
     }
     if (!heap::LayoutReserveLeft()) return Fail("画面を出すメモリが足りません。部屋を移ってから、もう一度開いてください");
-    if (!ask_.BuildData(arc_, {std::begin(layout::Ask), std::end(layout::Ask)}, AskCommands, Priority)) return Fail("画面を組み立てられませんでした");
+    if (!dialog_.Build(button_arc_, Priority)) return Fail("確認の窓を組み立てられませんでした");
     for (const char *name : {"Back", "N_Map", "N_Tool", "N_Foot", "Town", "TownN", "Cells", "Grid", "Me", "Brush", "zmT", "szT", "opT"})
         if (!main_.Find(name)) return Fail("画面を組み立てられませんでした");
     for (unsigned i = 0; i < ButtonCount; ++i) {
@@ -100,15 +92,7 @@ PanelBuild Board::Build() {
         if (!pane) return Fail("画面を組み立てられませんでした");
         rest_[i] = pane->translate[1];
     }
-    constexpr float Middle = 120.0f - float(AskMiddle);
-    if (!asks_[No].Build(button_arc_, "やめる", float(AskLeft) - 160, Middle, false, Priority) || !asks_[Yes].Build(button_arc_, "閉じる", float(AskRight) - 160, Middle, true, Priority))
-        return Fail("ボタンを組み立てられませんでした");
     if (!scroll_.BuildWide(scroll_arc_, Priority, float(layout::BarHalf))) return Fail("スクロールバーを組み立てられませんでした");
-    for (const auto &[name, text] : {std::pair{"Line0", "描いた草は、村に反映されません。"}, std::pair{"Line1", "このまま閉じますか？"}}) {
-        char16_t wide[40];
-        const auto n = core::ToUtf16(text, wide, std::size(wide)).written;
-        if (auto *box = reinterpret_cast<NwLytTextBox *>(ask_.Find(name))) CALL(nwlyt_TextBox_SetString)(box, reinterpret_cast<const std::uint16_t *>(wide), 0, unsigned(n));
-    }
     // 大きい絵と書き換える絵は、資源の写し（線形ヒープ）を直接貼る。登録した絵は VRAM へ写した物が使われ、書き換えても変わらない。
     if (!lyt::SetTexture(Picture("Town"), Pixels(assets_->town), unsigned(TownSide), unsigned(Format::L8)) ||
         !lyt::SetTexture(Picture("TownN"), Pixels(assets_->town), unsigned(TownSide), unsigned(Format::L8)) ||
@@ -125,10 +109,7 @@ void Board::Show(bool shown) {
     if (!built_ || shown_ == shown) return;
     frame_ = frame_ && frame_ < Slide ? Slide - frame_ : 0; // 途中で反転したら、進んだ分だけ戻る
     shown_ = shown;
-}
-void Board::Decided(Part part) {
-    if (part == Part::AskNo) asks_[No].Decide();
-    if (part == Part::AskYes) asks_[Yes].Decide();
+    if (!shown) dialog_.Dismiss();
 }
 void Board::Text(const char *name, const char *text) {
     auto *box = reinterpret_cast<NwLytTextBox *>(main_.Find(name));
@@ -339,11 +320,7 @@ void Board::Animate() {
     const float b = float(time_ % BackFrames) / BackFrames;
     const float back[4][2] = {{-b, -b}, {6.75f - b, -b}, {-b, 3.75f - b}, {6.75f - b, 3.75f - b}};
     lyt::SetUv(Picture("Back"), 0, back);
-    for (unsigned i = 0; i < Asks; ++i) {
-        asks_[i].Show(shown_ && view_.ask);
-        asks_[i].SetPressed(view_.pressed == (i == No ? Part::AskNo : Part::AskYes));
-        asks_[i].Step();
-    }
+    dialog_.Step();
 }
 void Board::Update() {
     if (!built_) return;
@@ -357,24 +334,17 @@ void Board::Draw() {
     if (!built_) return;
     main_.Commit(1);
     scroll_.Commit();
-    if (applied_.ask) ask_.Commit(1);
-    else ask_.Detach();
-    for (auto &b : asks_) {
-        if (applied_.ask) b.Commit();
-        else b.Detach();
-    }
+    dialog_.Commit();
 }
 void Board::Detach() {
     main_.Detach();
     scroll_.Detach();
-    ask_.Detach();
-    for (auto &b : asks_) b.Detach();
+    dialog_.Detach();
 }
 void Board::Reset() {
     main_.Reset();
     scroll_.Reset();
-    ask_.Reset();
-    for (auto &b : asks_) b.Reset();
+    dialog_.Reset(); // 共通のボタンの資源より先に
     arc_.Reset();
     button_arc_.Reset();
     scroll_arc_.Reset();

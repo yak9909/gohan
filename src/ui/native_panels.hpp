@@ -1,6 +1,7 @@
 #pragma once
 #include "core/feature.hpp"
 #include "ui/lists/catalog_list.hpp"
+#include "ui/choice_panel.hpp"
 #include "ui/game_label.hpp"
 #include "ui/map_panel.hpp"
 #include "ui/style_panel.hpp"
@@ -13,6 +14,7 @@ lists::CatalogList &Catalog();
 GameLabel &Labels();
 MapPanel &Map();
 StylePanel &Style();
+ChoicePanel &Choices();
 #ifdef GOHAN_DEV
 TerrainPanel &Terrain();
 GrassPanel &Grass();
