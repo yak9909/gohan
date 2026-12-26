@@ -20,7 +20,7 @@ bool Read(Cell cell, unsigned &value, unsigned &most); // most: その地面の�
 // 地面ごとの上限を超えない値で塗る。塗る前の全体を 1 回分だけ覚える。
 Result Paint(const std::vector<Cell> &cells, unsigned value, Painted &painted);
 Result PaintAll(unsigned value, Painted &painted);
-// 草エディター用。表の全体を、表の並びのまま読む。most は村の区画のマスだけの、地面ごとの上限（ほかは 0）。
+// しばふエディター用。表の全体を、表の並びのまま読む。most は村の区画のマスだけの、地面ごとの上限（ほかは 0）。
 bool Copy(std::span<std::uint8_t, Bytes> cells, std::span<std::uint8_t, Bytes> most);
 // from と to で違うマスだけを、to の値にして見た目を変える。書く前の全体を覚える（Undo で戻せる）。
 Result Store(std::span<const std::uint8_t, Bytes> from, std::span<const std::uint8_t, Bytes> to, Painted &painted);

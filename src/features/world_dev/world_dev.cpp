@@ -93,7 +93,7 @@ void StepMove() {
 }
 
 // 草の濃さ。塗る所は、出しているカーソルのマス。出していなければ足元の 1 マス。
-constexpr const char *GrassTitle = "草の濃さ";
+constexpr const char *GrassTitle = "しばふの濃さ";
 unsigned grass_value = 255;
 Result GrassCells(std::vector<game::grass::Cell> &cells) {
     Cursor::Position at = origin;
@@ -105,9 +105,9 @@ Result GrassCells(std::vector<game::grass::Cell> &cells) {
     return cells.empty() ? Result::NotReady : Result::Ok;
 }
 Result GrassDone(game::Result result, const game::grass::Painted &painted) {
-    if (result == game::Result::NotReady) { menu::PostText(GrassTitle, "ここには草の表がありません", true); return Result::Told; }
+    if (result == game::Result::NotReady) { menu::PostText(GrassTitle, "ここにはしばふの表がありません", true); return Result::Told; }
     if (result != game::Result::Ok) return result == game::Result::Unsupported ? Result::Unsupported : Result::Failed;
-    if (!painted.cells) { menu::PostText(GrassTitle, "草の生えない地面です", true); return Result::Told; }
+    if (!painted.cells) { menu::PostText(GrassTitle, "しばふの生えない地面です", true); return Result::Told; }
     menu::PostText(GrassTitle, (std::to_string(painted.cells) + (painted.shown ? "マスを変えました" : "マスを変えました。見た目は、部屋を移ると変わります")).c_str());
     return Result::Ok;
 }

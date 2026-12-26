@@ -1,4 +1,4 @@
-// 草エディター: 表の並び・ブラシ・重ね塗り・元に戻す・見る所・触れる所・区画の絵。
+// しばふエディター: 表の並び・ブラシ・重ね塗り・元に戻す・見る所・触れる所・区画の絵。
 #include "features/grass/canvas.hpp"
 #include "game/grass_board.hpp"
 #include "game/grass_town.hpp"

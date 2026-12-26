@@ -5,7 +5,7 @@
 #include <cstring>
 #include <span>
 
-// 草エディターの地図の、白黒の村の絵を作る。ゲームの絵の資源（BCLIM）を読む所も持つ。PC で試験する。
+// しばふエディターの地図の、白黒の村の絵を作る。ゲームの絵の資源（BCLIM）を読む所も持つ。PC で試験する。
 namespace gohan::game::grass {
 enum class Format : std::uint32_t { L8 = 0, A8 = 1, Rgba4 = 8, Etc1 = 10 };
 struct Picture { std::span<const std::uint8_t> data; int width = 0, height = 0; Format format{}; };

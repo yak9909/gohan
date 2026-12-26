@@ -8,7 +8,7 @@
 #include <array>
 #include <memory>
 
-// 草エディターの下画面。何を出すかは View で渡し、見た目と動きだけを持つ。全部ゲームのスレッドで触る。
+// しばふエディターの下画面。何を出すかは View で渡し、見た目と動きだけを持つ。全部ゲームのスレッドで触る。
 namespace gohan::game::grass {
 // 触れる所。Map より前は、レイアウトの Buttons と同じ並び。
 enum class Part : std::uint8_t { Undo, Grow, Erase, Smaller, Larger, Decide, Close, Marks, ZoomOut, ZoomIn, Map, Less, More, Rail, None };

@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-// 草エディターの中身: 描く・元に戻す・地図の見る所。ゲームに触らない（PC で試験する）。
+// しばふエディターの中身: 描く・元に戻す・地図の見る所。ゲームに触らない（PC で試験する）。
 namespace gohan::features::grass {
 namespace land = game::grass;
 using Cells = std::array<std::uint8_t, land::Bytes>; // ゲームの草の表と同じ並び
