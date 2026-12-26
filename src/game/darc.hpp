@@ -65,6 +65,7 @@ class Writer {
         detail::Put(out, 0x01000000);
         std::uint32_t total = place;
         for (const auto &f : files_) total = Align(total) + std::uint32_t(f.data.size());
+        out.reserve(total); // 足しながら伸ばすと、使わない分まで持ち続ける
         for (const auto v : {total, std::uint32_t(28), table, payload}) detail::Put(out, v);
         for (std::uint32_t i = 0; i < 3; ++i) for (const auto v : {at[i] | 0x01000000u, i ? i - 1 : 0u, entries}) detail::Put(out, v);
         for (std::size_t i = 0; i < files_.size(); ++i) {

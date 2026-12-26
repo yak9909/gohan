@@ -44,7 +44,6 @@ float grab = 0, knob_row = 0;
 bool touching = false;
 int touch_y = 0, drag_row = 0;
 Session session;
-std::shared_ptr<const land::Assets> assets;
 std::array<land::Mark, land::MaxMarks> marks{};
 unsigned mark_count = 0;
 
@@ -76,13 +75,13 @@ menu::Result Tell(const char *text, bool bad = true) {
     return bad ? menu::Result::Told : menu::Result::Ok;
 }
 struct Job { std::shared_ptr<land::Assets> assets; unsigned id; };
-bool Start() {
+bool Start(std::shared_ptr<const land::Assets> assets) {
     land::Map map;
     if (!land::Read(map)) return false;
     session.Begin(map, *assets);
     marks = {};
     mark_count = land::Marks(marks);
-    Panel().Content().Prepare(assets);
+    Panel().Content().Prepare(std::move(assets)); // 持つのは画面だけ。閉じると返る（約 450 KB あり、残すと漢字変換の領域が取れない）
     Panel().Open();
     asking = Ask::None;
     hold = {};
@@ -99,8 +98,7 @@ void Loaded(void *context) {
         phase = Phase::Closed;
         return;
     }
-    assets = job->assets;
-    if (!Start()) {
+    if (!Start(job->assets)) {
         Tell("村の地形を読めませんでした");
         phase = Phase::Closed;
     }
@@ -286,11 +284,6 @@ menu::Result Open() {
     if (phase != Phase::Closed || !Panel().Drained()) return Tell("前回の片付けが終わっていません。もう一度開いてください");
     gate.Filter(ui::input::Read(), true); // 開いた時に押していたボタンとタッチは、離すまで使わない
     phase = Phase::Loading;
-    if (assets) { // 2 回目からは読み直さない
-        if (Start()) return menu::Result::Ok;
-        phase = Phase::Closed;
-        return Tell("村の地形を読めませんでした");
-    }
     auto fresh = std::make_shared<land::Assets>();
     for (unsigned n = 0; n < land::Numbers; ++n) fresh->names.emplace_back(land::Name(std::uint16_t(n)));
     auto job = std::unique_ptr<Job>(new (std::nothrow) Job{std::move(fresh), ++load_id});
