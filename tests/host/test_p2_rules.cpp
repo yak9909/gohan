@@ -80,19 +80,25 @@ int main() {
     direction = motion::ReadDirection(input, 1, 0); assert(direction.x == 0 && direction.z == 0);
     input.cstick_x = 146; input.cstick_y = -146;
     direction = motion::ReadDirection(input, 2, 0); assert(direction.x == 1 && direction.z == 1);
-    struct Warp { unsigned room; bool opened; int x, y, w, h; float ox, oz, scale; };
-    const Warp warps[] = {{0, false, 70, 32, 180, 175, 30, 5, 14.2f}, {0, true, 7, 32, 180, 175, -33, 6, 14.2f}, {0x68, false, 76, 36, 168, 168, 72, 23, 12.1f}, {1, false, 4, 43, 312, 159, -16, 55, 6.2f}, {0x69, false, 65, 34, 190, 170, 24, -7, 13.5f}, {0x7F, false, 65, 34, 190, 170, 24, -7, 13.5f}};
-    for (const auto &w : warps) {
-        assert(motion::TouchCoordinates(w.room, w.opened, w.x, w.y, direction));
-        Near(direction.x, (w.x - w.ox) * w.scale); Near(direction.z, (w.y - w.oz) * w.scale);
-        assert(motion::TouchCoordinates(w.room, w.opened, w.x + w.w - 1, w.y + w.h - 1, direction));
-        Near(direction.x, (w.x + w.w - 1 - w.ox) * w.scale);
-        assert(!motion::TouchCoordinates(w.room, w.opened, w.x - 1, w.y, direction));
-        assert(!motion::TouchCoordinates(w.room, w.opened, w.x + w.w, w.y, direction));
-        assert(!motion::TouchCoordinates(w.room, w.opened, w.x, w.y + w.h, direction));
+    // 村の地図の値（ゲームが持つ物）。1 区画 36 画素、7×6 区画。見えているのは内側の 5 列だけ。
+    motion::MapView view{.tile_w = 36, .tile_h = 36, .columns = 7, .rows = 6, .pane_y = -6, .half_w = 89, .half_h = 81};
+    // 区画の角に触ると、その区画の角へ着く。画面の x = 70 が 2 列目の左、y = 54 が 2 行目の上。
+    assert(motion::TouchCoordinates(view, 71, 54, direction)); Near(direction.x, 512 + 512 / 36.f); Near(direction.z, 512);
+    assert(motion::TouchCoordinates(view, 106, 90, direction)); Near(direction.x, 1024); Near(direction.z, 1024);
+    assert(!motion::TouchCoordinates(view, 69, 100, direction) && !motion::TouchCoordinates(view, 251, 100, direction));
+    assert(!motion::TouchCoordinates(view, 160, 43, direction) && !motion::TouchCoordinates(view, 160, 209, direction));
+    // 着いた場所から、ゲームが印を置く画素を計算すると、触った画素に戻る。建物の一覧を開くと、地図が 63 画素左へ動く。
+    for (const float slide : {0.f, -63.f}) {
+        view.pane_x = slide;
+        for (int x = 72; x < 248; x += 11) for (int y = 46; y < 206; y += 9) {
+            assert(motion::TouchCoordinates(view, x + int(slide), y, direction));
+            Near(160 + slide + direction.x * 36 / 512 - 36 * 7 / 2.f, x + slide); Near(120 + 6 - (36 * 6 / 2.f - direction.z * 36 / 512), y);
+        }
     }
-    assert(!motion::TouchCoordinates(0x80, false, 100, 100, direction));
-    assert(!motion::TouchCoordinates(2, false, 100, 100, direction));
+    // 置き場をずらす地図（島など）は、ずれの分だけ引く。大きさが無い時は使わない。
+    const motion::MapView island{.tile_w = 84, .tile_h = 84, .columns = 2, .rows = 2, .offset_x = -84, .offset_y = 84, .half_w = 84, .half_h = 84};
+    assert(motion::TouchCoordinates(island, 160, 120, direction)); Near(direction.x, 1024); Near(direction.z, 1024);
+    assert(!motion::TouchCoordinates(motion::MapView{}, 160, 120, direction));
     const std::uintptr_t returns[] = {104, 204, 304, 404, 504};
     for (auto p : returns) {
         assert(game::keep_items::GrowthCaller(p, returns) && game::keep_items::GrowthCaller(p | 1, returns));

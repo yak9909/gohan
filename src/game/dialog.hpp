@@ -33,6 +33,8 @@ class Dialog {
     void Leave();
     void Label(unsigned button, std::u16string_view text);
     alignas(8) std::uint8_t window_[6264]{}; // 窓の本体（6,260 B）
+    generated::NwLytPane *body_ = nullptr;   // 出入りの動きが動かす部品
+    struct { float translate[3], rotate[3]; } home_{}; // その、組んだ時の位置と角度
     WindowInput input_;
     Stage stage_ = Stage::Closed;
     Answer answer_ = Answer::None;
