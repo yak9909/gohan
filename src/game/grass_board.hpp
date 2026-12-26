@@ -1,7 +1,7 @@
 #pragma once
 #include "game/grass_assets.hpp"
 #include "game/grass_rules.hpp"
-#include "game/lyt/dialog.hpp"
+#include "game/dialog.hpp"
 #include "game/lyt/scroll_bar.hpp"
 #include "game/panel_content.hpp"
 #include "game/terrain_marks.hpp"
@@ -38,7 +38,7 @@ class Board final : public PanelContent {
   public:
     void Prepare(std::shared_ptr<const Assets> assets) { assets_ = std::move(assets); failure_ = ""; }
     void Set(const View &view) { view_ = view; }
-    lyt::Dialog &Dialog() { return dialog_; } // 確認の窓
+    game::Dialog &Dialog() { return dialog_; } // 確認の窓
     bool Live() const { return built_ && shown_ && frame_ >= Slide; }
     const char *Failure() const { return failure_; }
 
@@ -65,10 +65,10 @@ class Board final : public PanelContent {
     void ApplyTools();
     void Animate();
     std::shared_ptr<const Assets> assets_;
-    lyt::Arc arc_, button_arc_, scroll_arc_;
+    lyt::Arc arc_, scroll_arc_;
     lyt::ScrollBar scroll_;
     lyt::ArcLayout main_;
-    lyt::Dialog dialog_;
+    game::Dialog dialog_;
     View view_, applied_;
     std::uint8_t *Pixels(std::uint32_t offset) { return static_cast<std::uint8_t *>(arc_.Reader()->arc_data) + offset; } // 資源の写しの中の絵
     generated::NwLytPicture *mark_panes_[terrain::MaxMarks]{}; // 毎フレーム動く物は、名前で探し直さない

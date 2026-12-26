@@ -10,10 +10,10 @@
 #include "game/terrain.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
-#include "ui/dialog_input.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
+#include "ui/window_keys.hpp"
 #include "grass_layout.hpp"
 #include <memory>
 #include <new>
@@ -40,7 +40,6 @@ struct State { // 開いている間だけ持つ
     unsigned mark_count = 0;
     float me_x = 0, me_y = 0;
     bool ask = false; // 確認の窓を出している
-    ui::DialogInput answers;
     // 触れている間
     Part held = Part::None;
     bool touching = false, inside = false, drawing = false, on_map = false;
@@ -126,7 +125,7 @@ bool Leave() {
     state->held = Part::None;
     state->x_frames = 0;
     state->x_done = false;
-    Panel().Content().Dialog().Open("描いた草は、\n村に反映されません。\nこのまま閉じますか？", "やめる", "閉じる");
+    Panel().Content().Dialog().Open(u"{描|か}いた{草|くさ}は、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"やめる", u"閉じる");
     return true;
 }
 void Decide() {
@@ -189,13 +188,16 @@ void StepRail(int x, bool first) {
     Fade(land::OpacityAt(float(x) - state->grab), sound::RangeStep);
 }
 // 確認の窓。false を返すと、画面が終わる。
-bool StepQuestion(const ui::input::Snapshot &pad, std::uint16_t pressed) {
-    const auto answer = state->answers.Step(Panel().Content().Dialog(), pad, pressed);
-    if (answer != ui::DialogInput::Button::None) {
+bool StepQuestion(const ui::input::Snapshot &pad) {
+    using Answer = game::Dialog::Answer;
+    auto &dialog = Panel().Content().Dialog();
+    dialog.SetInput(ui::WindowKeys(pad), pad.touching, pad.x, pad.y);
+    const auto answer = dialog.TakeAnswer();
+    if (answer != Answer::None) {
         state->ask = false;
         gate.Filter(ui::input::Read(), true); // 窓が消える間に触れた指は、離すまで使わない
     }
-    return answer != ui::DialogInput::Button::Yes;
+    return answer != Answer::Yes;
 }
 bool StepTouch(const ui::input::Snapshot &pad) {
     auto &s = *state;
@@ -308,7 +310,7 @@ bool Step() {
         stay = false;
     } else {
         Follow();
-        if (Panel().Content().Live()) stay = state->ask ? StepQuestion(pad, pressed) : StepTouch(pad) && StepButtons(pad, pressed);
+        if (Panel().Content().Live()) stay = state->ask ? StepQuestion(pad) : StepTouch(pad) && StepButtons(pad, pressed);
         if (stay) Publish();
     }
     if (!stay) Close();

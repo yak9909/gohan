@@ -72,6 +72,9 @@ bool Wire() {
 #endif
     if (!game::CatalogContent::Wire()) return false;
     game::ChoiceList::Wire(); // 使えない版では、出す時に断る
+#ifdef GOHAN_DEV
+    game::Dialog::Wire();
+#endif
     if (!bottom_screen_lease::Wire()) { game::CatalogContent::Shutdown(); return false; }
     if (core::input_block::Global().Acquire("native catalog", input_owner) != core::input_block::Result::Ok) {
         bottom_screen_lease::Shutdown(); game::CatalogContent::Shutdown(); return false;

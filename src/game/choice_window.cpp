@@ -37,6 +37,11 @@ MenuPad::Out MenuPad::Step(const MenuKeys &keys) {
     previous_ = held;
     return out;
 }
+void WindowInput::Begin() {
+    pad_.Begin(keys_);
+    touch_ = {};
+    blocked_ = true;
+}
 
 void LinkLowerLayout(SsysMaLayoutNode *node) {
     auto *mgr = *reinterpret_cast<g_LayoutMgr_t *>(g_LayoutMgr_addr);

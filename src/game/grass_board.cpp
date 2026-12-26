@@ -41,7 +41,7 @@ namespace gohan::game::grass {
 namespace {
 using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
-constexpr unsigned MainCommands = 0x18000, DialogCommands = lyt::Dialog::Commands, PartCommands = 2 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
+constexpr unsigned MainCommands = 0x18000, DialogCommands = game::Dialog::Commands, PartCommands = 2 * 0x1400 + 0x2000, CommandSpare = 0x8000, ResourceSpare = 0x10000;
 constexpr std::uint8_t Priority = 0xFF;
 constexpr unsigned BackFrames = 125; // 背景の 1 周はゲームと同じ
 constexpr float MapCentreX = float(layout::MapX) + float(layout::MapW) / 2, MapCentreY = float(layout::MapY) + float(layout::MapH) / 2;
@@ -70,7 +70,7 @@ NwLytPane *Board::Find(const char *format, int index) {
 PanelBuild Board::Build() {
     if (*failure_) return PanelBuild::Failed;
     if (!assets_ || assets_->archive.empty()) return Fail("画面の部品がありません");
-    if (!button_arc_.LoadStep(lyt::CommonButton::ArcPath) || !scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath) || !dialog_.LoadStep()) return PanelBuild::Pending;
+    if (!scroll_arc_.LoadStep(lyt::ScrollBar::ArcPath)) return PanelBuild::Pending;
     if (!arc_.Ready()) {
         const auto bytes = std::uint32_t(assets_->archive.size()) + ResourceSpare;
         if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
@@ -84,7 +84,6 @@ PanelBuild Board::Build() {
         return PanelBuild::Pending;
     }
     if (!heap::LayoutReserveLeft()) return Fail("画面を出すメモリが足りません。部屋を移ってから、もう一度開いてください");
-    if (!dialog_.Build(button_arc_, Priority)) return Fail("確認の窓を組み立てられませんでした");
     for (const char *name : {"Back", "N_Map", "N_Tool", "N_Foot", "Town", "TownN", "Cells", "Grid", "Me", "Brush", "zmT", "szT", "opT"})
         if (!main_.Find(name)) return Fail("画面を組み立てられませんでした");
     for (unsigned i = 0; i < ButtonCount; ++i) {
@@ -101,6 +100,7 @@ PanelBuild Board::Build() {
         return Fail("画面を組み立てられませんでした");
     for (int i = 0; i < layout::Marks; ++i) mark_panes_[i] = Picture("h%02d", i);
     for (int i = 0; i < layout::Lines; ++i) { line_panes_[0][i] = Find("v%d", i); line_panes_[1][i] = Find("w%d", i); }
+    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     built_ = true;
     applied_valid_ = false;
     return PanelBuild::Ready;
@@ -334,7 +334,7 @@ void Board::Draw() {
     if (!built_) return;
     main_.Commit(1);
     scroll_.Commit();
-    dialog_.Commit();
+    dialog_.Draw();
 }
 void Board::Detach() {
     main_.Detach();
@@ -344,9 +344,8 @@ void Board::Detach() {
 void Board::Reset() {
     main_.Reset();
     scroll_.Reset();
-    dialog_.Reset(); // 共通のボタンの資源より先に
+    dialog_.Reset();
     arc_.Reset();
-    button_arc_.Reset();
     scroll_arc_.Reset();
     assets_.reset();
     view_ = applied_ = {};

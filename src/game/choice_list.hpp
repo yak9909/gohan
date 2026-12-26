@@ -13,7 +13,7 @@ class ChoiceList final : public PanelContent {
     static bool Wire(); // 使える版か
     // 出す前に、行と取消の行を渡す。
     void Prepare(std::vector<std::u16string> rows, int cancel_row);
-    void SetInput(const ChoiceWindow::Keys &keys, bool touching, int x, int y); // Update の前に毎フレーム
+    void SetInput(const MenuKeys &keys, bool touching, int x, int y) { input_.Set(keys, touching, x, y); } // Update の前に毎フレーム
     int TakeDecision() { const int d = decided_; decided_ = -1; return d; }     // 決まった行（取消の行も）。無ければ −1
     const char *Failure() const { return failure_; }
 
@@ -33,12 +33,9 @@ class ChoiceList final : public PanelContent {
     bool Fill(); // 行の文と幅
     alignas(8) std::uint8_t window_[4512]{}; // 窓の実体（4,504 B）
     std::vector<std::u16string> rows_;
-    MenuPad pad_;
-    NativeTouch touch_;
-    ChoiceWindow::Keys keys_;
-    bool touching_ = false, touch_blocked_ = true;
-    int x_ = 0, y_ = 0, cancel_ = -1, decided_ = -1;
-    std::uint8_t hand_ = 0; // 出す前の、手のカーソルの印
+    WindowInput input_;
+    int cancel_ = -1, decided_ = -1;
+    std::uint8_t hand_ = 0, target_ = 0; // 出す前の、手のカーソルの印と、メニューの「今の操作先」
     bool made_ = false, built_ = false, opened_ = false, shown_ = false;
     const char *failure_ = "";
 };

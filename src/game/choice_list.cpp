@@ -18,7 +18,7 @@ constexpr CodeCheck Checks[] = {{Construct, 16, 0xD432AA9A}, {Assemble, 16, 0x2C
 constexpr Address SharedArc = 0x00AB8188; // 会話の選択肢の資源。ゲームが起動の時に読み、ずっと持っている
 constexpr int Talk = 0;                   // 見た目の種類（会話の選択肢）
 constexpr unsigned Rows = 1084, Shadows = 1180, RowStep = 16; // 行ごと: 文・ふりがな・下線・決定音／影の文・影のふりがな
-constexpr unsigned ResultRow = 1284, Button = 2912, HandShown = 64;
+constexpr unsigned ResultRow = 1284, Button = 2912, HandShown = 64, TargetFromHand = 508 - 64;
 constexpr std::uint32_t CommandFree = 0x12000, CommandRun = 0x9000;
 bool ready = false;
 void Set(NwLytTextBox *box, const std::u16string &text) {
@@ -37,9 +37,6 @@ void ChoiceList::Prepare(std::vector<std::u16string> rows, int cancel_row) {
     cancel_ = cancel_row;
     decided_ = -1;
     failure_ = "";
-}
-void ChoiceList::SetInput(const ChoiceWindow::Keys &keys, bool touching, int x, int y) {
-    keys_ = keys; touching_ = touching; x_ = x; y_ = y;
 }
 PanelBuild ChoiceList::Build() {
     if (built_) return PanelBuild::Ready;
@@ -75,11 +72,9 @@ void ChoiceList::Show(bool shown) {
     if (!built_) return;
     shown_ = shown;
     if (shown && !opened_) {
-        if (auto *hand = Hand()) hand_ = *hand;
+        if (const auto *hand = Hand()) { hand_ = *hand; target_ = hand[TargetFromHand]; }
         reinterpret_cast<void (*)(void *, int)>(OpenList)(window_, cancel_);
-        pad_.Begin(keys_); // 開いた時に押していた物は、離すまで使わない
-        touch_ = {};
-        touch_blocked_ = true;
+        input_.Begin();
         opened_ = true;
     }
     if (!shown) decided_ = -1;
@@ -87,14 +82,7 @@ void ChoiceList::Show(bool shown) {
 }
 void ChoiceList::Update() {
     if (!built_) return;
-    if (!touching_) touch_blocked_ = false;
-    touch_.Step(x_, y_, touching_ && !touch_blocked_);
-    const auto keys = pad_.Step(keys_);
-    {
-        NativeInputInjection inject;
-        inject.Begin(touch_, keys.trigger, keys.repeat);
-        reinterpret_cast<void (*)(void *)>(UpdateList)(window_);
-    }
+    input_.Run([this] { reinterpret_cast<void (*)(void *)>(UpdateList)(window_); });
     if (State() != Decided) return;
     if (shown_) decided_ = At<int>(ResultRow);
     reinterpret_cast<void (*)(void *, std::uint32_t, int)>(ChangeState)(window_, Leaving, 0);
@@ -107,7 +95,7 @@ void ChoiceList::Reset() {
         CALL(ssys_ma_lyt_Layout_UnbindAllAnimations)(Layout());
         reinterpret_cast<int (*)(void *)>(ReleaseButton)(window_ + Button);
         reinterpret_cast<void *(*)(void *)>(Destruct)(window_);
-        if (auto *hand = Hand(); opened_ && hand) *hand = hand_;
+        if (auto *hand = Hand(); opened_ && hand) { *hand = hand_; hand[TargetFromHand] = target_; }
     }
     std::fill(std::begin(window_), std::end(window_), std::uint8_t(0));
     made_ = built_ = opened_ = shown_ = false;

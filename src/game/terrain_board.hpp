@@ -1,5 +1,6 @@
 #pragma once
-#include "game/lyt/dialog.hpp"
+#include "game/dialog.hpp"
+#include "game/lyt/common_button.hpp"
 #include "game/lyt/scroll_bar.hpp"
 #include "game/panel_content.hpp"
 #include "game/terrain_assets.hpp"
@@ -40,7 +41,7 @@ class Board final : public PanelContent {
     void Prepare(std::shared_ptr<const Assets> assets) { assets_ = std::move(assets); failure_ = ""; }
     void Set(const View &view) { view_ = view; }
     void Decided(Target target); // 決めた動き
-    lyt::Dialog &Dialog() { return dialog_; } // 確認の窓
+    game::Dialog &Dialog() { return dialog_; } // 確認の窓
     bool Live() const { return built_ && shown_ && frame_ >= Slide; }
     const char *Failure() const { return failure_; }
 
@@ -68,7 +69,7 @@ class Board final : public PanelContent {
     lyt::ScrollBar scroll_;
     lyt::CommonButton buttons_[Buttons];
     lyt::ArcLayout main_;
-    lyt::Dialog dialog_;
+    game::Dialog dialog_;
     View view_, applied_;
     bool applied_valid_ = false, built_ = false, shown_ = false;
     unsigned frame_ = 0, time_ = 0;
