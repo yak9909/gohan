@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// 草エディターが使う絵を集める。Load は作業のスレッドで呼ぶ（ファイルだけを触る）。
+// しばふエディターが使う絵を集める。Load は作業のスレッドで呼ぶ（ファイルだけを触る）。
 namespace gohan::game::grass {
 struct Assets {
     terrain::Map map{};                            // 今の村の区画。呼ぶ前にゲームのスレッドで入れる

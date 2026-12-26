@@ -468,6 +468,15 @@ control = "folder"
 dev = true
 
 [[item.item]]
+id = "dev.radial"
+label = "ラジアルメニュー"
+desc = "上画面の真ん中に、4つのエディターを丸く並べます。スライドパッドで照準を合わせて選びます。ホットキーを押したまま合わせ、離すと開きます。短く押すと出たままになり、Aで開き、Bで閉じます。出ている間は歩けません。"
+control = "action"
+behavior = "mode"
+hotkey = "L+R"
+dev = true
+
+[[item.item]]
 id = "dev.catalog"
 label = "一覧の開閉"
 desc = "40行・追加テキスト・半速スライダーを試します。選んだ番号を通知します。"
@@ -754,18 +763,18 @@ range = [10, 100]
 step = 2
 dev = true
 
-# 地面の草の濃さ。1 マス 1 バイトの表に書く。
+# 地面のしばふの濃さ。1 マス 1 バイトの表に書く。
 [[item.item]]
 id = "dev.grass"
-label = "草の濃さ"
-desc = "地面の草の濃さを、部屋を読み直さずに変えます。変えた草はセーブに残ります。"
+label = "しばふの濃さ"
+desc = "地面のしばふの濃さを、部屋を読み直さずに変えます。変えたしばふはセーブに残ります。"
 control = "folder"
 dev = true
 
 [[item.item.item]]
 id = "dev.grass.editor"
-label = "草エディター"
-desc = "下画面の地図に描いて、村の草の濃さを変えます。「けってい」で村に反映します。描いた所は重ねるほど濃く（けすは薄く）なります。十字キーで見る所を動かし、Yで戻します。Xで1つ戻し、長押しで全部戻します。スライドパッドで歩けます。"
+label = "しばふエディター"
+desc = "下画面の地図に描いて、村のしばふの濃さを変えます。「けってい」で村に反映します。描いた所は重ねるほど濃く（けすは薄く）なります。十字キーで見る所を動かし、Yで戻します。Xで1つ戻し、長押しで全部戻します。スライドパッドで歩けます。"
 control = "action"
 behavior = "mode"
 group = "editor"
@@ -774,7 +783,7 @@ dev = true
 [[item.item.item]]
 id = "dev.grass.value"
 label = "濃さ"
-desc = "0は土、255は満ちた草です。草の生え方が決まっている地面では、その上限までになります。"
+desc = "0は土、255は一面のしばふです。しばふの生え方が決まっている地面では、その上限までになります。"
 control = "number"
 source = "setting"
 default = 255
@@ -801,7 +810,7 @@ dev = true
 [[item.item.item]]
 id = "dev.grass.undo"
 label = "元に戻す"
-desc = "最後に変える前の草に戻します。戻せるのは1回分で、場所を移ると戻せません。"
+desc = "最後に変える前のしばふに戻します。戻せるのは1回分で、場所を移ると戻せません。"
 control = "action"
 behavior = "trigger"
 dev = true

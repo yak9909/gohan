@@ -25,7 +25,7 @@ namespace button = ui::input::button;
 namespace sound = game::sound;
 namespace town = game::terrain;
 using land::Part;
-constexpr const char *Title = "草エディター";
+constexpr const char *Title = "しばふエディター";
 constexpr unsigned HoldFrames = 40;                // X の長押し
 constexpr int RepeatFirst = 11, RepeatNext = 3;    // 矢印と − ＋ を押し続けた時の間（フレーム）。ゲームの矢印と同じ
 constexpr int ScrollSpeed = 5;                     // 十字で動く速さ（画素／フレーム）
@@ -91,7 +91,7 @@ void Loaded(void *context) {
     if (job->assets->failure) { Tell(job->assets->failure); return; }
     state.reset(new (std::nothrow) State);
     if (!state) { Tell("メモリが足りません"); return; }
-    if (!land::Copy(state->canvas.Now(), state->canvas.Most())) { state.reset(); Tell("草の表を読めませんでした"); return; }
+    if (!land::Copy(state->canvas.Now(), state->canvas.Most())) { state.reset(); Tell("しばふの表を読めませんでした"); return; }
     state->canvas.Begin();
     state->window.Begin();
     state->mark_count = town::Marks(state->marks);
@@ -125,17 +125,17 @@ bool Leave() {
     state->held = Part::None;
     state->x_frames = 0;
     state->x_done = false;
-    Panel().Content().Dialog().Open(u"{描|か}いた{草|くさ}は、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"やめる", u"閉じる");
+    Panel().Content().Dialog().Open(u"{描|か}いたしばふは、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"やめる", u"閉じる");
     return true;
 }
 void Decide() {
     auto &canvas = state->canvas;
     if (!canvas.Changed()) { sound::Play(sound::Invalid); return; }
     land::Painted painted;
-    if (land::Store(canvas.Saved(), canvas.Now(), painted) != game::Result::Ok) { sound::Play(sound::Invalid); Tell("村の草を変えられませんでした"); return; }
+    if (land::Store(canvas.Saved(), canvas.Now(), painted) != game::Result::Ok) { sound::Play(sound::Invalid); Tell("村のしばふを変えられませんでした"); return; }
     sound::Play(game::style_sound::SoundDecide); // 地形エディターの「けってい」と同じ
     canvas.Kept();
-    Tell(painted.shown ? "村の草を変えました" : "村の草を変えました。見た目は、部屋を移ると変わります", false);
+    Tell(painted.shown ? "村のしばふを変えました" : "村のしばふを変えました。見た目は、部屋を移ると変わります", false);
 }
 bool Activate(Part part) {
     switch (part) {
@@ -278,7 +278,7 @@ void Close() {
 menu::Result Open() {
     if (!wired) return menu::Result::Unsupported;
     if (const auto why = town::Ready(); why != town::Refusal::None) return Tell(Why(why));
-    if (!land::Ready()) return Tell("ここには草の表がありません");
+    if (!land::Ready()) return Tell("ここにはしばふの表がありません");
     if (phase != Phase::Closed || !Panel().Drained()) return Tell("前回の片付けが終わっていません。もう一度開いてください");
     auto assets = std::make_shared<land::Assets>();
     if (!town::Read(assets->map)) return Tell("村の地形を読めませんでした");
@@ -306,7 +306,7 @@ bool Step() {
         Tell(why);
         stay = false;
     } else if (town::Ready() != town::Refusal::None || !land::Ready()) { // 部屋を離れた・通信が始まった
-        Tell(state->canvas.Changed() ? "村の屋外を離れたので閉じました。けっていしていない草は、変わっていません" : "村の屋外を離れたので閉じました");
+        Tell(state->canvas.Changed() ? "村の屋外を離れたので閉じました。けっていしていないしばふは、変わっていません" : "村の屋外を離れたので閉じました");
         stay = false;
     } else {
         Follow();

@@ -1,0 +1,51 @@
+// ラジアルメニューの選び方と、出し方・閉じ方。
+#include "features/radial/rules.hpp"
+#include <cassert>
+#include <cstdio>
+
+using namespace gohan::features::radial;
+constexpr std::uint16_t A = 1, B = 2, LR = 12;
+static Event Go(Session &s, float x, float y, std::uint16_t buttons) { return s.Step({x, y, buttons}, 4, A, B); }
+static int At(float x, float y, int now = -1) { return Pick(Aim(x, y), 4, now); }
+int main() {
+    // 上・右・下・左の順。真ん中と、ボタンの間の斜めでは選ばない
+    assert(At(0, 1) == 0 && At(1, 0) == 1 && At(0, -1) == 2 && At(-1, 0) == 3 && At(0, 0) == -1 && At(.1f, .2f) == -1 && At(.7f, .7f) == -1);
+    // 半分ほど倒せば届く。合わせた物は少し広く取り、大きく外れると戻る
+    assert(At(0, .5f) == 0 && At(.6f, .8f) == -1 && At(.6f, .8f, 0) == 0 && At(.7f, .7f, 0) == -1 && At(.9f, .4f, 0) == 1);
+    // 倒し切った先は、向きによらず同じ遠さ（1 を超える値が来ても）
+    const auto far = Aim(1.2f, 0), slant = Aim(1, 1);
+    assert(std::fabs(far.x - Reach) < 1e-4f && std::fabs(std::sqrt(slant.x * slant.x + slant.y * slant.y) - Reach) < 1e-4f);
+    // どの向きでも、2 つのボタンの両方に入る所は無い（Touch の丸が重ならない）
+    assert(2 * Touch < std::sqrt(2.0f));
+    assert(Trigger(LR | B, A | B) == LR && Trigger(B, A | B) == B);
+    Session s;
+    // 押したまま合わせて離すと決まる。離すのと同時に指が戻っていてもよい
+    s.Begin(LR, LR);
+    assert(Go(s, 0, 0, LR) == Event::None && Go(s, 1, 0, LR) == Event::Moved && s.Selected() == 1 && s.Cursor().x > 1 && Go(s, 1, 0, LR) == Event::None);
+    assert(Go(s, 0, 0, 4) == Event::Decided && s.Selected() == 1);
+    // 合わせずに長く押して離すと閉じる。合わせてから戻して離しても閉じる
+    s.Begin(LR, LR);
+    for (unsigned i = 0; i <= TapFrames; ++i) assert(Go(s, 0, 0, LR) == Event::None);
+    assert(Go(s, 0, 0, 0) == Event::Closed);
+    s.Begin(LR, LR);
+    Go(s, 0, 0, LR); Go(s, 0, 1, LR);
+    for (unsigned i = 0; i <= TapFrames; ++i) Go(s, 0, 0, LR);
+    assert(s.Selected() == -1 && Go(s, 0, 0, 0) == Event::Closed);
+    // 短く押すと出たまま。合わせている間の A で決まる。外れていれば A は効かない
+    s.Begin(LR, LR);
+    assert(Go(s, 0, 0, 0) == Event::None && !s.Holding() && Go(s, 0, 0, A) == Event::None);
+    assert(Go(s, 0, -1, 0) == Event::Moved && Go(s, 0, 0, 0) == Event::None && s.Selected() == -1 && Go(s, 0, 0, A) == Event::None);
+    assert(Go(s, 0, -1, 0) == Event::Moved && Go(s, 0, -1, A) == Event::Decided && s.Selected() == 2);
+    s.Begin(0, 0);
+    assert(Go(s, 0, 0, B) == Event::Closed);
+    // 歩きながら出した時は、一度戻すまで動かない。押していた B では閉じない
+    s.Begin(LR, LR | B);
+    assert(Go(s, 1, 0, LR | B) == Event::None && Go(s, .7f, .7f, LR) == Event::None && Go(s, 1, 0, LR) == Event::None && s.Selected() == -1 && s.Cursor().x == 0);
+    Go(s, 0, 0, LR);
+    assert(Go(s, 1, 0, LR) == Event::Moved);
+    // メニューを操作した後は、押していた A で決まらない
+    s.Begin(0, A); s.Pause(A);
+    Go(s, 0, 0, A); Go(s, 0, 1, A);
+    assert(s.Selected() == 0 && Go(s, 0, 1, A) == Event::None && Go(s, 0, 1, 0) == Event::None && Go(s, 0, 1, A) == Event::Decided);
+    std::puts("radial OK");
+}

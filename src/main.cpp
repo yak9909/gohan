@@ -18,6 +18,7 @@
 #include "features/player/player.hpp"
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
+#include "features/radial/radial.hpp"
 #include "features/public_works/public_works.hpp"
 #include "features/map_editor/map_editor.hpp"
 #include "features/gameplay/gameplay.hpp"
@@ -188,9 +189,10 @@ int main() {
     features.Add(gohan::features::switch_dev::Feature());
     features.Add(gohan::features::terrain::Feature());
     features.Add(gohan::features::grass::Feature());
+    features.Add(gohan::features::radial::Feature());
     features.Add(gohan::features::view_dev::Feature());
     features.Add(gohan::features::item_pick::Feature()); // pocket_trash の後
-    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(), gohan::features::grass::Bindings(),
+    for (auto bindings : {gohan::features::world_dev::Bindings(), gohan::features::motion_dev::Bindings(), gohan::features::memory_dev::Bindings(), gohan::features::item_model::Bindings(), gohan::features::switch_dev::Bindings(), gohan::features::terrain::Bindings(), gohan::features::grass::Bindings(), gohan::features::radial::Bindings(),
                           gohan::features::view_dev::Bindings(), gohan::features::hhd_style::clone_tuning::Bindings(), gohan::features::item_pick::Bindings()})
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
 #endif

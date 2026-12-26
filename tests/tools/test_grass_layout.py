@@ -1,4 +1,4 @@
-"""草エディターのレイアウトの形・並び・自作の絵を確かめる。"""
+"""しばふエディターのレイアウトの形・並び・自作の絵を確かめる。"""
 from pathlib import Path
 import struct
 import sys
