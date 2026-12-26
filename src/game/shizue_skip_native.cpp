@@ -34,7 +34,9 @@ bool Resolve(Exit &exit) {
 bool Prepared() { return *reinterpret_cast<const generated::g_VillagerDailyUpdateGuard_t *>(generated::g_VillagerDailyUpdateGuard_addr) != 0; }
 void Prepare() { reinterpret_cast<generated::Villager_RunDailyUpdateOnce_t>(generated::Villager_RunDailyUpdateOnce_addr)(); }
 void UseExit(const Exit &exit) { reinterpret_cast<generated::Room_UseExit_t>(generated::Room_UseExit_addr)(exit.manager, exit.slot, 1, 0, 1, 1); }
-Sequence sequence({Room, Resolve, Prepared, Prepare, UseExit});
+Gate (*other_gate)() = nullptr;
+Gate AskGate() { return other_gate ? other_gate() : Gate::Open; }
+Sequence sequence({Room, Resolve, Prepared, Prepare, UseExit, AskGate});
 // 旧版と同じ ProcOneFrame 入口。PUSH {r4-r6,lr} の CRC32。
 const HookSpec hooks[] = {{{0x0054C424, 4, 0xC31DF273u},
     reinterpret_cast<std::uintptr_t>(gohan_shizue_skip_callback)}};
@@ -60,6 +62,7 @@ void Shutdown() {
     batch.Shutdown(); active.Set(false); notice.Set(false); ready = false; sequence.Reset();
 }
 Result Set(bool on) { if (!ready) return Result::Unsupported; active.Set(on); return Result::Ok; }
+void SetGate(Gate (*gate)()) { other_gate = gate; }
 bool IsActive() { return active.Get(); }
 bool TakeNotice() { return notice.Take(); }
 // この入口は ASM からだけ呼ぶ。Sequence とゲームの関数はメインスレッド専用。

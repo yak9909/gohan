@@ -11,6 +11,8 @@ struct ExitAccess {
     void *(*manager)();
     bool (*readable)(std::uintptr_t, std::size_t);
 };
+// 村へ出る前に、ほかの機能が待たせる口。Shut はこの画面の間スキップしない（会話を普通に進めてもらう）。
+enum class Gate { Open, Wait, Shut };
 bool ResolveExit(const ExitAccess &, Exit &);
 struct Access {
     unsigned (*room)();
@@ -18,6 +20,7 @@ struct Access {
     bool (*prepared)();
     void (*prepare)();
     void (*use_exit)(const Exit &);
+    Gate (*gate)() = nullptr;
 };
 class Sequence {
   public:
@@ -32,6 +35,7 @@ class Sequence {
 bool Wire();
 void Shutdown();
 Result Set(bool on);
+void SetGate(Gate (*gate)()); // nullptr = 待たない
 bool IsActive();
 // 描画側は完了通知だけを受け取る。ゲームの関数は呼ばない。
 bool TakeNotice();

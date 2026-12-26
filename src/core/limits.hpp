@@ -25,7 +25,7 @@ inline constexpr unsigned WorldShutdownPolls = 120;
 // 作業の Task は共通 I/O 1 本と、既存のメニュー保存 1 本。漢字変換は別に、低い優先度の専用のスレッドを使う。
 inline constexpr std::size_t WorkerTasks = 2;
 inline constexpr std::size_t Jobs = 16;
-inline constexpr std::size_t CodeWords = 256;
+inline constexpr std::size_t CodeWords = 512;
 inline constexpr std::size_t ReadableRegions = 32;
 static_assert(RegisteredFrameSteps <= FrameSteps);
 inline constexpr std::size_t StatusText = 4096;
@@ -33,7 +33,7 @@ inline constexpr std::size_t StatusText = 4096;
 inline constexpr std::size_t InputBlockOwners = 26;
 inline constexpr unsigned InputDeferWindowMs = 300;
 // メニュー（src/menu/）。項目数は codegen の上限と同じにする。
-inline constexpr std::size_t MenuItems = 192;
+inline constexpr std::size_t MenuItems = 208;
 // 通知の題と本文（UTF-8 のバイト、終端を含む）。最長はチャットコマンドの日時の誤り（107 B）。
 inline constexpr std::size_t MenuText = 112;
 // 次の起動に残す物の形式の大きさの上限（バイト）。codegen が spec の全項目から計算した大きさがこれに収まることを検査する。
