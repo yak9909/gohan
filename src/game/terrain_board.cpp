@@ -82,10 +82,11 @@ PanelBuild Board::Build() {
     if (!heap::LayoutReserveLeft()) return Fail("画面を出すメモリが足りません。部屋を移ってから、もう一度開いてください");
     for (const char *name : {"N_Map", "N_List", "N_Tabs", "N_Foot", "Back", "RingM", "RingL", "CapF", "Hand"})
         if (!main_.Find(name)) return Fail("画面を組み立てられませんでした");
+    // 読み終わるまで次のフレームにここから来直すので、1 度しか組めないボタンと棒より先に済ませる。
+    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     if (!buttons_[No].Build(button_arc_, "やめる", Button::Left, Button::Bottom, false, Priority) || !buttons_[Ok].Build(button_arc_, "けってい", Button::Right, Button::Bottom, true, Priority))
         return Fail("ボタンを組み立てられませんでした");
     if (!scroll_.Build(scroll_arc_, Priority)) return Fail("スクロールバーを組み立てられませんでした");
-    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     built_ = true;
     applied_valid_ = false;
     return PanelBuild::Ready;

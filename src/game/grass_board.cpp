@@ -91,6 +91,8 @@ PanelBuild Board::Build() {
         if (!pane) return Fail("画面を組み立てられませんでした");
         rest_[i] = pane->translate[1];
     }
+    // 読み終わるまで次のフレームにここから来直すので、1 度しか組めない棒より先に済ませる。
+    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     if (!scroll_.BuildWide(scroll_arc_, Priority, float(layout::BarHalf))) return Fail("スクロールバーを組み立てられませんでした");
     // 大きい絵と書き換える絵は、資源の写し（線形ヒープ）を直接貼る。登録した絵は VRAM へ写した物が使われ、書き換えても変わらない。
     if (!lyt::SetTexture(Picture("Town"), Pixels(assets_->town), unsigned(TownSide), unsigned(Format::L8)) ||
@@ -100,7 +102,6 @@ PanelBuild Board::Build() {
         return Fail("画面を組み立てられませんでした");
     for (int i = 0; i < layout::Marks; ++i) mark_panes_[i] = Picture("h%02d", i);
     for (int i = 0; i < layout::Lines; ++i) { line_panes_[0][i] = Find("v%d", i); line_panes_[1][i] = Find("w%d", i); }
-    if (const auto load = dialog_.LoadStep(Priority); load != Dialog::Load::Ready) return load == Dialog::Load::Pending ? PanelBuild::Pending : Fail("確認の窓を組み立てられませんでした");
     built_ = true;
     applied_valid_ = false;
     return PanelBuild::Ready;
