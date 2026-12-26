@@ -1,13 +1,19 @@
 #include "game/item_model.hpp"
 #ifdef GOHAN_DEV
+#include "core/crc32.hpp"
+#include "core/jobs.hpp"
 #include "core/sync.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
+#include "game/item_model_fetch.hpp"
 #include "game/item_model_meshes.hpp"
 #include "game/memory.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <new>
+#include <utility>
 
 namespace gohan::game::item_model {
 namespace {
@@ -41,7 +47,12 @@ constexpr std::uint16_t FirstModel = 0x2000;
 constexpr int PartHeadwear = 1, PartAccessory = 2, PartTool = 7, KindAccessory = 1, KindTwoModels = 3, KindMaterialAnim = 0x11;
 
 core::SpinMutex mutex;
-std::vector<Model> models;
+std::vector<Source> sources;
+Reader reader = nullptr;
+// 持ち替えの時に裏で読んだ中身。渡すと、ゲームの置き場に写しができるので、少しの間だけ持つ。
+Fetch fetch;
+core::files::Buffer fetched;
+unsigned generation = 0; // sources を替えるたびに進む
 bool wired = false;
 // 渡した中身。読み込みの欄がまだ同じ番地を指している間は、ゲームが使っている。
 struct Given { Address request = 0, data = 0; std::uint32_t borrowed = 0; };
@@ -54,6 +65,32 @@ unsigned note_count = 0;
 void Post(Trouble trouble, std::uint16_t id) {
     for (unsigned i = 0; i < note_count; ++i) if (notes[i].id == id) return;
     if (note_count < std::size(notes)) notes[note_count++] = {trouble, id};
+}
+std::uint64_t Now() { return svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000); }
+// 調べた時と同じ中身を読む。違えば空。LUT は引かないので、場面の始めに共有の LUT がまだ無くても確かめられる。
+core::files::Buffer Read(const Source &source) {
+    auto file = reader(source);
+    if (file) TieMissingMeshes(file.data.get(), file.size);
+    if (!file || file.size != source.size || core::Crc32({file.data.get(), file.size}) != source.crc) return {};
+    return file;
+}
+struct Job {
+    Source source;
+    unsigned generation = 0;
+    core::files::Buffer file;
+};
+void Arrived(void *context) {
+    const std::unique_ptr<Job> job(static_cast<Job *>(context));
+    while (!mutex.TryLock()) svcSleepThread(1000000); // 持ち主は、場面の始めに読んでいるゲームのスレッドのことがある
+    const bool ok = bool(job->file);
+    if (fetch.Arrive(ok, job->generation == generation, Now())) fetched.data.swap(job->file.data), fetched.size = job->file.size;
+    mutex.Unlock();
+}
+bool Submit(const Source &source) {
+    auto job = std::unique_ptr<Job>(new (std::nothrow) Job{source, generation, {}});
+    if (!job || !core::jobs::Submit({job.get(), [](void *p) { auto &j = *static_cast<Job *>(p); j.file = Read(j.source); }, Arrived, [](void *p) { delete static_cast<Job *>(p); }})) return false;
+    job.release();
+    return true;
 }
 bool Ask(Address function, const ItemWord *item) { return reinterpret_cast<int (*)(const ItemWord *)>(function)(item) != 0; }
 int Value(Address function, const ItemWord *item) { return reinterpret_cast<int (*)(const ItemWord *)>(function)(item); }
@@ -70,42 +107,67 @@ bool ToolFits(const Report &report, const ItemWord *item) {
     const int kind = Value(ItemKind, item);
     return report.skeletal && !report.player_lut && (kind != KindTwoModels || report.models >= 2) && (kind != KindMaterialAnim || report.material_anims);
 }
-void Give(Bank bank, bool start, Address holder, Address heap, const ItemWord *item) {
+// 戻り値が真なら、まだ読んでいる。ゲームにも「まだ」と返して、次のフレームに聞き直してもらう。
+bool Give(Bank bank, bool start, Address holder, Address heap, const ItemWord *item) {
     const auto request = holder + Request;
-    if (At<const std::uint8_t>(request, RequestState) || At<const std::uint32_t>(holder, 4) || !memory::IsHeapPointer(heap)) return; // もう読み始めている
-    const auto model = std::find_if(models.begin(), models.end(), [&](const Model &m) { return std::find(m.ids.begin(), m.ids.end(), item->id & 0x7FFF) != m.ids.end(); });
-    if (model == models.end() || !WillLoad(bank, item)) return;
-    const auto &report = model->report;
-    if (bank == Tool && !ToolFits(report, item)) return Post(Trouble::WrongKind, model->id);
-    const auto size = std::uint32_t(model->file.size), need = report.need + (bank == Tool ? ToolExtra : 0);
+    if (At<const std::uint8_t>(request, RequestState) || At<const std::uint32_t>(holder, 4) || !memory::IsHeapPointer(heap)) return false; // もう読み始めている
+    const auto source = std::find_if(sources.begin(), sources.end(), [&](const Source &s) { return std::find(s.ids.begin(), s.ids.end(), item->id & 0x7FFF) != s.ids.end(); });
+    if (source == sources.end() || !WillLoad(bank, item)) return false;
+    const auto refuse = [&](Trouble trouble) { Post(trouble, source->id); return false; };
+    const auto &report = source->report;
+    if (bank == Tool && !ToolFits(report, item)) return refuse(Trouble::WrongKind);
+    const auto size = source->size, need = report.need + (bank == Tool ? ToolExtra : 0);
     // 組み立ては、部品の置き場で行う。ファイルも入ればそこへ置き、入らなければゲーム全体の置き場から借りる（部品の置き場の親は、ちょうどの大きさで空きが無い）。
     // 返すのは、ゲームの後始末がここで書く置き場へ行う。
     const std::uint32_t room = Largest(heap);
-    if (room < need) return Post(Trouble::NoRoom, model->id);
+    if (room < need) return refuse(Trouble::NoRoom);
     auto *entry = std::find_if(std::begin(given), std::end(given), [](const Given &g) { return !Live(g); });
-    if (entry == std::end(given)) return Post(Trouble::NoRoom, model->id);
+    if (entry == std::end(given)) return refuse(Trouble::NoRoom);
     Address owner = heap;
     if (room < need + size + Alignment) {
         std::uint32_t borrowed = 0;
         for (const auto &g : given) if (Live(g)) borrowed += g.borrowed;
         owner = At<const std::uint32_t>(generated::g_ParentHeap_addr, 0);
         if (!memory::IsHeapPointer(owner) || At<const std::uint32_t>(owner, 0) != generated::vtbl_sead_ExpHeap_addr || borrowed + size > MaxBorrowed ||
-            Largest(owner) < size + (start ? KeepFreeAtStart : KeepFree)) return Post(Trouble::NoRoom, model->id);
+            Largest(owner) < size + (start ? KeepFreeAtStart : KeepFree)) return refuse(Trouble::NoRoom);
     }
-    const auto data = Fill(holder, owner, model->file);
-    if (!data) return Post(Trouble::NoRoom, model->id);
+    core::files::Buffer now; // 場面の始めは待ってもらえないので、暗転の間にこの場で読む
+    if (start) {
+        now = Read(*source);
+        if (!now) return refuse(Trouble::Unread);
+    } else switch (fetch.Ask(source->id, Now())) {
+    case Fetch::Answer::Read:
+        fetched = {};
+        if (!Submit(*source)) fetch.Refused();
+        return true;
+    case Fetch::Answer::Wait: return true;
+    case Fetch::Answer::Failed: return refuse(Trouble::Unread);
+    case Fetch::Answer::Have: break;
+    }
+    const auto data = Fill(holder, owner, start ? now : fetched);
+    if (!data) return refuse(Trouble::NoRoom);
     *entry = {request, data, owner == heap ? 0 : size};
+    return false;
 }
-// 待たずに取る。ゲームのスレッドどうしが、同じコアで待ち合うと止まる。
+// 回って待たない。ゲームのスレッドどうしが、同じコアで待ち合うと止まる。sleeps: 1 ミリ秒ずつ休んで試し直す回数。
 struct Try {
-    const bool held = mutex.TryLock();
+    explicit Try(unsigned sleeps = 0) : held(Take(sleeps)) {}
+    static bool Take(unsigned sleeps) {
+        while (!mutex.TryLock()) {
+            if (!sleeps--) return false;
+            svcSleepThread(1000000);
+        }
+        return true;
+    }
+    const bool held;
     ~Try() { if (held) mutex.Unlock(); }
 };
 template <Bank Which, bool First> int Enter(Address bank, const ItemWord *item, unsigned slot) {
     {
         const unsigned at = slot < 2 ? slot : 0;
-        // 待たない。入れ替えの最中なら、今回は元のモデルのまま。
-        if (const Try lock; lock.held && !models.empty()) Give(Which, First, bank + banks[Which].holder + HolderStride * at, At<const std::uint32_t>(bank + Allocator + AllocatorStride * at, 4), item);
+        const Try lock(First ? 200 : 0);
+        if (!First && !lock.held) return 0; // まだ。次のフレームに聞き直してもらう
+        if (lock.held && !sources.empty() && Give(Which, First, bank + banks[Which].holder + HolderStride * at, At<const std::uint32_t>(bank + Allocator + AllocatorStride * at, 4), item)) return 0;
     }
     return reinterpret_cast<int (*)(Address, const ItemWord *, unsigned)>(First ? banks[Which].first : banks[Which].load)(bank, item, slot);
 }
@@ -187,25 +249,35 @@ std::vector<std::uint16_t> SameModel(std::uint16_t id) {
     return out;
 }
 void SetPlaced(void (*before)(Address)) { placed = before; }
-Result Wire() {
-    wired = VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
+Result Wire(Reader read) {
+    reader = read;
+    wired = reader && VerifyNative(Checks) && patches.Wire() == Result::Ok && batch.Wire() == Result::Ok;
     return wired ? Result::Ok : Result::Unsupported;
 }
 void Inspect(Model &model) {
     if (model.file) TieMissingMeshes(model.file.data.get(), model.file.size);
     model.report = Check(model.file.data.get(), model.file.size, SharedLut);
 }
-Result Use(std::vector<Model> next) {
+Source Keep(const Model &model, std::string path, bool tidy, bool scale) {
+    return {model.id, model.ids, std::move(path), tidy, scale, model.report, std::uint32_t(model.file.size), core::Crc32({model.file.data.get(), model.file.size})};
+}
+Result Use(std::vector<Source> next) {
     if (!wired) return Result::Unsupported;
     const bool on = !next.empty();
     if (!on) if (const auto result = patches.Set(false); result != Result::Ok) return result;
     {
         const Try lock;
         if (!lock.held) return Result::NotReady; // 読み込みの最中。もう一度頼んでもらう
-        models.swap(next);
+        sources.swap(next);
+        ++generation;
+        fetch.Renew();
+        fetched = {};
     }
     if (!on) return Result::Ok;
     return patches.Set(true); // 失敗したら、差し替えの入口が無いので、持っているだけになる
+}
+void Step() {
+    if (const Try lock; lock.held && fetch.Expire(Now())) fetched = {};
 }
 bool Active() { return patches.IsApplied(); }
 bool Take(Trouble &trouble, std::uint16_t &id) {
@@ -218,7 +290,7 @@ bool Take(Trouble &trouble, std::uint16_t &id) {
 void Shutdown() {
     patches.Shutdown();
     batch.Shutdown();
-    if (const Try lock; lock.held) models.clear(); // 止めた間なので、持ち主を待たない
+    if (const Try lock; lock.held) sources.clear(), fetched = {}; // 止めた間なので、持ち主を待たない
 }
 } // namespace gohan::game::item_model
 #endif

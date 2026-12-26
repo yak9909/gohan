@@ -41,7 +41,7 @@ namespace catalog = game::model_catalog;
 namespace preview = game::model_preview;
 namespace panel = game::turn_panel;
 constexpr const char *Title = "アイテムのモデル", *Folder = "models", *ListFile = "item_models.txt", *Original = "元のモデルに戻す";
-constexpr std::size_t FileLimit = 256 * 1024, TotalLimit = 1024 * 1024;
+constexpr std::size_t FileLimit = 256 * 1024;
 constexpr unsigned SettleFrames = 8;            // 行を送っている間は読まない
 constexpr std::uint32_t ScreenOwner = 1u << 7;  // カタログを開いている間の、下画面の持ち主
 // カタログを出している間、ゲームへ渡さない物。カタログが使う A・B・十字・タッチは通し、プレイヤーの側を game::catalog_guard が止める。
@@ -90,14 +90,16 @@ template <class T, void (*Work)(T &), void (*Done)(T &)> bool Submit(std::unique
 bool wired = false, on = false, loaded = false, reading = false, stale = false; // stale: 使っているモデルを合わせ直す
 Assignments assignments;
 
+// 使う物を 1 個ずつ読んで調べる。中身は調べたら捨て、控えだけを残す（持ち替えの時に読み直す）。
 struct Load {
     bool with_list = false; // 残してある割り当てを先に読む
     Assignments list;
-    std::vector<swap::Model> models;
+    std::size_t next = 0; // 次に読む割り当て
+    swap::Model model;    // 読んだばかりの物
+    std::string path;
     Options use;
-    std::vector<std::uint16_t> uneven;
-    struct Skipped { std::uint16_t id; const char *why; std::string file; };
-    std::vector<Skipped> skipped;
+    std::vector<swap::Source> good;
+    std::vector<std::pair<std::uint16_t, std::string>> notes; // 使えない理由など
 };
 Assignments ReadList() {
     char path[96];
@@ -106,44 +108,44 @@ Assignments ReadList() {
     return text ? Assignments::Parse({reinterpret_cast<const char *>(text.data.get()), text.size}) : Assignments{};
 }
 void ReadModels(Load &job) {
-    if (job.with_list) job.list = ReadList();
-    std::size_t total = 0;
-    for (const auto &a : job.list.All()) {
-        swap::Model model;
-        model.id = a.id;
-        const auto path = PathOf(a.file);
+    if (std::exchange(job.with_list, false)) job.list = ReadList();
+    job.model = {};
+    while (job.next < job.list.All().size() && !job.model.file) {
+        const auto &a = job.list.All()[job.next++];
+        job.model.id = a.id;
+        job.path = PathOf(a.file);
         bool uneven = false;
-        model.file = ReadModel(path, job.use, uneven);
-        if (uneven) job.uneven.push_back(a.id);
-        if (!model.file) {
-            std::uint64_t size = 0;
-            core::files::ReadParts(path.c_str(), {}, &size);
-            job.skipped.push_back({a.id, !size ? "SDにファイルがありません" : size > FileLimit ? "256KBより大きいです" : "ファイルを読めません", a.file});
-            continue;
-        }
-        if (total + model.file.size > TotalLimit) { job.skipped.push_back({a.id, "全部で1MBを超えるので使えません", a.file}); continue; }
-        total += model.file.size;
-        job.models.push_back(std::move(model));
+        job.model.file = ReadModel(job.path, job.use, uneven);
+        if (uneven) job.notes.emplace_back(a.id, UnevenScale);
+        if (job.model.file) continue;
+        std::uint64_t size = 0;
+        core::files::ReadParts(job.path.c_str(), {}, &size);
+        job.notes.emplace_back(a.id, std::string(!size ? "SDにファイルがありません" : size > FileLimit ? "256KBより大きいです" : "ファイルを読めません") + ": " + a.file);
     }
 }
 void UseModels(Load &job) {
     reading = false;
-    if (job.with_list && !loaded) { assignments = std::move(job.list); loaded = true; }
+    if (!loaded) { assignments = job.list; loaded = true; }
     if (!on || stale) return; // 読んでいる間に変わった。Refresh がやり直す
-    std::vector<swap::Model> good;
-    std::vector<std::pair<std::uint16_t, const char *>> refused;
-    for (auto &model : job.models) {
-        swap::Inspect(model);
-        if (model.report.problem) { refused.emplace_back(model.id, Problem(model.report, job.use.tidy)); continue; }
-        model.ids = swap::SameModel(model.id);
-        good.push_back(std::move(model));
+    if (job.model.file) {
+        swap::Inspect(job.model);
+        if (job.model.report.problem) job.notes.emplace_back(job.model.id, Problem(job.model.report, job.use.tidy));
+        else {
+            job.model.ids = swap::SameModel(job.model.id);
+            job.good.push_back(swap::Keep(job.model, std::move(job.path), job.use.tidy, job.use.scale));
+        }
+        job.model = {};
+        if (job.next < job.list.All().size()) { // 続きを読む。頼めなければ、初めからやり直す
+            reading = Submit<Load, ReadModels, UseModels>(std::unique_ptr<Load>(new (std::nothrow) Load(std::move(job))));
+            stale = !reading;
+            return;
+        }
     }
-    const auto count = good.size();
-    const auto result = swap::Use(std::move(good));
+    const auto count = job.good.size();
+    // 写しを渡す。job.good の中は、読んだ中身がある間に取った物で、残すとヒープの続いた空きを分けてしまう。
+    const auto result = swap::Use(job.good);
     if (result == game::Result::NotReady) { stale = true; return; } // ゲームが読み込んでいる最中
-    for (const auto &[id, why] : refused) Tell(id, why);
-    for (const auto id : job.uneven) Tell(id, UnevenScale);
-    for (const auto &s : job.skipped) Tell(s.id, (std::string(s.why) + ": " + s.file).c_str());
+    for (const auto &[id, why] : job.notes) Tell(id, why.c_str());
     if (assignments.All().empty()) Tell("「モデルを選ぶ」で選ぶと替わります");
     else if (result != game::Result::Ok) Tell("モデルを替えられません", true);
     else if (count) Tell((std::to_string(count) + "個のモデルを使います。持ち替えると替わります").c_str());
@@ -374,8 +376,11 @@ void Step() {
     swap::Trouble trouble;
     std::uint16_t id;
     while (swap::Take(trouble, id))
-        Tell(id, trouble == swap::Trouble::NoRoom ? "メモリが足りないので、元のモデルのままです" : "この道具に要る骨かアニメが無いので、元のモデルのままです");
+        Tell(id, trouble == swap::Trouble::NoRoom   ? "メモリが足りないので、元のモデルのままです"
+                 : trouble == swap::Trouble::Unread ? "モデルを読み直せないので、元のモデルのままです"
+                                                    : "この道具に要る骨かアニメが無いので、元のモデルのままです");
     if (!wired) return;
+    swap::Step();
     Refresh();
     StepScreen();
 }
@@ -383,7 +388,10 @@ bool Wire() {
     const auto r = core::frame::Global().Add(Step, 46).result;
     if (r != core::frame::Result::Queued && r != core::frame::Result::Unchanged) return false;
     // 使えない版では、項目が「対応していない」になる
-    wired = swap::Wire() == game::Result::Ok && catalog::Wire() == game::Result::Ok && preview::Wire() &&
+    wired = swap::Wire([](const swap::Source &s) {
+                bool uneven;
+                return ReadModel(s.path, {s.tidy, s.scale}, uneven);
+            }) == game::Result::Ok && catalog::Wire() == game::Result::Ok && preview::Wire() &&
             game::catalog_guard::Wire() && block::Global().Acquire("item model", input_owner) == block::Result::Ok;
     return true;
 }
