@@ -1,5 +1,6 @@
 // ラジアルメニューの選び方と、出し方・閉じ方。
 #include "features/radial/rules.hpp"
+#include "game/radial_pop.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -7,7 +8,30 @@ using namespace gohan::features::radial;
 constexpr std::uint16_t A = 1, B = 2, LR = 12;
 static Event Go(Session &s, float x, float y, std::uint16_t buttons) { return s.Step({x, y, buttons}, 4, A, B); }
 static int At(float x, float y, int now = -1) { return Pick(Aim(x, y), 4, now); }
+static void TestPop() {
+    using gohan::game::radial_board::Pop;
+    Pop p;
+    p.Begin();
+    int first[Pop::Slots]{}, full[Pop::Slots]{};
+    for (int frame = 1; frame <= Pop::Delay * (Pop::Slots - 1) + Pop::Frames; ++frame) {
+        p.Step(true);
+        for (int i = 0; i < Pop::Slots; ++i) {
+            if (!first[i] && p.Slot(i) > 0) first[i] = frame;
+            if (!full[i] && p.Slot(i) == 1) full[i] = frame;
+        }
+    }
+    for (int i = 0; i < Pop::Slots; ++i) assert(first[i] == 1 + Pop::Delay * i && full[i] == first[i] + Pop::Frames - 1); // 上から順に、同じ長さで
+    assert(p.Whole() == 1 && !p.Gone());
+    for (int i = 0; i < Pop::Frames; ++i) { assert(!p.Gone()); p.Step(false); }
+    assert(p.Gone()); // 消える時は一緒に
+    // 出切る前に閉じて、また出す
+    p.Begin(); p.Step(true); p.Step(true); p.Step(false); p.Step(false);
+    assert(p.Gone());
+    for (int i = 0; i < 20; ++i) p.Step(true);
+    for (int i = 0; i < Pop::Slots; ++i) assert(p.Slot(i) == 1);
+}
 int main() {
+    TestPop();
     // 上・右・下・左の順。真ん中と、ボタンの間の斜めでは選ばない
     assert(At(0, 1) == 0 && At(1, 0) == 1 && At(0, -1) == 2 && At(-1, 0) == 3 && At(0, 0) == -1 && At(.1f, .2f) == -1 && At(.7f, .7f) == -1);
     // 半分ほど倒せば届く。合わせた物は少し広く取り、大きく外れると戻る

@@ -4,6 +4,7 @@
 #include "game/heap.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/lyt/top_overlay.hpp"
+#include "game/radial_pop.hpp"
 #include "radial_layout.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -13,14 +14,16 @@ namespace gohan::game::radial_board {
 namespace {
 constexpr unsigned Commands = 0xC000, CommandSpare = 0x8000, ResourceSpare = 0x1000;
 constexpr std::uint8_t Priority = 0xFD; // 通知などの gohan の絵より奥
-constexpr int PopFrames = 5, RetireFrames = 4; // 出入り / 出すのをやめてから返すまで（GPU が読み終わるのを待つ）
+constexpr int RetireFrames = 4;                // 出すのをやめてから返すまで（GPU が読み終わるのを待つ）
 constexpr unsigned FlowFrames = 40;            // 縞が 1 周期動く長さ。ゲームのタブと同じ
-constexpr float Small = .6f, Chosen = 1.15f, Follow = .4f; // 出始めの大きさ / 選んだボタンの大きさ / 大きさの追い付き方
+constexpr float Chosen = 1.15f, Follow = .4f;  // 選んだボタンの大きさ / 大きさの追い付き方
+static_assert(Pop::Slots == radial_layout::Slots);
 enum class Stage { Idle, Shown, Leaving, Retiring, Failed };
 Stage stage = Stage::Idle;
 lyt::Arc arc;
 lyt::ArcLayout board;
-int pop = 0, retire = 0;
+Pop pop;
+int retire = 0;
 float size[radial_layout::Slots];
 unsigned time = 0;
 generated::NwLytPicture *stripes[radial_layout::Slots][4]; // 毎フレーム動かすので、名前で探し直さない
@@ -69,18 +72,23 @@ void Scale(generated::NwLytPane *pane, float value) {
 }
 void Draw(const View &view) {
     const int selected = view.selected;
-    pop = std::clamp(pop + (stage == Stage::Shown ? 1 : -1), 0, PopFrames);
-    const float away = 1 - float(pop) / PopFrames;
-    Scale(board.Find("N_All"), 1 - (1 - Small) * away * away);
+    pop.Step(stage == Stage::Shown);
+    for (int part = 0; part < 4; ++part) { // 影は大きさを変えず、濃さだけで出す。全体が広がるように見せない
+        char name[6];
+        std::snprintf(name, sizeof(name), "back%d", part);
+        if (auto *shade = board.Find(name)) shade->alpha = std::uint8_t(float(radial_layout::ShadeAlpha) * pop.Whole());
+    }
     for (int i = 0; i < radial_layout::Slots; ++i) {
         char name[4];
         const auto find = [&](char kind) { std::snprintf(name, sizeof(name), "%c%d", kind, i); return board.Find(name); };
         size[i] += ((i == selected ? Chosen : 1) - size[i]) * Follow;
-        Scale(find('N'), size[i]);
+        Scale(find('N'), size[i] * pop.Slot(i));
+        lyt::SetVisible(find('N'), pop.Slot(i) > 0);
         lyt::SetVisible(find('G'), i == selected);
         lyt::SetVisible(find('L'), i == selected);
     }
     Flow();
+    Scale(board.Find("Cross"), pop.Whole());
     lyt::SetPosition(board.Find("Cross"), view.x * float(radial_layout::Radius), view.y * float(radial_layout::Radius));
     if (!board.CommitTo(lyt::TopOverlay())) board.Commit(0);
 }
@@ -95,7 +103,7 @@ void Step(bool live, const View &view) {
             stage = Stage::Failed;
             return;
         }
-        pop = 0;
+        pop.Begin();
         std::fill(std::begin(size), std::end(size), 1.0f);
         stage = Stage::Shown;
         break;
@@ -104,7 +112,7 @@ void Step(bool live, const View &view) {
         break;
     case Stage::Leaving:
         if (live) stage = Stage::Shown;
-        else if (!pop) {
+        else if (pop.Gone()) {
             board.Detach();
             retire = RetireFrames;
             stage = Stage::Retiring;

@@ -12,14 +12,15 @@ import terrain_layout as base  # noqa: E402
 from radial_icons import ICONS  # noqa: E402
 
 CENTRE = (200, 120)
-RADIUS = 50               # 真ん中から、ボタンの中心まで
-BACK, BUTTON, RIM, GLOW = 88, 26, 28, 31  # 丸の半径: 後ろの影、ボタンの地、いつものふち、選んだ時のふち
+RADIUS = 42               # 真ん中から、ボタンの中心まで
+BACK, BUTTON, RIM, GLOW = 75, 22, 24, 26.5  # 丸の半径: 後ろの影、ボタンの地、いつものふち、選んだ時のふち
+ICON = 28
 SHADE, SHADE_ALPHA = (40, 24, 12, 255), 45
 CREAM, YELLOW = (255, 250, 226, 255), (255, 214, 40, 255)
 STRIPE = .13  # 縞の明るい所を、地の色からどれだけ白へ寄せるか
-TEXT_Y, TEXT_SIZE, INK = 224, 24, (107, 63, 18, 255)  # 選んだ物の名前。丸の下
+TEXT_Y, TEXT_SIZE, INK = 209, 20, (107, 63, 18, 255)  # 選んだ物の名前。丸の下
 EDGES = ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 2))     # 背景に関わらず読めるように、明るいふちを付ける
-CROSS = 11  # クロスヘアーの輪の半径
+CROSS = 9.5  # クロスヘアーの輪の半径
 # 上から時計回り。色は、下画面のメニューのタブと同じ調子
 SLOTS = (('works', '公共事業', (240, 128, 64)), ('map', 'マップ', (50, 145, 215)),
          ('terrain', '地形', (24, 158, 152)), ('grass', 'しばふ', (122, 184, 52)))
@@ -86,7 +87,7 @@ def layout() -> bytes:
         a.end()
         disc(a, f'r{i}', x, y, RIM, CREAM)
         disc(a, f'b{i}', x, y, BUTTON, (*colour, 255), light=(*(int(c + (255 - c) * STRIPE) for c in colour), 255))
-        a.pic(f'i{i}', x - 16, y - 16, 32, 32, f'own_{name}.bclim')
+        a.pic(f'i{i}', x - ICON / 2, y - ICON / 2, ICON, ICON, f'own_{name}.bclim')
         a.end()
     a.group('Cross', *CENTRE)
     disc(a, 'c', *CENTRE, CROSS, base.WHITE4, texture='own_cross.bclim')
@@ -108,7 +109,7 @@ def images() -> dict[str, bytes]:
 def header() -> str:
     pictures = images()
     out = '// radial_layout.py が作る。編集しない。\n#pragma once\nnamespace gohan::game::radial_layout {\n'
-    out += f'inline constexpr int Slots = {len(SLOTS)}, Button = {BUTTON}, Radius = {RADIUS};\n' + base.array('Data', layout())
+    out += f'inline constexpr int Slots = {len(SLOTS)}, Button = {BUTTON}, Radius = {RADIUS}, ShadeAlpha = {SHADE_ALPHA};\n' + base.array('Data', layout())
     for i, data in enumerate(pictures.values()):
         out += base.array(f'Image{i}', data)
     out += 'struct Own { const char *name; const unsigned char *data; unsigned bytes; };\ninline constexpr Own Images[] = {'
