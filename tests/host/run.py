@@ -158,6 +158,7 @@ def main() -> int:
     
     run(['tests/host/test_core.cpp', 'src/core/format.cpp', 'src/core/utf.cpp',
          'src/core/frame.cpp', 'src/core/feature.cpp'], 'test_core')
+    run(['tests/host/test_day_change.cpp', 'src/game/patch_set.cpp', 'src/game/shizue_skip.cpp'], 'test_day_change')
     run(['tests/host/test_patch_set.cpp', 'src/game/patch_set.cpp', 'src/game/weather.cpp'], 'test_patch_set')
     run(['tests/host/test_hook_batch.cpp', 'src/game/hook_batch.cpp', 'src/game/patch_set.cpp'], 'test_hook_batch')
     run(['tests/host/test_p2_rules.cpp', 'src/game/player_motion.cpp', 'src/game/player_actions.cpp',

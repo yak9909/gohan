@@ -205,7 +205,7 @@ void BrokenInputs() {
     Buffer version = Header(0);
     version[4] = 2;
     assert(!Load(version, saved));
-    assert(!Load(Header(core::limits::MenuItems + 1), saved)); // 項目の上限（192）を超える記録の数
+    assert(!Load(Header(core::limits::MenuItems + 1), saved)); // 項目の上限（208）を超える記録の数
     // 空の入力（記録が無い）は読める。
     assert(Load(Header(0), saved) && saved.count == 0);
     // 記録の数が実際より多い（途中で切れた）時は、読めた分だけ残す。
@@ -422,7 +422,7 @@ void MoreRecordsThanTheTable() {
     assert(LoadSmall(more, saved) && saved.count == 2);
     assert(saved.records[0].item == 0 && saved.records[0].fields == persist::kFixed);
     assert(saved.records[1].item == 1 && saved.records[1].fields == (persist::kFixed | persist::kOn));
-    // 上限（192）を超える記録の数は、全体を既定で始める。
+    // 上限（208）を超える記録の数は、全体を既定で始める。
     assert(!LoadSmall(Header(core::limits::MenuItems + 1), saved) && saved.count == 0);
 }
 

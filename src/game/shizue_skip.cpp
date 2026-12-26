@@ -24,6 +24,11 @@ bool Sequence::Step(bool enabled) {
     if (!access_.resolve(exit)) { stable_ = 0; return false; }
     if (stable_ < 30) ++stable_;
     if (stable_ != 30) return false;
+    if (access_.gate) {
+        const auto gate = access_.gate();
+        if (gate == Gate::Shut) fired_ = true;
+        if (gate != Gate::Open) return false;
+    }
     if (!access_.prepared()) access_.prepare();
     if (!access_.prepared() || !access_.resolve(exit)) { stable_ = 0; return false; }
     access_.use_exit(exit);
