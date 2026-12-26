@@ -12,7 +12,7 @@ def test_layout_is_well_formed():
     parts = sections(layout.layout())
     assert struct.unpack_from('<f', dict(parts)[b'lyt1'], 12)[0] == 400
     names = [body[12:28].rstrip(b'\0').decode() for tag, body in parts if tag in (b'pan1', b'pic1', b'txt1')]
-    assert len(names) == len(set(names)) and {'N_All'} | {f'{k}{i}' for k in 'NGL' for i in range(len(layout.SLOTS))} <= set(names)
+    assert len(names) == len(set(names)) and {'N_All', 'Cross'} | {f'{k}{i}' for k in 'NGL' for i in range(len(layout.SLOTS))} <= set(names)
     assert [tag for tag, _ in parts].count(b'pas1') == [tag for tag, _ in parts].count(b'pae1')
 
 

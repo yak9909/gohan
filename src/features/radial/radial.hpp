@@ -4,7 +4,7 @@
 #include "menu/binding.hpp"
 #include <span>
 
-// ラジアルメニュー。上画面の真ん中に 4 つのエディターを丸く並べ、スライドパッドの向きで選んで開く。
+// ラジアルメニュー。上画面の真ん中に 4 つのエディターを丸く並べ、スライドパッドで動くクロスヘアーを合わせて開く。
 namespace gohan::features::radial {
 const core::Feature &Feature();
 std::span<const menu::Bound> Bindings();

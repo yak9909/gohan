@@ -73,7 +73,7 @@ bool Step() {
     block::Global().Set(input_owner, {block::part::A | block::part::B, 0});
     return true;
 }
-void Draw() { board::Step(live, session.Selected()); }
+void Draw() { board::Step(live, {session.Selected(), session.Cursor().x, session.Cursor().y}); }
 bool Wire() {
     if (block::Global().Acquire("radial menu", input_owner) != block::Result::Ok) return true;
     const auto added = core::frame::Global().Add(Draw, 60).result; // メニューの処理の後

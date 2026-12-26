@@ -19,6 +19,7 @@ CREAM, YELLOW = (255, 250, 226, 255), (255, 214, 40, 255)
 STRIPE = .13  # 縞の明るい所を、地の色からどれだけ白へ寄せるか
 TEXT_Y, TEXT_SIZE, INK = 224, 24, (107, 63, 18, 255)  # 選んだ物の名前。丸の下
 EDGES = ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 2))     # 背景に関わらず読めるように、明るいふちを付ける
+CROSS = 11  # クロスヘアーの輪の半径
 # 上から時計回り。色は、下画面のメニューのタブと同じ調子
 SLOTS = (('works', '公共事業エディター', (240, 128, 64)), ('map', 'マップエディター', (50, 145, 215)),
          ('terrain', '地形エディター', (24, 158, 152)), ('grass', '草エディター', (122, 184, 52)))
@@ -40,17 +41,32 @@ def stripe() -> bytes:
     return base.bclim(8, [(c, c, c, 255) for y in range(8) for c in (0 if y < 4 else 255,) * 8])
 
 
+def ring() -> bytes:
+    """クロスヘアーの輪の左上の 4 分の 1（16 画素角）。白い輪の内と外に、白い所でも見えるように濃いふちを付ける。"""
+    size, scale, out = 16, 16 / CROSS, []
+    for y in range(size):
+        for x in range(size):
+            hits = []
+            for k in range(16):
+                r = math.hypot(size - x - (k % 4 + .5) / 4, size - y - (k // 4 + .5) / 4) / scale
+                if CROSS - 5.5 <= r <= CROSS:
+                    hits.append(base.WHITE4 if CROSS - 4.3 <= r <= CROSS - 1.2 else SHADE)
+            n = len(hits)
+            out.append((*(sum(c[i] for c in hits) // n if n else 0 for i in range(3)), n * 255 // 16))
+    return base.bclim(size, out)
+
+
 def icon(name: str) -> bytes:
     return base.bclim(32, [(255, 255, 255, int(c, 16) * 17) for row in ICONS[name] for c in row])
 
 
-def disc(a: base.Layout, name: str, x: float, y: float, r: float, colour, alpha: int = 255, light=None) -> None:
+def disc(a: base.Layout, name: str, x: float, y: float, r: float, colour, alpha: int = 255, light=None, texture: str = 'own_arc.bclim') -> None:
     """light: 縞の明るい所の色。無ければ、colour の 1 色。"""
     for i, (dx, dy, uv) in enumerate(((-r, -r, (0, 0, 1, 1)), (0, -r, (1, 0, 0, 1)), (-r, 0, (0, 1, 1, 0)), (0, 0, (1, 1, 0, 0)))):
         if light:
-            a.pic(f'{name}{i}', x + dx, y + dy, r, r, 'own_arc.bclim', uv, white=light, black=(*colour[:3], 0), vertex=(colour,) * 4, stripe='own_stripe.bclim')
+            a.pic(f'{name}{i}', x + dx, y + dy, r, r, texture, uv, white=light, black=(*colour[:3], 0), vertex=(colour,) * 4, stripe='own_stripe.bclim')
         else:
-            a.pic(f'{name}{i}', x + dx, y + dy, r, r, 'own_arc.bclim', uv, white=colour, alpha=alpha)
+            a.pic(f'{name}{i}', x + dx, y + dy, r, r, texture, uv, white=colour, alpha=alpha)
 
 
 def place(index: int) -> tuple[float, float]:
@@ -72,6 +88,9 @@ def layout() -> bytes:
         disc(a, f'b{i}', x, y, BUTTON, (*colour, 255), light=(*(int(c + (255 - c) * STRIPE) for c in colour), 255))
         a.pic(f'i{i}', x - 16, y - 16, 32, 32, f'own_{name}.bclim')
         a.end()
+    a.group('Cross', *CENTRE)
+    disc(a, 'c', *CENTRE, CROSS, base.WHITE4, texture='own_cross.bclim')
+    a.end()
     a.end()
     for i, (_, label, _) in enumerate(SLOTS):
         a.group(f'L{i}', CENTRE[0], TEXT_Y, shown=False)
@@ -83,13 +102,13 @@ def layout() -> bytes:
 
 
 def images() -> dict[str, bytes]:
-    return {'own_arc.bclim': quarter(), 'own_stripe.bclim': stripe(), **{f'own_{name}.bclim': icon(name) for name, _, _ in SLOTS}}
+    return {'own_arc.bclim': quarter(), 'own_stripe.bclim': stripe(), 'own_cross.bclim': ring(), **{f'own_{name}.bclim': icon(name) for name, _, _ in SLOTS}}
 
 
 def header() -> str:
     pictures = images()
     out = '// radial_layout.py が作る。編集しない。\n#pragma once\nnamespace gohan::game::radial_layout {\n'
-    out += f'inline constexpr int Slots = {len(SLOTS)}, Button = {BUTTON};\n' + base.array('Data', layout())
+    out += f'inline constexpr int Slots = {len(SLOTS)}, Button = {BUTTON}, Radius = {RADIUS};\n' + base.array('Data', layout())
     for i, data in enumerate(pictures.values()):
         out += base.array(f'Image{i}', data)
     out += 'struct Own { const char *name; const unsigned char *data; unsigned bytes; };\ninline constexpr Own Images[] = {'

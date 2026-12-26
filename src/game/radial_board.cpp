@@ -67,7 +67,8 @@ void Scale(generated::NwLytPane *pane, float value) {
     pane->scale[0] = pane->scale[1] = value;
     pane->flags &= std::uint8_t(~0x30u); // 行列を計算し直させる
 }
-void Draw(int selected) {
+void Draw(const View &view) {
+    const int selected = view.selected;
     pop = std::clamp(pop + (stage == Stage::Shown ? 1 : -1), 0, PopFrames);
     const float away = 1 - float(pop) / PopFrames;
     Scale(board.Find("N_All"), 1 - (1 - Small) * away * away);
@@ -80,11 +81,12 @@ void Draw(int selected) {
         lyt::SetVisible(find('L'), i == selected);
     }
     Flow();
+    lyt::SetPosition(board.Find("Cross"), view.x * float(radial_layout::Radius), view.y * float(radial_layout::Radius));
     if (!board.CommitTo(lyt::TopOverlay())) board.Commit(0);
 }
 } // namespace
 
-void Step(bool live, int selected) {
+void Step(bool live, const View &view) {
     switch (stage) {
     case Stage::Idle:
         if (!live) return;
@@ -118,7 +120,7 @@ void Step(bool live, int selected) {
         if (!live) stage = Stage::Idle;
         return;
     }
-    Draw(selected);
+    Draw(view);
 }
 State Now() { return stage == Stage::Shown ? State::Shown : stage == Stage::Failed ? State::Failed : stage == Stage::Idle ? State::Idle : State::Leaving; }
 void Shutdown() {
