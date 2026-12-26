@@ -374,7 +374,7 @@ struct OwnerInfo { // 開発版の状態表示用
 
 class Table {
   public:
-    // 所有者の枠を借りる。name は静的な文字列（状態表示に出す）。枠は 16 個（core::limits）。
+    // 所有者の枠を借りる。name は静的な文字列（状態表示に出す）。枠の数は core::limits（2026-12-26 に 26 個）。
     Result Acquire(const char *name, Owner &owner);
     // その所有者の要求を置き換える（持続する。解除するまで有効）。
     Result Set(const Owner &owner, const Claim &claim);
@@ -451,6 +451,7 @@ void PublishDemand() {
 | 文字変換の候補欄 | `{block = DPad}` | 候補が出ている間 |
 | 下画面のキーボード・スライダー | `{block = Buttons \| Touch}` | 表示中。消えた後も、遮断中に触れていた指は、表示前からの接触も含め、離れるまで掛かりで続く |
 | エディター（建物・マップ） | `{block = Everything}` | 動いている間。ゲームの一覧を使う間は `Everything & ~Touch` |
+| ラジアルメニュー | `{block = SlidePad \| A \| B}` | 出している間。閉じた後は、押していた A・B を離すまで `A \| B` |
 | 押し切りの設定 | `{defer = Start}`（利用者が選んだボタン） | 常時（メニューの設定の項目が置く） |
 
 ### 5.6 旧版の機能との対応

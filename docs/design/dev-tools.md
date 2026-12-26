@@ -11,7 +11,9 @@
 | 住民を動かす | `features/world_dev`。ゲームに触るのは `game/villager_control`。歩く・切る・置く手順は `game/villager_walk`・`villager_chop`・`villager_dig`・`villager_drop`、計算と知らせの形は `villager_plan`（どれも PC で試験する） |
 | メニューの動きと待ちを省く・アニメの速さ | `features/motion_dev`。メニューの動きと待ちは `game/menu_motion`（待つ時間の決まりは `menu_load_rules`）、アニメは `game/player_anim`（記録と速さの表は `player_anim_rules`。PC で試験する） |
 | 屋外の見え方 | `features/view_dev`。画角・描く範囲・平らな地面は `game/field_view`、カメラを回すのは `game/field_orbit`、地面と建物の一覧を広げるのは `game/field_lists`。計算は `field_view_rules`・`field_orbit_rules`・`field_flat_rules`（どれも PC で試験する） |
-| しばふの濃さ | `features/world_dev`。ゲームに触るのは `game/grass` |
+| しばふの濃さ | `features/world_dev`。ゲームに触るのは `game/grass`。しばふエディターは [grass-editor.md](grass-editor.md) |
+| 地形エディター | [terrain-editor.md](terrain-editor.md) |
+| ラジアルメニュー | [radial-menu.md](radial-menu.md) |
 | アイテムのモデル | `features/item_model`。ゲームに触るのは `game/item_model`、ファイルの検査は `game/item_model_check`。選ぶ画面は `game/model_catalog`、上画面の見本は `game/model_preview`（見せ方と回し方の計算は `game/preview_pose`）、「まわす」の操作は `turner`、タブ・暗幕・左下の文字は `game/turn_panel`、割り当ての表は `assignments`（計算と操作は PC で試験する） |
 | 複製の調整 | `features/hhd_style/clone_tuning`。描くのは HHD 式スタイル変更と同じ `game/player_clone`。複製は 1 体なので、スタイル変更の画面を開いたら譲る |
 | メモリの試験 | `features/memory_dev` と `game/memory_probe`。結果は下画面の一覧と、SD の `gohan/common/memory_test.txt`。段ごとに書くので、途中で落ちてもそこまでは残る |
