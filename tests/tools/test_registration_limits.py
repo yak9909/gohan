@@ -1,0 +1,35 @@
+"""起動時に登録する物の数が、固定の枠に収まるかをソースから数える。
+
+枠があふれると main が途中で抜け、実機では起動直後に画面が光って止まる。PC の試験は main を動かさないので、ここで見つける。
+"""
+from pathlib import Path
+import re
+
+SRC = Path(__file__).resolve().parents[2] / 'src'
+
+
+def limit(name):
+    text = (SRC / 'core/limits.hpp').read_text(encoding='utf-8')
+    return int(re.search(rf'std::size_t {name} = (\d+);', text)[1])
+
+
+def count(pattern, files):
+    return sum(len(re.findall(pattern, path.read_text(encoding='utf-8'))) for path in files)
+
+
+def test_features_fit():
+    used = count(r'\bfeatures\.Add\(', [SRC / 'main.cpp'])
+    assert used > 40  # 書き方が変わって数えられなくなったら気付く
+    assert used <= limit('Features')
+
+
+def test_frame_steps_fit():
+    used = count(r'frame::Global\(\)\.Add\(', SRC.rglob('*.cpp'))
+    assert used > 30
+    assert used <= limit('FrameSteps')
+
+
+def test_input_block_owners_fit():
+    used = count(r'Global\(\)\.Acquire\("', SRC.rglob('*.cpp')) + 1  # 内蔵の SELECT 用
+    assert used > 15
+    assert used <= limit('InputBlockOwners')
