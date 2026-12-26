@@ -160,7 +160,7 @@ def header() -> str:
         ('BarX', BAR_X), ('BarY', BAR_Y), ('BarHalf', BAR_HALF), ('BarTravel', BAR_TRAVEL)))
     out += 'struct Button { const char *name; short x, y, w, h; };\ninline constexpr Button Buttons[] = {'
     out += ', '.join('{"%s", %d, %d, %d, %d}' % b for b in BUTTONS) + '};\n'
-    out += base.array('Main', main_layout()) + base.array('Ask', base.ask_layout())
+    out += base.array('Main', main_layout())
     pictures = images()
     for i, data in enumerate(pictures.values()):
         out += base.array(f'Image{i}', data)

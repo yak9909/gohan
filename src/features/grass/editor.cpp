@@ -10,6 +10,7 @@
 #include "game/terrain.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
+#include "ui/dialog_input.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
@@ -38,7 +39,8 @@ struct State { // 開いている間だけ持つ
     std::array<town::Mark, town::MaxMarks> marks{};
     unsigned mark_count = 0;
     float me_x = 0, me_y = 0;
-    bool ask = false;
+    bool ask = false; // 確認の窓を出している
+    ui::DialogInput answers;
     // 触れている間
     Part held = Part::None;
     bool touching = false, inside = false, drawing = false, on_map = false;
@@ -118,8 +120,14 @@ void Undo(bool all) { sound::Play((all ? state->canvas.UndoAll() : state->canvas
 // 閉じる。false を返すと、画面が終わる。
 bool Leave() {
     sound::Play(sound::Cancel);
-    state->ask = state->canvas.Changed();
-    return state->ask;
+    if (!state->canvas.Changed()) return false;
+    state->ask = true;
+    state->touching = state->inside = false; // 窓の間は、下の画面を触れない
+    state->held = Part::None;
+    state->x_frames = 0;
+    state->x_done = false;
+    Panel().Content().Dialog().Open("描いた草は、\n村に反映されません。\nこのまま閉じますか？", "やめる", "閉じる");
+    return true;
 }
 void Decide() {
     auto &canvas = state->canvas;
@@ -144,15 +152,6 @@ bool Activate(Part part) {
     case Part::ZoomOut: case Part::ZoomIn: sound::Play(state->window.Zoom(part == Part::ZoomIn ? 1 : -1) ? sound::Decide : sound::Invalid); break;
     case Part::Decide: Decide(); break;
     case Part::Close: return Leave();
-    case Part::AskNo:
-        Panel().Content().Decided(part);
-        sound::Play(sound::Cancel);
-        state->ask = false;
-        break;
-    case Part::AskYes:
-        Panel().Content().Decided(part);
-        sound::Play(sound::Decide);
-        return false;
     default: break;
     }
     return true;
@@ -189,10 +188,19 @@ void StepRail(int x, bool first) {
     }
     Fade(land::OpacityAt(float(x) - state->grab), sound::RangeStep);
 }
+// 確認の窓。false を返すと、画面が終わる。
+bool StepQuestion(const ui::input::Snapshot &pad, std::uint16_t pressed) {
+    const auto answer = state->answers.Step(Panel().Content().Dialog(), pad, pressed);
+    if (answer != ui::DialogInput::Button::None) {
+        state->ask = false;
+        gate.Filter(ui::input::Read(), true); // 窓が消える間に触れた指は、離すまで使わない
+    }
+    return answer != ui::DialogInput::Button::Yes;
+}
 bool StepTouch(const ui::input::Snapshot &pad) {
     auto &s = *state;
     if (pad.touching) {
-        const auto under = land::HitTest(pad.x, pad.y, s.ask);
+        const auto under = land::HitTest(pad.x, pad.y);
         const bool first = !s.touching;
         if (first) {
             s.touching = true;
@@ -219,11 +227,7 @@ bool StepTouch(const ui::input::Snapshot &pad) {
 }
 bool StepButtons(const ui::input::Snapshot &pad, std::uint16_t pressed) {
     auto &s = *state;
-    if (s.ask) {
-        if (pressed & button::B) return Activate(Part::AskNo);
-        if (pressed & button::A) return Activate(Part::AskYes);
-        return true;
-    }
+    if (s.ask) return true; // 同じフレームのタッチで、窓を出した
     if (s.drawing) return true; // 描いている間は、地図も草も動かさない
     if (pressed & button::B) return Activate(Part::Close);
     if (pressed & button::Y) sound::Play(s.window.Home() ? sound::Decide : sound::Invalid);
@@ -259,7 +263,6 @@ void Publish() {
     v.opacity = opacity;
     v.erase = erase;
     v.decide = s.canvas.Changed();
-    v.ask = s.ask;
     if (s.touching && (s.inside || s.held == Part::Rail)) v.pressed = s.held;
     Panel().Content().Set(v);
 }
@@ -305,7 +308,7 @@ bool Step() {
         stay = false;
     } else {
         Follow();
-        if (Panel().Content().Live()) stay = StepTouch(pad) && StepButtons(pad, pressed);
+        if (Panel().Content().Live()) stay = state->ask ? StepQuestion(pad, pressed) : StepTouch(pad) && StepButtons(pad, pressed);
         if (stay) Publish();
     }
     if (!stay) Close();

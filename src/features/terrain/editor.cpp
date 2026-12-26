@@ -11,6 +11,7 @@
 #include "game/style_sound.hpp"
 #include "game/town_buildings.hpp"
 #include "menu/notice.hpp"
+#include "ui/dialog_input.hpp"
 #include "ui/input/buttons.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
@@ -46,7 +47,7 @@ Session session;
 std::shared_ptr<const land::Assets> assets;
 std::array<land::Mark, land::MaxMarks> marks{};
 unsigned mark_count = 0;
-unsigned cautions = 0;
+ui::DialogInput answers;
 
 // 選んだ区画を、上画面で見せる。カメラを借りられない時は、下画面だけで続ける。
 bool looking = false;
@@ -105,15 +106,22 @@ void Loaded(void *context) {
         phase = Phase::Closed;
     }
 }
+void Question(Ask what, const char *text, const char *yes) {
+    asking = what;
+    touching = dragging = held_x = false; // 窓の間は、下の画面を触れない
+    x_frames = 0;
+    hold = {};
+    Panel().Content().Dialog().Open(text, "やめる", yes);
+}
 // 今の区画を number に替える。聞く事があれば、先に窓を出す。
 void Put(int number) {
     if (number < 0) return;
     if (std::uint16_t(number) == session.Now()[std::size_t(session.Cell())]) return;
     if (const unsigned why = session.Asks(std::uint16_t(number), land::Kind)) {
         wanted = std::uint16_t(number);
-        cautions = why;
-        asking = Ask::Caution;
         sound::Play(sound::Decide);
+        Question(Ask::Caution, why & land::Passage ? "この区画は、ゲームが\n位置の計算に使っています。\n替えますか？"
+                                                   : "この区画は、ゲームが\n海の向きを決めるのに使います。\n替えますか？", "替える");
         return;
     }
     if (session.Put(std::uint16_t(number))) sound::Play(sound::Put);
@@ -123,7 +131,7 @@ void Undo(bool all) { sound::Play((all ? session.UndoAll() : session.Undo()) ? s
 bool Leave() {
     sound::Play(sound::Cancel);
     if (!session.Changed()) return false;
-    asking = Ask::Discard;
+    Question(Ask::Discard, "替えた区画は、\n村に反映されません。\nこのまま閉じますか？", "閉じる");
     return true;
 }
 bool Activate(Target t) {
@@ -147,21 +155,21 @@ bool Activate(Target t) {
         sound::Play(game::style_sound::SoundDecide); // HHD 式スタイル変更の「けってい」と同じ
         return ApplyMap(session.Now()) != menu::Result::Ok; // 始まったら閉じる
     }
-    case Target::AskCancel:
-        sound::Play(sound::Cancel);
-        asking = Ask::None;
-        break;
-    case Target::AskDecide: {
-        const auto was = asking;
-        asking = Ask::None;
-        sound::Play(sound::Decide);
-        if (was == Ask::Discard) return false;
-        session.Agree();
-        Put(wanted);
-        break;
-    }
     default: break;
     }
+    return true;
+}
+// 確認の窓。false を返すと、画面が終わる。
+bool StepQuestion(const ui::input::Snapshot &pad, std::uint16_t pressed) {
+    const auto answer = answers.Step(Panel().Content().Dialog(), pad, pressed);
+    if (answer == ui::DialogInput::Button::None) return true;
+    gate.Filter(ui::input::Read(), true); // 窓が消える間に触れた指は、離すまで使わない
+    const auto was = asking;
+    asking = Ask::None;
+    if (answer != ui::DialogInput::Button::Yes) return true;
+    if (was == Ask::Discard) return false;
+    session.Agree();
+    Put(wanted);
     return true;
 }
 void ScrollTo(int row) {
@@ -189,7 +197,7 @@ void StepKnob(int y, bool first) {
 }
 bool StepTouch(const ui::input::Snapshot &pad) {
     if (pad.touching) {
-        const auto under = land::HitTest(pad.x, pad.y, asking != Ask::None);
+        const auto under = land::HitTest(pad.x, pad.y);
         const bool first = !touching;
         if (first) {
             touching = true;
@@ -221,11 +229,7 @@ bool StepTouch(const ui::input::Snapshot &pad) {
     return Activate(t);
 }
 bool StepButtons(const ui::input::Snapshot &pad, std::uint16_t pressed) {
-    if (asking != Ask::None) {
-        if (pressed & button::B) return Activate({Target::AskCancel, 0});
-        if (pressed & button::A) return Activate({Target::AskDecide, 0});
-        return true;
-    }
+    if (asking != Ask::None) return true; // 同じフレームのタッチで、窓を出した
     if (pressed & button::B) return Activate({Target::Cancel, 0});
     if (pressed & (button::L | button::R)) {
         sound::Play(sound::TabOpen);
@@ -261,16 +265,6 @@ void Publish() {
     v.hand = hand;
     if (touching && !dragging && (hold.inside || hold.target.kind == Target::Rail)) v.pressed = hold.target;
     if (v.pressed.kind == Target::Rail) v.row = knob_row;
-    if (asking == Ask::Caution) {
-        const bool passage = cautions & land::Passage;
-        v.ask[0] = passage ? "この区画は、ゲームが位置の計算に" : "この区画は、ゲームが海の向きを";
-        v.ask[1] = passage ? "使っています。替えますか？" : "決めるのに使います。替えますか？";
-        v.yes = "替える";
-    } else if (asking == Ask::Discard) {
-        v.ask[0] = "替えた区画は、村に反映されません。";
-        v.ask[1] = "このまま閉じますか？";
-        v.yes = "閉じる";
-    }
     Panel().Content().Set(v);
 }
 } // namespace
@@ -328,7 +322,7 @@ bool Step() {
         Tell(Text(why));
         stay = false;
     } else if (Panel().Content().Live()) {
-        stay = StepTouch(pad) && StepButtons(pad, pressed);
+        stay = asking != Ask::None ? StepQuestion(pad, pressed) : StepTouch(pad) && StepButtons(pad, pressed);
     }
     if (stay && looking) game::field_camera::Step();
     if (stay && phase == Phase::Open) Publish();

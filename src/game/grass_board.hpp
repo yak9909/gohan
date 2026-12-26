@@ -1,7 +1,7 @@
 #pragma once
 #include "game/grass_assets.hpp"
 #include "game/grass_rules.hpp"
-#include "game/lyt/common_button.hpp"
+#include "game/lyt/dialog.hpp"
 #include "game/lyt/scroll_bar.hpp"
 #include "game/panel_content.hpp"
 #include "game/terrain_marks.hpp"
@@ -11,10 +11,10 @@
 // 草エディターの下画面。何を出すかは View で渡し、見た目と動きだけを持つ。全部ゲームのスレッドで触る。
 namespace gohan::game::grass {
 // 触れる所。Map より前は、レイアウトの Buttons と同じ並び。
-enum class Part : std::uint8_t { Undo, Grow, Erase, Smaller, Larger, Decide, Close, Marks, ZoomOut, ZoomIn, Map, Less, More, Rail, AskNo, AskYes, None };
+enum class Part : std::uint8_t { Undo, Grow, Erase, Smaller, Larger, Decide, Close, Marks, ZoomOut, ZoomIn, Map, Less, More, Rail, None };
 inline constexpr unsigned ButtonCount = unsigned(Part::Map);
 inline constexpr int OpacityStep = 5;
-Part HitTest(int x, int y, bool ask);
+Part HitTest(int x, int y);
 int OpacityAt(float x);     // 棒の上の、画面の x が指す不透明度
 float KnobAt(int opacity);  // つまみの中心（棒の中心から左が正）
 
@@ -31,7 +31,6 @@ struct View {
     int size = 3, opacity = 100;
     bool erase = false;
     bool decide = false;      // 「けってい」を押せるか
-    bool ask = false;         // 閉じてよいかの確認の窓
     Part pressed = Part::None;
 };
 
@@ -39,7 +38,7 @@ class Board final : public PanelContent {
   public:
     void Prepare(std::shared_ptr<const Assets> assets) { assets_ = std::move(assets); failure_ = ""; }
     void Set(const View &view) { view_ = view; }
-    void Decided(Part part); // 確認の窓のボタンの、決めた動き
+    lyt::Dialog &Dialog() { return dialog_; } // 確認の窓
     bool Live() const { return built_ && shown_ && frame_ >= Slide; }
     const char *Failure() const { return failure_; }
 
@@ -66,11 +65,10 @@ class Board final : public PanelContent {
     void ApplyTools();
     void Animate();
     std::shared_ptr<const Assets> assets_;
-    enum AskId : unsigned { No, Yes, Asks };
     lyt::Arc arc_, button_arc_, scroll_arc_;
     lyt::ScrollBar scroll_;
-    lyt::CommonButton asks_[Asks];
-    lyt::ArcLayout main_, ask_;
+    lyt::ArcLayout main_;
+    lyt::Dialog dialog_;
     View view_, applied_;
     std::uint8_t *Pixels(std::uint32_t offset) { return static_cast<std::uint8_t *>(arc_.Reader()->arc_data) + offset; } // 資源の写しの中の絵
     generated::NwLytPicture *mark_panes_[terrain::MaxMarks]{}; // 毎フレーム動く物は、名前で探し直さない

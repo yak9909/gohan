@@ -331,20 +331,6 @@ def main_layout() -> bytes:
     return a.build()
 
 
-def ask_layout() -> bytes:
-    """飾りの無い確認の窓。"""
-    a = Layout()
-    ink = (74, 58, 38, 255)
-    a.pic('Dim', 0, 0, 320, 240, 'own_white.bclim', white=(0, 0, 0, 255), alpha=120)
-    a.group('N_Ask', 160, 118)
-    a.nine('BoxO', 32, 72, 256, 94, 'own_round.bclim', 32, 12, (150, 130, 100, 255))
-    a.nine('BoxI', 33, 73, 254, 92, 'own_round.bclim', 32, 12, (255, 253, 245, 255))
-    a.text('Line0', 160, 90, 240, 20, '', 18, ink, room=40)
-    a.text('Line1', 160, 108, 240, 20, '', 18, ink, room=40)
-    a.end()
-    return a.build()
-
-
 def array(name: str, data: bytes) -> str:
     rows = [', '.join(str(b) for b in data[i:i + 32]) for i in range(0, len(data), 32)]
     return f'alignas(4) inline constexpr unsigned char {name}[] = {{\n    ' + ',\n    '.join(rows) + '};\n'
@@ -367,7 +353,7 @@ def header() -> str:
     out = '// terrain_layout.py が作る。編集しない。\n#pragma once\nnamespace gohan::game::terrain::layout {\n' + constants
     out += 'struct Arrow { unsigned char number, x, y, shape; }; // x・y は、区画の辺を 128 とした矢印の中心\ninline constexpr Arrow Arrows[] = {'
     out += ', '.join('{%d, %d, %d, %d}' % place for place in terrain_arrows.PLACES) + '};\n'
-    out += array('Main', main_layout()) + array('Ask', ask_layout())
+    out += array('Main', main_layout())
     for i, data in enumerate(pictures.values()):
         out += array(f'Image{i}', data)
     out += 'struct Own { const char *name; const unsigned char *data; unsigned bytes; };\ninline constexpr Own Images[] = {'

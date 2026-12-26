@@ -23,14 +23,13 @@ land::Assets Sample() {
 }
 std::uint8_t Kind(std::uint16_t n) { return n == 5 ? 14 : 0; }
 void TestHits() {
-    assert((land::HitTest(10, 5, false) == Target{Target::Tab, 0}) && (land::HitTest(300, 20, false) == Target{Target::Tab, 4}));
-    assert((land::HitTest(7, 31, false) == Target{Target::Cell, 0}) && (land::HitTest(202, 198, false) == Target{Target::Cell, 41}));
-    assert((land::HitTest(225, 40, false) == Target{Target::Choice, 0}) && (land::HitTest(290, 190, false).kind == Target::Choice));
-    assert(land::HitTest(304, 43, false).kind == Target::Up && land::HitTest(304, 187, false).kind == Target::Down && land::HitTest(304, 100, false).kind == Target::Rail);
-    assert(land::HitTest(60, 224, false).kind == Target::Cancel && land::HitTest(260, 224, false).kind == Target::Decide && !land::HitTest(160, 224, false).kind);
-    assert(land::HitTest(97, 145, true).kind == Target::AskCancel && land::HitTest(223, 145, true).kind == Target::AskDecide && !land::HitTest(10, 5, true).kind);
+    assert((land::HitTest(10, 5) == Target{Target::Tab, 0}) && (land::HitTest(300, 20) == Target{Target::Tab, 4}));
+    assert((land::HitTest(7, 31) == Target{Target::Cell, 0}) && (land::HitTest(202, 198) == Target{Target::Cell, 41}));
+    assert((land::HitTest(225, 40) == Target{Target::Choice, 0}) && (land::HitTest(290, 190).kind == Target::Choice));
+    assert(land::HitTest(304, 43).kind == Target::Up && land::HitTest(304, 187).kind == Target::Down && land::HitTest(304, 100).kind == Target::Rail);
+    assert(land::HitTest(60, 224).kind == Target::Cancel && land::HitTest(260, 224).kind == Target::Decide && !land::HitTest(160, 224).kind);
     for (int y = 0; y < 240; ++y) for (int x = 0; x < 320; ++x) { // どこに触れても番号が範囲の中
-        const auto t = land::HitTest(x, y, false);
+        const auto t = land::HitTest(x, y);
         assert(t.kind != Target::Cell || (t.index >= 0 && t.index < 42));
         assert(t.kind != Target::Choice || (t.index >= 0 && t.index < 8));
         assert(t.kind != Target::Tab || (t.index >= 0 && t.index < 5));

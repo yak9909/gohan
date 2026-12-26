@@ -1,9 +1,11 @@
 #include "features/player_switch/player_switch.hpp"
 #include "core/frame.hpp"
+#include "core/utf.hpp"
 #include "game/player_switch.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/native_panels.hpp"
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -12,7 +14,7 @@ namespace {
 namespace swap = game::player_switch;
 constexpr const char *Title = "プレイヤーを切り替える";
 bool wired = false, picking = false;
-std::uint32_t list = 0; // 自分が出した一覧の番号
+std::vector<unsigned> residents; // 行ごとの住人の番号。最後の行は「やめる」
 std::string target;
 
 const char *Text(swap::Reason why) {
@@ -33,30 +35,42 @@ const char *Text(swap::Reason why) {
     }
 }
 menu::Result Pick() {
-    auto &panel = ui::native_panels::Catalog();
+    auto &panel = ui::native_panels::Choices();
     if (!wired) return menu::Result::Unsupported;
-    if (picking && panel.Generation() == list) { panel.Close(); picking = false; return menu::Result::Ok; }
-    if (panel.InUse() || swap::At() != swap::Stage::Idle) return menu::Result::Busy;
-    std::vector<ui::lists::Row> rows;
+    if (picking) { panel.Close(); picking = false; return menu::Result::Ok; }
+    if (ui::native_panels::Catalog().InUse() || panel.InUse() || swap::At() != swap::Stage::Idle) return menu::Result::Busy;
+    std::vector<std::u16string> rows;
+    residents.clear();
     for (unsigned i = 0; i < swap::Residents; ++i) {
-        auto who = swap::Read(i);
-        rows.push_back({.text = who.exists ? std::move(who.name) : std::string("いません"), .prefix = {}, .extra = who.current ? "今" : ""});
+        const auto who = swap::Read(i);
+        if (!who.exists) continue;
+        char16_t name[game::ChoiceList::RowChars + 1];
+        core::ToUtf16(who.current ? who.name + "（今）" : who.name, name, std::size(name));
+        rows.emplace_back(name);
+        residents.push_back(i);
     }
-    if (!panel.Show(std::move(rows), {}, true)) return menu::Result::Busy;
-    list = panel.Generation();
+    rows.emplace_back(u"やめる");
+    const int cancel = int(rows.size()) - 1;
+    if (!panel.Show(std::move(rows), cancel)) return menu::Result::Busy;
     picking = true;
     return menu::Result::Ok;
 }
 void StepPick() {
-    auto &panel = ui::native_panels::Catalog();
-    if (picking && panel.Generation() != list) picking = false; // ほかの機能が差し替えた
+    auto &panel = ui::native_panels::Choices();
     if (!picking) return;
-    const int row = panel.TakeDecision();
-    if (row < 0) { if (!panel.InUse()) picking = false; return; }
+    const int row = panel.Content().TakeDecision();
+    if (row < 0) {
+        if (panel.InUse()) return;
+        picking = false; // 出せなかった
+        if (const char *why = panel.Content().Failure(); *why) menu::PostText(Title, why, true);
+        return;
+    }
     panel.Close();
     picking = false;
-    target = swap::Read(unsigned(row)).name;
-    if (const auto why = swap::Request(unsigned(row)); why != swap::Reason::None) menu::PostText(Title, Text(why), true);
+    if (unsigned(row) >= residents.size()) return; // やめる
+    const unsigned resident = residents[unsigned(row)];
+    target = swap::Read(resident).name;
+    if (const auto why = swap::Request(resident); why != swap::Reason::None) menu::PostText(Title, Text(why), true);
 }
 void Step() {
     if (!wired) return;

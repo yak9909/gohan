@@ -103,12 +103,10 @@ static void TestTouch() {
     using namespace grass::layout;
     for (unsigned i = 0; i < std::size(Buttons); ++i) {
         const auto &b = Buttons[i];
-        assert(grass::HitTest(b.x, b.y, false) == Part(i) && grass::HitTest(b.x + b.w - 1, b.y + b.h - 1, false) == Part(i));
-        assert(grass::HitTest(b.x + b.w / 2, b.y + b.h / 2, true) != Part(i)); // 確認の窓の間は触れない
+        assert(grass::HitTest(b.x, b.y) == Part(i) && grass::HitTest(b.x + b.w - 1, b.y + b.h - 1) == Part(i));
     }
-    assert(grass::HitTest(MapX, MapY, false) == Part::Map && grass::HitTest(MapX + MapW - 1, MapY + 100, false) == Part::Map && grass::HitTest(MapX + MapW, MapY + 100, false) == Part::None);
-    assert(grass::HitTest(BarX - BarHalf - 13, BarY, false) == Part::Less && grass::HitTest(BarX + BarHalf + 13, BarY, false) == Part::More && grass::HitTest(BarX, BarY, false) == Part::Rail);
-    assert(grass::HitTest(97, 145, true) == Part::AskNo && grass::HitTest(223, 145, true) == Part::AskYes && grass::HitTest(160, 60, true) == Part::None);
+    assert(grass::HitTest(MapX, MapY) == Part::Map && grass::HitTest(MapX + MapW - 1, MapY + 100) == Part::Map && grass::HitTest(MapX + MapW, MapY + 100) == Part::None);
+    assert(grass::HitTest(BarX - BarHalf - 13, BarY) == Part::Less && grass::HitTest(BarX + BarHalf + 13, BarY) == Part::More && grass::HitTest(BarX, BarY) == Part::Rail);
     int last = 0;
     for (int x = 0; x < 320; ++x) {
         const int v = grass::OpacityAt(float(x));

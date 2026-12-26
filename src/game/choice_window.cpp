@@ -14,11 +14,29 @@ constexpr std::uint32_t MenuKeyA = 0x1u | 0x4u, MenuKeyB = 0x2u | 0x8u;
 constexpr std::uint32_t MenuKeyUp = 0x400u, MenuKeyDown = 0x800u, MenuKeyLeft = 0x1000u, MenuKeyRight = 0x2000u;
 // リピートはゲームの設定と同じ: 十字だけ、押して 20 フレーム目から 5 フレームごと。
 constexpr std::uint32_t MenuRepeatMask = 0x77F00u, MenuRepeatDelay = 20, MenuRepeatEvery = 5;
-std::uint32_t MenuKeys(const ChoiceWindow::Keys &k) {
+std::uint32_t Bits(const MenuKeys &k) {
     return (k.a ? MenuKeyA : 0) | (k.b ? MenuKeyB : 0) | (k.up ? MenuKeyUp : 0) | (k.down ? MenuKeyDown : 0) |
            (k.left ? MenuKeyLeft : 0) | (k.right ? MenuKeyRight : 0);
 }
 } // namespace
+void MenuPad::Begin(const MenuKeys &held) {
+    previous_ = Bits(held);
+    for (auto &h : hold_) h = 0;
+}
+MenuPad::Out MenuPad::Step(const MenuKeys &keys) {
+    const std::uint32_t held = Bits(keys);
+    Out out{held & ~previous_, 0};
+    for (unsigned i = 0; i < 32; ++i) {
+        const std::uint32_t bit = 1u << i;
+        if (!(held & bit)) { hold_[i] = 0; continue; }
+        const std::uint32_t c = hold_[i];
+        if ((MenuRepeatMask & bit) && (c == MenuRepeatDelay || (c > MenuRepeatDelay && (c - MenuRepeatDelay) % MenuRepeatEvery == 0)))
+            out.repeat |= bit;
+        hold_[i] = c + 1;
+    }
+    previous_ = held;
+    return out;
+}
 
 void LinkLowerLayout(SsysMaLayoutNode *node) {
     auto *mgr = *reinterpret_cast<g_LayoutMgr_t *>(g_LayoutMgr_addr);
@@ -87,9 +105,8 @@ bool ChoiceWindow::Open(std::span<const Row> rows, int cancel_row, float x, floa
     w->restore_hand_on_close = 0; // 閉じた後に手のカーソルを出さない
     CALL(ItemSelectWindow_Open)(w, cancel_row);
     row_count_ = unsigned(rows.size());
-    previous_ = MenuKeys(held);
+    pad_.Begin(held);
     decided_ = -1;
-    for (auto &h : hold_) h = 0;
     return true;
 }
 void ChoiceWindow::Close() {
@@ -99,17 +116,7 @@ void ChoiceWindow::Close() {
 // 行が決まったら閉じ始め、取消でなければ行を渡す。
 void ChoiceWindow::Step(const Keys &keys, const NativeTouch *touch) {
     if (!Busy()) return;
-    const std::uint32_t held = MenuKeys(keys), trigger = held & ~previous_;
-    std::uint32_t repeat = 0;
-    for (unsigned i = 0; i < 32; ++i) {
-        const std::uint32_t bit = 1u << i;
-        if (!(held & bit)) { hold_[i] = 0; continue; }
-        const std::uint32_t c = hold_[i];
-        if ((MenuRepeatMask & bit) && (c == MenuRepeatDelay || (c > MenuRepeatDelay && (c - MenuRepeatDelay) % MenuRepeatEvery == 0)))
-            repeat |= bit;
-        hold_[i] = c + 1;
-    }
-    previous_ = held;
+    const auto [trigger, repeat] = pad_.Step(keys);
     if (touch) {
         // 行はタッチの状態で、窓の外はコントローラーの「画面を押した瞬間」で決まる。両方渡さないと、外を触っても閉じない。
         NativeInputInjection inject;
@@ -139,8 +146,8 @@ void ChoiceWindow::Reset() {
         CALL(ItemSelectWindow_Dtor)(Window());
     }
     made_ = loaded_ = built_ = false;
-    decided_ = -1; previous_ = 0; row_count_ = 0;
-    for (auto &h : hold_) h = 0;
+    decided_ = -1; row_count_ = 0;
+    pad_ = {};
 }
 
 // ---- 二択 ----

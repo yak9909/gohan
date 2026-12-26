@@ -14,6 +14,7 @@ template <class T, std::uint32_t OwnerBit> class OwnedPanel {
     void Close() { core::LockGuard lock(mutex_); panel_.Request(false); }
     void Stop() { core::LockGuard lock(mutex_); panel_.Stop(); }
     bool Drained() { core::LockGuard lock(mutex_); return panel_.Drained(); }
+    bool InUse() { core::LockGuard lock(mutex_); return panel_.Wanted() || !panel_.Drained(); } // 頼んでから、片付くまで
     bool Waiting() { core::LockGuard lock(mutex_); return panel_.State() == BottomScreenPanel::Stage::Waiting; } // 下画面が空くのを待っている
     bool Cleanup() { Close(); return Drained(); }
     void Step(const LeaseStatus &status) {

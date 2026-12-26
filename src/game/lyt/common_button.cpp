@@ -48,6 +48,16 @@ void CommonButton::Look() {
     Pose(ng_, enabled_ ? 1.0f : 0.0f);
     if (enabled_) Pose(select_, primary_ ? 1.0f : 0.0f);
 }
+bool CommonButton::Attach(generated::NwLytPane *to) {
+    auto *root = Ready() ? layout_.Node()->root : nullptr;
+    if (!root || !to || root->parent) return false;
+    reinterpret_cast<generated::nwlyt_Pane_AppendChild_t>(generated::nwlyt_Pane_AppendChild_addr)(int(reinterpret_cast<std::uintptr_t>(to)), int(reinterpret_cast<std::uintptr_t>(root)));
+    attached_ = shown_ = true;
+    in_.Bind(layout_, Whole, in_.Last()); // 出入りは、付けた先の動きに任せる
+    in_.Apply();
+    in_.Unbind();
+    return true;
+}
 void CommonButton::Show(bool shown) {
     if (!Ready() || shown_ == shown) return;
     shown_ = shown;
@@ -74,12 +84,20 @@ void CommonButton::Decide() {
 void CommonButton::Step() {
     if (!Ready()) return;
     for (auto *anim : {&in_, &out_, &touch_ok_, &select_ok_}) {
-        if (!anim->Bound() || anim->Step()) continue;
+        if (!anim->Bound()) continue;
+        const bool moving = anim->Step();
+        if (attached_) anim->Apply(); // 自分では載せないので、値をここで書く
+        if (moving) continue;
         anim->Unbind(); // 値は残る
         if (anim == &select_ok_) Look();
     }
 }
 void CommonButton::Reset() {
+    if (attached_) {
+        auto *root = layout_.Node()->root;
+        reinterpret_cast<generated::nwlyt_Pane_RemoveChild_t>(generated::nwlyt_Pane_RemoveChild_addr)(int(reinterpret_cast<std::uintptr_t>(root->parent)), int(reinterpret_cast<std::uintptr_t>(root)));
+    }
+    attached_ = false;
     for (auto *anim : {&in_, &out_, &ng_, &select_, &select_ok_, &touch_, &touch_ok_}) anim->Reset();
     layout_.Reset();
     text_.clear();

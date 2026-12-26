@@ -16,6 +16,7 @@ inline constexpr std::uint32_t CarryStep = 0x01000405;  // 行き先が変わっ
 inline constexpr std::uint32_t KeySelectAll = 0x010003E0, KeyMove = 0x010003DA;
 // 共通のボタンやタブを決めた・やめた（ゲームの選択肢と同じ音）。
 inline constexpr std::uint32_t Decide = 0x0100038E, Cancel = 0x01000392;
+inline constexpr std::uint32_t DialogOpen = 0x010003C0; // 確認の窓が開いた
 inline constexpr std::uint32_t TabOpen = 0x010003F2; // 下画面のメニューのタブを開いた
 // スクロールバー: つまみを掴んだ・溝に触れた・矢印（+1 は押し続けの 2 回目から）。
 inline constexpr std::uint32_t ScrollGrab = 0x010003A4, ScrollTrack = 0x010003A7, ScrollUp = 0x010003A8, ScrollDown = 0x010003AA;

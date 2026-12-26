@@ -21,7 +21,7 @@ def sections(data):
 
 
 def test_layouts_are_well_formed():
-    for data in (layout.main_layout(), layout.ask_layout()):
+    for data in (layout.main_layout(),):
         parts = sections(data)
         tags = [tag for tag, _ in parts]
         assert tags[:5] == [b'lyt1', b'txl1', b'fnl1', b'mat1', b'pan1'] and tags[-1] == b'grp1'
