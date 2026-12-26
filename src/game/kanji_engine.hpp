@@ -7,13 +7,13 @@
 // ここは領域の中身の計算だけ。ファイル・確保・スレッドは kanji_service が持つ。
 namespace gohan::game::kanji {
 inline constexpr std::uint32_t DictionaryBytes = 2045891, SourceBytes = 471668, CodeBytes = 770048;
-// 領域の並び: 辞書 / 展開したコード / 文脈 / エンジンのスタック / 圧縮されたコード / 結果。
+// 領域の並び: 辞書 / 展開したコード / 文脈 / エンジンのスタック / 結果。圧縮されたコードは展開が済めば要らないので、後で使う文脈の場所に読む。
 inline constexpr std::uint32_t ImageOffset = 0x200000, ImageBytes = 0xC6000;
 inline constexpr std::uint32_t ContextOffset = ImageOffset + ImageBytes, ContextBytes = 0x100000;
 inline constexpr std::uint32_t StackOffset = ContextOffset + ContextBytes, StackBytes = 0x10000;
-inline constexpr std::uint32_t SourceOffset = StackOffset + StackBytes, SourceCapacity = 0x74000;
-inline constexpr std::uint32_t OutputOffset = SourceOffset + SourceCapacity;
-inline constexpr std::uint32_t ArenaBytes = 0x460000;
+inline constexpr std::uint32_t SourceOffset = ContextOffset, SourceCapacity = ContextBytes;
+inline constexpr std::uint32_t OutputOffset = StackOffset + StackBytes;
+inline constexpr std::uint32_t ArenaBytes = 0x3DF000;
 inline constexpr std::size_t MaxCandidates = 300, TextUnits = 56; // 1 件は 55 字まで＋終端
 
 struct Relocation { std::uint32_t site, value; };

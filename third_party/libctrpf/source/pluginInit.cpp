@@ -184,7 +184,7 @@ namespace CTRPluginFramework
 
     static void     InitHeap(void)
     {
-        u32         size = 0x100000; ///< Mostly used for Search
+        u32         size = 0xC0000; ///< Mostly used for Search (Search32 needs 0xB0000 free)
 
         // Init System::Heap
         Heap::__ctrpf_heap_size = size;

@@ -88,6 +88,7 @@ void TestArchive() {
     w.Add("own_white.bclim", {1, 2, 3});
     w.Add("grd_F_0.bclim", std::vector<std::uint8_t>(200, 7));
     const auto data = w.Build();
+    assert(data.capacity() == data.size()); // 余分に持たない
     std::uint8_t head[28];
     std::memcpy(head, data.data(), 28);
     const auto t = darc::Table(head, data.size());
