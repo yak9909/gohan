@@ -68,6 +68,10 @@ $(OBJDIR)/src/game/grass_assets.o: $(GEN)/terrain_layout.hpp
 $(GEN)/turn_layout.hpp: tools/gohan_tools/codegen/turn_layout.py tools/gohan_tools/codegen/terrain_layout.py
 	$(PYTHON) $< --out $@
 $(OBJDIR)/src/game/turn_panel.o: $(GEN)/turn_layout.hpp
+# ラジアルメニューの上画面のレイアウトと絵。
+$(GEN)/radial_layout.hpp: tools/gohan_tools/codegen/radial_layout.py tools/gohan_tools/codegen/radial_icons.py tools/gohan_tools/codegen/terrain_layout.py
+	$(PYTHON) $< --out $@
+$(OBJDIR)/src/game/radial_board.o: $(GEN)/radial_layout.hpp
 
 # サブ make 完了後に書庫の更新時刻を判定する。
 $(LIBRARY): libctrpf

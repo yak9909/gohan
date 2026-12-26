@@ -468,6 +468,15 @@ control = "folder"
 dev = true
 
 [[item.item]]
+id = "dev.radial"
+label = "ラジアルメニュー"
+desc = "上画面の真ん中に、4つのエディターを丸く並べます。スライドパッドで選びます。ホットキーを押したまま倒し、離すと開きます。短く押すと出たままになり、Aで開き、Bで閉じます。出ている間は歩けません。"
+control = "action"
+behavior = "mode"
+hotkey = "L+R"
+dev = true
+
+[[item.item]]
 id = "dev.catalog"
 label = "一覧の開閉"
 desc = "40行・追加テキスト・半速スライダーを試します。選んだ番号を通知します。"
