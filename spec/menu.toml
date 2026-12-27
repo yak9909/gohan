@@ -569,15 +569,42 @@ desc = "有志のサーバーPretendoで通信できるようにします。本�
 control = "toggle"
 behavior = "state"
 
-# 選択肢の順は game/pretendo_rules.hpp の Fix と同じ。
+# 値として持つトグル。初めから ON で、固定すると OFF も次の起動に残る。
 [[item.item.item]]
-id = "game.pretendo.fixes"
-label = "Pretendo向けの修正"
-desc = "Pretendoでそのままだと動かない所の直しを1つずつ選びます。Pretendoに接続がONの間だけ効きます。個人チャットは相手にもgohanが必要で、画面に出なくても文はつないでいるフレンド全員に渡ります。"
-control = "multiselect"
+id = "game.pretendo.guard"
+label = "掲示板の攻撃を防ぐ"
+desc = "長すぎる掲示板の書き込みが通信で届くと、ゲームのメモリが壊れ、悪用されると勝手な命令を動かされます。ONの間は、正しい長さに切ってから受け取り、防いだ時に通知します。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
 source = "setting"
-options = ["島の部屋", "フレンドの部屋", "個人チャット"]
-default = ["島の部屋", "フレンドの部屋", "個人チャット"]
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.island"
+label = "島の部屋の修正"
+desc = "Pretendoの島で、自分で作った部屋がほかの人から見つからないのを直します。部屋の種類と募集中の印を、Pretendoに合わせます。Pretendoに接続がONの間だけ効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.friends"
+label = "フレンドの部屋の修正"
+desc = "Pretendoで、フレンドの村の門が開いていても入れないのを直します。開いている部屋を18件まで調べ、フレンドの部屋を探します。混んでいると見つからない事があります。Pretendoに接続がONの間だけ効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.chat"
+label = "個人チャットの修正"
+desc = "Pretendoで、ベストフレンドの個人チャットが届かないのを直します。相手もgohanでONにする必要があります。文は画面に出ませんが、つないでいるフレンド全員の本体とサーバーにも渡ります。Pretendoに接続がONの間だけ効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
 
 # 実機で部品を試す項目。処理も GOHAN_DEV の中だけで結ぶ。
 [[item]]

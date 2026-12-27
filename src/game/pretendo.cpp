@@ -52,10 +52,10 @@ PatchSet server(NativePatchMemory(), server_words), island(NativePatchMemory(), 
 core::Signal private_chat; // 個人あてのチャットを、お知らせに乗せ替えている
 unsigned kept = AllFixes;
 
-core::Signal blocked;
+core::Signal blocked, unguarded; // unguarded: 守りを切っている
 __attribute__((noinline)) void OnReceivePost(unsigned from, const void *post, std::uint32_t size) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
-    const auto safe = SafePostBytes(size);
+    const auto safe = unguarded.Get() ? size : SafePostBytes(size);
     if (safe != size) {
         blocked.Set();
         core::trace::Mark("長すぎる掲示板", from, size);
@@ -145,7 +145,7 @@ Result Apply(bool on) {
 } // namespace
 
 void Wire() {
-    // 守りは、項目が OFF でもいつも効かせる。守りの無いままで、守りのある物のサーバーへはつながない。
+    // 守りのフックが入らない版では、つなぐ項目も使わせない。守りのある物の番号を名乗るため。
     if (guard.Wire() != Result::Ok || !VerifyNative(checks) || server.Wire() != Result::Ok ||
         island.Wire() != Result::Ok || friends.Wire() != Result::Ok) return;
     ready = join.Wire() == Result::Ok;
@@ -166,6 +166,7 @@ Result Set(bool on) {
 }
 Result Keep(unsigned fixes) {
     kept = fixes & AllFixes;
+    unguarded.Set(!(kept & PostGuard));
     return ready ? Apply(server.IsApplied()) : Result::Unsupported;
 }
 bool IsOn() { return ready && server.IsApplied(); }
