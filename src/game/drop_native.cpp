@@ -2,6 +2,7 @@
 #include "game/drop_rules.hpp"
 #include "game/field_items.hpp"
 #include "game/hook_batch.hpp"
+#include "core/trace.hpp"
 #include "game/player.hpp"
 #include <CTRPluginFramework.hpp>
 
@@ -59,6 +60,26 @@ unsigned RecordsLeft() {
 }
 bool Busy(Cell cell) { return RecordAt(cell) || reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1; }
 
+// 粒の仕組み [0x951320]+4: 粒の組の空きの数と、粒の表（292 バイトずつ。+276 が 0 なら空き）。
+constexpr std::uintptr_t ParticleRoot = 0x00951320, ThingSlots = 0x0098447C, SceneLists = 0x009C30B0;
+constexpr unsigned FreeEmitters = 2156, ParticleTable = 1060, ParticleCount = 2116, ParticleStride = 292, ParticleUsed = 276;
+constexpr unsigned ThingCount = 550, SceneListStride = 20, SceneListBytes = 8, SceneListRoom = 0x96000;
+Budget Left() {
+    Budget room;
+    const auto root = At<const std::uintptr_t>(ParticleRoot);
+    const auto system = root ? At<const std::uintptr_t>(root, 4) : 0;
+    if (!system) return room; // 空きが分からない間は始めない
+    room.emitters = At<const std::uint32_t>(system, FreeEmitters);
+    const auto table = At<const std::uintptr_t>(system, ParticleTable);
+    const auto count = At<const std::uint32_t>(system, ParticleCount);
+    for (unsigned i = 0; table && i < count; ++i) room.particles += !At<const std::uint32_t>(table, ParticleStride * i + ParticleUsed);
+    for (unsigned i = 0; i < ThingCount; ++i) room.things += At<const std::uint32_t>(ThingSlots, 4 * i) != 0;
+    const auto used = [](unsigned face) { return At<const std::uint32_t>(SceneLists, SceneListStride * face + SceneListBytes); };
+    const auto most = used(0) > used(1) ? used(0) : used(1);
+    room.commands = most < SceneListRoom ? SceneListRoom - most : 0;
+    return room;
+}
+
 struct Buried { Cell cell; unsigned wait; };
 Buried buried[RecordCount]{};
 void WatchBury(Cell cell) {
@@ -95,6 +116,7 @@ void BeginTree(const Job &job, const ItemWord &show, int room) {
         KindShake, int(Self()), &notice.from, &notice.to, &notice.show, job.tree.x, job.tree.y, room, flags, notice.unused);
 }
 
+unsigned runner_waiting();
 // 記録は、ホストに頼まずに、自分の側と相手の側へ同じ物を作る。頼むと、マスに木が無いのに木を切る、などが断られる。
 // 相手へは、この後の状態の知らせと同じ道で送るので、順番は入れ替わらない。
 bool Begin(const Job &job) {
@@ -113,6 +135,10 @@ bool Begin(const Job &job) {
     const auto actor = Actor();
     const std::uint8_t flags = info.flags | (info.flags && actor && At<const std::int16_t>(actor, ActorAngle) > 0 ? FlagSide : 0);
     const int room = Room();
+    // 止まった時の記録に残す: マス・種別と、その時の置き場の空き。
+    const auto left = Left();
+    core::trace::Mark("drop", unsigned(job.cell.x) << 24 | unsigned(job.cell.y) << 16 | unsigned(info.kind) << 8 | unsigned(job.anim), job.item.id | runner_waiting() << 16);
+    core::trace::Mark("drop room", left.emitters << 16 | left.particles, left.things << 20 | left.commands);
     if (job.method == Method::FromTree) BeginTree(job, show, room);
     if (Shared()) {
         alignas(4) const PlaceNotice notice = MakeNotice(job.method, from, to, show, flags, Self(), std::uint8_t(room), job.cell);
@@ -188,7 +214,7 @@ void Put(const Job &job) {
 }
 bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
 const Port port{
-    RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    Left, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
     [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
     [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
@@ -198,6 +224,7 @@ const Port port{
     [] { return online; },
 };
 Runner runner(port);
+unsigned runner_waiting() { return runner.Waiting(); }
 
 // 埋める動きをゲームが始められなかった時は、誰も確定させず、マスが使えなくなる。gohan が作った記録だけを見て、
 // 作ってから一度も埋める動きにならなければ、1 回だけ確定させる。
