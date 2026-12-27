@@ -22,8 +22,9 @@ Result Paint(const std::vector<Cell> &cells, unsigned value, Painted &painted);
 Result PaintAll(unsigned value, Painted &painted);
 // しばふエディター用。表の全体を、表の並びのまま読む。most は村の区画のマスだけの、地面ごとの上限（ほかは 0）。
 bool Copy(std::span<std::uint8_t, Bytes> cells, std::span<std::uint8_t, Bytes> most);
-// from と to で違うマスだけを、to の値にして見た目を変える。書く前の全体を覚える（Undo で戻せる）。
+// from と to で違うマスだけを、to の値にして見た目を変える。
 Result Store(std::span<const std::uint8_t, Bytes> from, std::span<const std::uint8_t, Bytes> to, Painted &painted);
+bool Keep(std::span<const std::uint8_t, Bytes> old); // Undo で戻る先を、この表にする
 // 直前に塗る前へ戻す。覚えた物が無いか、部屋が変わっていれば NotReady。
 Result Undo();
 void Shutdown();

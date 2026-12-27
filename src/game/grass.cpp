@@ -114,10 +114,15 @@ Result Store(std::span<const std::uint8_t, Bytes> from, std::span<const std::uin
     if (!ready) return Result::Unsupported;
     Grid grid;
     if (!Current(grid)) return Result::NotReady;
-    if (!Remember(grid)) return Result::Failed;
     for (std::size_t i = 0; i < std::size_t(Bytes); ++i) if (from[i] != to[i]) { grid.data[i] = to[i]; ++painted.cells; }
     painted.shown = Show(grid);
     return Result::Ok;
+}
+bool Keep(std::span<const std::uint8_t, Bytes> old) {
+    Grid grid;
+    if (!Current(grid) || !Remember(grid)) return false;
+    std::memcpy(before.data(), old.data(), Bytes);
+    return true;
 }
 Result Undo() {
     if (!ready) return Result::Unsupported;

@@ -55,14 +55,16 @@ class Session {
         if (pressed & cancel) return Event::Closed;
         if (trigger_ && (pad.buttons & trigger_) != trigger_) { // 離した
             trigger_ = 0;
-            if (selected_ >= 0) return Event::Decided; // 離すのと同時に指が戻っても外れないように、前のフレームの物を使う
+            // 歩きながら短く押した時は、倒していた向きのボタンを開かずに、出したままにする。
+            if (selected_ >= 0 && (steered_ || frames_ > TapFrames)) return Event::Decided; // 離すのと同時に指が戻っても外れないように、前のフレームの物を使う
             if (frames_ > TapFrames) return Event::Closed;
         }
         if ((pressed & decide) && selected_ >= 0) return Event::Decided;
-        if (pad.x * pad.x + pad.y * pad.y < Neutral * Neutral) armed_ = true;
-        cursor_ = armed_ ? Aim(pad.x, pad.y) : Point{}; // 歩きながら出した時は、一度戻すまで動かさない
+        if (pad.x * pad.x + pad.y * pad.y < Neutral * Neutral) steered_ = true;
+        cursor_ = Aim(pad.x, pad.y);
         const int next = Pick(cursor_, count, selected_);
         if (next == selected_) return Event::None;
+        if (selected_ >= 0) steered_ = true;
         selected_ = next;
         return next >= 0 ? Event::Moved : Event::None;
     }
@@ -72,6 +74,6 @@ class Session {
     unsigned frames_ = 0;
     int selected_ = -1;
     Point cursor_;
-    bool armed_ = false;
+    bool steered_ = false; // 出してから、スライドパッドを戻したか、別のボタンへ動かした
 };
 } // namespace gohan::features::radial
