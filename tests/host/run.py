@@ -103,7 +103,9 @@ def main() -> int:
     hidden_exe = build_exe(['tests/host/test_hidden_icons.cpp', 'src/game/hidden_icon_archive.cpp',
                            'src/game/hidden_icons.cpp', 'src/game/lyt/icon_cache.cpp'], 'test_hidden_icons')
     executions.append([str(hidden_exe)])
-    hidden_arc = root / 'out/sdmc/luma/plugins/gohan/common/hidden_item_icons.arc'
+    sys.path.insert(0, str(root / 'tools'))
+    from gohan_tools.output import primary
+    hidden_arc = primary(root) / 'out/sdmc/luma/plugins/gohan/common/hidden_item_icons.arc'
     if hidden_arc.is_file():
         executions.append([str(hidden_exe), str(hidden_arc)])
     run(['tests/host/test_jobs_files.cpp', 'src/core/jobs.cpp', 'src/core/files.cpp', 'src/core/frame.cpp'], 'test_jobs_files')
