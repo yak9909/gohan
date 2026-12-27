@@ -2,6 +2,7 @@
 #include "core/frame.hpp"
 #include "game/drop.hpp"
 #include "game/hook_batch.hpp"
+#include "game/particle_guard.hpp"
 #include "menu/engine.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
@@ -49,12 +50,14 @@ menu::Result SetAuto(bool on) {
 bool IsAuto() { return automatic; }
 menu::Result SetOverlap(bool on) { return ready && game::drop::SetOverlap(on) ? menu::Result::Ok : menu::Result::Unsupported; }
 bool Wire() {
+    game::particle_guard::Wire(); // 続けて置くと、粒の演出が増える。使えない版では、守りが無いだけ
     ready = game::drop::Wire();
     if (!ready) return true; // 項目は残し、使った時に理由を出す
     const auto added = core::frame::Global().Add(Step, 57).result;
     if (added == core::frame::Result::Queued || added == core::frame::Result::Unchanged) return true;
     game::PausedGame pause;
     game::drop::Shutdown();
+    game::particle_guard::Shutdown();
     ready = false;
     return false;
 }
@@ -62,6 +65,7 @@ void Shutdown() {
     game::PausedGame pause;
     core::frame::Global().Remove(Step);
     game::drop::Shutdown();
+    game::particle_guard::Shutdown();
     ready = false;
 }
 void Method(menu::s32 value) { game::drop::SetMethod(value); }
