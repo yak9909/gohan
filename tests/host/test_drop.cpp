@@ -9,14 +9,15 @@ namespace {
 std::string log;
 unsigned left = 32;
 std::uint8_t state = StateIdle;
-bool pending = false, pockets = false, shared = false, start_ok = true, busy = false, busy_own = false;
+bool pending = false, pockets = false, shared = false, start_ok = true, busy = false, busy_own = false, tree_ok = true;
+Cell confirmed{}, told{}, animated{};
 Online online = Online::Effect;
 const Port port{
-    [] { return left; }, [](Cell cell) { return busy || (busy_own && cell.x == 10); }, [](const Job &) { log += 'B'; return true; }, [](Cell) { log += 'C'; },
-    [](Anim anim, const Job &) { if (!start_ok) return false; log += 'A'; state = StateOf(anim); pending = true; return true; },
-    [](Cell) { log += 'T'; }, [](const Job &) { log += 'S'; }, [](const Job &) { log += 'P'; }, [] { return state; }, [] { return pending; },
+    [] { return left; }, [](Job &job) { job.tree = {10, 30}; return tree_ok; }, [](Cell cell) { return busy || (busy_own && cell.x == 10); }, [](const Job &) { log += 'B'; return true; }, [](Cell cell) { log += 'C'; confirmed = cell; },
+    [](Anim anim, const Job &job) { if (!start_ok) return false; animated = job.Target(); log += 'A'; state = StateOf(anim); pending = true; return true; },
+    [](Cell cell) { log += 'T'; told = cell; }, [](const Job &) { log += 'S'; }, [](const Job &) { log += 'P'; }, [] { return state; }, [] { return pending; },
     [] { log += 'I'; state = StateIdle; }, [] { return pockets; }, [] { log += 'M'; state = StatePockets; }, [] { return Cell{10, 30}; }, [] { log += 'D'; }, [] { return shared; }, [] { return online; }};
-void Reset() { log.clear(); left = 32; state = StateIdle; pending = pockets = shared = busy = busy_own = false; start_ok = true; online = Online::Effect; }
+void Reset() { log.clear(); left = 32; state = StateIdle; pending = pockets = shared = busy = busy_own = false; start_ok = tree_ok = true; online = Online::Effect; }
 Job Make(Method method, Anim anim, int x = 20) { return {{x, 30}, {0x2001, 0}, method, anim, 0}; }
 void Steps(Runner &r, unsigned n) { while (n--) r.Step(0); }
 } // namespace
@@ -120,6 +121,19 @@ int main() {
     // 木を切るのは、打数の表がある村の内側だけ。
     assert(Allowed(Method::Chop, {16, 16}) && Allowed(Method::Chop, {95, 79}) && !Allowed(Method::Chop, {15, 40}) && !Allowed(Method::Chop, {96, 40}));
     assert(!Allowed(Method::Chop, {40, 10}) && !Allowed(Method::Chop, {40, 90}) && Allowed(Method::Shake, {5, 5}));
+
+    // 木から落とす: 確定させるのは、置くマスでなく木のマス。落ちる先は 3 マスまで。
+    assert(FallTo({20, 30}, {21, 29}) == (5 | 3 << 4) && FallTo({20, 30}, {17, 33}) == (1 | 7 << 4) && !FallTo({20, 30}, {20, 30}) && !FallTo({20, 30}, {24, 30}));
+    shared = true;
+    assert(r.Now(Make(Method::FromTree, Anim::None)) && log == "BCT" && confirmed.x == 10 && told.x == 10); Reset();
+    assert(r.Now(Make(Method::FromTree, Anim::Match)) && log == "BA" && state == 0x6B && animated.x == 10);
+    pending = false; state = StateIdle; Steps(r, 1); Reset();
+    tree_ok = false; assert(!r.Now(Make(Method::FromTree, Anim::None)) && log.empty());
+    assert(r.Add(Make(Method::FromTree, Anim::None)) && r.Add(Make(Method::FromTree, Anim::None, 21)));
+    Steps(r, Runner::StuckLimit); assert(log.empty()); Steps(r, 1); assert(log == "P"); tree_ok = true; Steps(r, 1); assert(log == "PBC"); Reset();
+    const auto tree = MakeTreeNotice({0x2001, 0}, {0x2100, 0}, FlagDropsItem, 0x35, 1, 0, {10, 30});
+    std::memcpy(raw, &tree, sizeof(raw));
+    assert(raw[0] == 0x71 && raw[5] == 0x20 && raw[9] == 0x21 && raw[12] == (0x09 << 2 | 1) && raw[14] == 8 && raw[15] == 0x35 && raw[19] == 10);
 
     // 列: 1 コマの数、取り消し、場所を移った時、ふさがったマス。
     for (int i = 0; i < 10; ++i) assert(r.Add(Make(Method::Rock, Anim::None, 20 + i)));
