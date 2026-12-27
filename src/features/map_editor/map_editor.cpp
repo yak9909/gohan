@@ -116,18 +116,21 @@ class EditorWorld final : public World {
     // 配置: 空きのマスにだけ置く。
     void Place(int x, int y) override {
         std::uint32_t value;
-        if (!ReadCell(x, y, value) || !rules::IsEmpty(value)) return;
+        const bool waiting = Planned(x, y, value) || game::drop::Planned(x, y, value);
+        if (!waiting && !items::Read(x, y, value)) return;
+        const bool full = !rules::IsEmpty(value);
+        if (full && (waiting || !game::drop::Overlap())) return; // 物のあるマスには、「重ねて置ける」の時だけ置く
         std::uint16_t id;
         if (!PlaceItem(id)) {
             if (!no_item_told) { no_item_told = true; Notify("配置するアイテムをメニューかスポイトで選んでください", true); }
             return;
         }
-        if (rules::IsEmpty(id)) { // 空を置いても何も変わらない。演出を始めると、ゲームが止まる
-            if (!no_item_told) { no_item_told = true; Notify("7FFE は空のアイテムです。消す時は「削除」を使ってください", true); }
-            return;
-        }
-        if (PlaceByVillager(x, y, id) || game::drop::Place(x, y, id)) return;
-        if (items::Place(x, y, id)) game::field_share::Placed(x, y, id);
+        const bool nothing = rules::IsEmpty(id); // 空（7FFE）は、演出を出してマスを空にする
+        if (!nothing && !full && PlaceByVillager(x, y, id)) return;
+        if (game::drop::Place(x, y, id)) return;
+        if (nothing) { if (full) Erase(x, y); }
+        else if (full) { if (value != id) Put(x, y, id); }
+        else if (items::Place(x, y, id)) game::field_share::Placed(x, y, id);
     }
     void Erase(int x, int y) override {
         Unplan(x, y);

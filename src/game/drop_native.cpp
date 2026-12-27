@@ -16,10 +16,11 @@ template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { retur
 constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
 constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
 constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PlayBury = 0x005C24A8, ToPlanted = 0x00767200;
-constexpr std::uintptr_t SendPacket = 0x00623F80, ActingPlayer = 0x005C3154;
+constexpr std::uintptr_t SendPacket = 0x00623F80;
+constexpr std::uintptr_t StartRecord = 0x005A0C2C, BreakRock = 0x005A155C, RockThrow = 0x005A1640, HoleClosed = 0x005956B8, CloseHole = 0x005A0FC0, ShrinkAt = 0x005996F8;
 constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
 constexpr std::uintptr_t Records = 0x009AE244;
-constexpr unsigned RecordCount = 32, RecordStride = 22, RecordItem = 4, RecordPlayer = 13, RecordKind = 16, RecordState = 17;
+constexpr unsigned RecordCount = 32, RecordStride = 22, RecordItem = 4, RecordShow = 8, RecordFlags = 12, RecordPlayer = 13, RecordX = 14, RecordY = 15, RecordKind = 16, RecordState = 17;
 constexpr unsigned ActorPosition = 0x14, ActorAngle = 0x2E, ActorFlags = 0x171, ActorState = 0x1A9, ActorPacket = 2236;
 constexpr unsigned SaveHeldTool = 38;
 constexpr unsigned Outdoor = 4, KindPockets = 7, Everyone = 4;
@@ -28,7 +29,7 @@ constexpr int GameKind = 0x0A, HandleOnly = 0x10; // 0x10: 頼みの枠だけを
 constexpr CodeCheck Checks[] = {
     {Poll, 32, 0xA2BF4D55}, {RequestPlace, 32, 0x3499F201}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51},
     {ApplyRecord, 32, 0xCD8BBCE6}, {CancelRecord, 32, 0x85D3E93A},{Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
-    {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
+    {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ShrinkAt, 32, 0x4AB63315},
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
     {Item_GetFieldObjDef_addr, 32, 0xBE22452C}, {0x005992D4, 32, 0x1AC41510}, // モデルがあるかを調べる
@@ -37,7 +38,6 @@ constexpr CodeCheck Checks[] = {
 bool ready = false;
 Method method = Method::Game;
 Anim anim = Anim::None;
-Online online = Online::Effect;
 bool unlimited = false;
 
 // マスの値・頼みの枠の品など、別の型で持っている同じ 4 バイトを品にする。
@@ -103,6 +103,93 @@ __attribute__((noinline)) int OnPlayBury(int x, int y, int pockets, const ItemWo
     return quiet_bury ? 0 : context.OriginalFunction<int>(x, y, pockets, item);
 }
 
+ItemWord ItemOf(const std::uint8_t *record, unsigned offset) {
+    ItemWord item;
+    std::memcpy(&item, record + offset, sizeof(item));
+    return item;
+}
+// 空を置く記録の後始末。ふつうは、置く物の絵が消える時にゲームが記録を終わらせる。空には絵が無いので、gohan が終わらせる。
+struct Ending { Cell cell; unsigned wait; };
+Ending endings[RecordCount]{};
+void EndLater(Cell cell, unsigned frames) {
+    Ending *free = nullptr;
+    for (auto &one : endings) {
+        if (one.wait && one.cell.x == cell.x && one.cell.y == cell.y) { free = &one; break; }
+        if (!one.wait && !free) free = &one;
+    }
+    if (free) *free = {cell, frames};
+}
+void StepEndings() {
+    for (auto &one : endings)
+        if (one.wait && --one.wait == 0)
+            if (const auto *record = RecordAt(one.cell); record && IsEmpty(ItemOf(record, RecordItem)))
+                reinterpret_cast<int (*)(int, int, int)>(CancelRecord)(one.cell.x, one.cell.y, Room());
+}
+Cell CellOf(const std::uint8_t *record) { return {record[RecordX], record[RecordY]}; }
+// 記録ができた時に、自分で始まる種別（落とす・埋める・植える・はる）。相手から届いた記録もここを通る。
+__attribute__((noinline)) int OnStartRecord(std::uint8_t *record) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    const auto kind = record[RecordKind];
+    const bool throws = kind == 0x0A || kind == 0x22 || kind == 0x0B, grows = kind == 0x0C || kind == 0x0D;
+    if (!ready || record[RecordState] != 1 || !IsOutdoor() || (!throws && !grows) || !IsEmpty(ItemOf(record, throws ? RecordShow : RecordItem)))
+        return context.OriginalFunction<int>(record);
+    record[RecordState] = 2;
+    if (kind != 0x0B) EndLater(CellOf(record), 2);
+    else if (record[RecordPlayer] == Self() && !quiet_bury) {
+        alignas(4) const ItemWord show = ItemOf(record, RecordShow);
+        reinterpret_cast<int (*)(int, int, int, const ItemWord *)>(PlayBury)(record[RecordX], record[RecordY],
+            reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0), &show);
+    }
+    return 2;
+}
+// 岩が砕けた後、品が飛び出す。空なら、破片だけにする（飛び出させる 1 語を、その間だけ止める）。
+const PatchWord rock_words[] = {{RockThrow, 0xE320F000, 0xB637C91F}};
+PatchSet rock_patch(NativePatchMemory(), rock_words);
+__attribute__((noinline)) int OnBreakRock(const std::uint8_t *record) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    if (!ready || !IsEmpty(ItemOf(record, RecordItem))) return context.OriginalFunction<int>(record);
+    const Cell cell = CellOf(record);
+    if (rock_patch.Set(true) == Result::Ok) context.OriginalFunction<int>(record);
+    rock_patch.Set(false);
+    EndLater(cell, 2);
+    return 1;
+}
+// 「埋める」の穴が閉じた後、品が出る。空なら出さない。
+__attribute__((noinline)) int OnHoleClosed(int x, int y) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    if (const auto *record = ready ? RecordAt({x, y}) : nullptr; record && record[RecordKind] == 0x0B && IsEmpty(ItemOf(record, RecordItem))) {
+        EndLater({x, y}, 2);
+        return 1;
+    }
+    return context.OriginalFunction<int>(x, y);
+}
+// 「足で埋める」: ゲームは、木や花などのほかは、いつも穴の絵を縮ませる。マスに品があれば、その品の絵を縮ませる。
+__attribute__((noinline)) int OnCloseHole(std::uint8_t *record, int way, int look) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    alignas(4) const ItemWord from = ItemOf(record, 0);
+    if (!ready || record[RecordKind] != InfoOf(Method::Foot).kind || (from.id & 0x7FFF) <= 0xFD || IsEmpty(from) || !IsOutdoor() || !field_items::HasModel(from.id))
+        return context.OriginalFunction<int>(record, way, look);
+    const Cell cell = CellOf(record);
+    if (!reinterpret_cast<int (*)(const ItemWord *, int, int, int, int)>(ShrinkAt)(&from, cell.x, cell.y, way ? 2 : 0, look)) return 0;
+    alignas(4) const ItemWord empty;
+    reinterpret_cast<void *(*)(int, int, int, int, const ItemWord *)>(Field_SetItemAt_addr)(cell.x, cell.y, record[RecordFlags] & 1, Room(), &empty);
+    reinterpret_cast<void (*)(int, int, int, int)>(Field_MarkDirty_addr)(cell.x, cell.y, 0, 0);
+    return 1;
+}
+// 木が倒れた後に残る物が空だと、ゲームは代わりの花を出す。演出の間だけの物なので、地面の下へ沈めて見せない。
+void HideStump() {
+    constexpr unsigned Actors = 13720, ActorNext = 8, ActorX = 40, ActorY = 44, ActorHeight = 68;
+    constexpr std::uintptr_t Timer = 0x00901F4C;
+    const auto scene = At<const std::uintptr_t>(g_FgobjProc_addr);
+    for (unsigned i = 0; scene && i < RecordCount; ++i) {
+        const auto *record = reinterpret_cast<const std::uint8_t *>(Records + RecordStride * i);
+        if (!record[RecordState] || record[RecordKind] != InfoOf(Method::Chop).kind || !IsEmpty(ItemOf(record, RecordItem))) continue;
+        for (auto one = At<const std::uintptr_t>(scene, Actors); one; one = At<const std::uintptr_t>(one, ActorNext))
+            if (At<const std::uintptr_t>(one) == Timer && At<const int>(one, ActorX) == record[RecordX] && At<const int>(one, ActorY) == record[RecordY])
+                At<float>(one, ActorHeight) = -4096.0f;
+    }
+}
+
 Cell Own() {
     unsigned x, y;
     return player::WorldGrid(x, y) ? Cell{int(x), int(y)} : Cell{-1, -1};
@@ -126,7 +213,7 @@ void BeginTree(const Job &job, const ItemWord &show, int room) {
     alignas(4) ItemWord under;
     if (std::uint32_t now; job.room == 0 && field_items::Read(job.tree.x, job.tree.y, now)) under = ToItem(now);
     const std::uint8_t flags = FlagDropsItem | (job.cell.x > job.tree.x ? FlagSide : 0);
-    alignas(4) const PlaceNotice notice = MakeTreeNotice(under, show, flags, FallTo(job.tree, job.cell), Self(), std::uint8_t(room), job.tree);
+    alignas(4) const PlaceNotice notice = MakeTreeNotice(under, show, flags, IsEmpty(job.item) ? std::uint8_t(0) : FallTo(job.tree, job.cell), Self(), std::uint8_t(room), job.tree);
     if (Shared()) reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
     else reinterpret_cast<int (*)(int, int, int, int, int)>(Lock)(KindShake, job.tree.x, job.tree.y, room, 1);
     reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
@@ -143,9 +230,10 @@ bool Begin(const Job &job) {
         if (!field_items::Read(job.cell.x, job.cell.y, now)) return false;
         from = ToItem(now);
     }
+    const ItemWord before = from;
     if (info.tree) from = {Tree, 0};
     // 「埋める」でも、品に「埋まっている」印は付けない。穴が閉じた後に、品がそのまま出る。
-    if (job.method == Method::Plant) {
+    if (job.method == Method::Plant && !IsEmpty(job.item)) {
         alignas(4) ItemWord planted;
         if (reinterpret_cast<int (*)(const ItemWord *, ItemWord *)>(ToPlanted)(&job.item, &planted)) to = planted;
     }
@@ -157,7 +245,11 @@ bool Begin(const Job &job) {
     core::trace::Mark("drop", unsigned(job.cell.x) << 24 | unsigned(job.cell.y) << 16 | unsigned(info.kind) << 8 | unsigned(job.anim), job.item.id | runner_waiting() << 16);
     core::trace::Mark("drop room", left.emitters << 16 | left.particles, left.things << 20 | left.commands);
     if (job.method == Method::FromTree) BeginTree(job, show, room);
-    if (Shared()) {
+    if (Shared() && IsEmpty(job.item) && ShowsItem(job.method)) {
+        std::uint32_t value;
+        std::memcpy(&value, &before, sizeof(value));
+        if (job.room == 0 && !IsEmpty(before)) field_share::Erased(job.cell.x, job.cell.y, value);
+    } else if (Shared()) {
         alignas(4) const PlaceNotice notice = MakeNotice(job.method, from, to, show, flags, Self(), std::uint8_t(room), job.cell);
         reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
     } else {
@@ -170,14 +262,10 @@ bool Begin(const Job &job) {
         info.kind, int(Self()), &from, &to, &show, job.cell.x, job.cell.y, room, flags, nullptr);
     quiet_bury = false;
     if (job.method == Method::Bury) WatchBury(job.cell, quiet);
+    if (job.method == Method::FromTree && IsEmpty(job.item)) EndLater(job.cell, 45); // 木からは何も落ちない
     return true;
 }
 void ConfirmAt(Cell cell) { reinterpret_cast<int (*)(int, int, int)>(Confirm)(0, cell.x, cell.y); }
-void SetCell(Cell cell, ItemWord item) {
-    alignas(4) const ItemWord word = item;
-    reinterpret_cast<void *(*)(int, int, int, int, const ItemWord *)>(Field_SetItemAt_addr)(cell.x, cell.y, 0, Room(), &word);
-    reinterpret_cast<void (*)(int, int, int, int)>(Field_MarkDirty_addr)(cell.x, cell.y, 0, 0);
-}
 // 「穴から出る」は、抜ける時に、自分の知らせに残っている位置のマスを確定させる。記録の無い、村の角のマスにしておく。
 void Detach() {
     const auto actor = Actor();
@@ -219,14 +307,11 @@ void Tell(Cell cell) {
     CALL(vc_SENDPACKETFUNC)(char(Self()), &dig);
     CALL(vc_SENDPACKETFUNC)(char(Self()), &back);
 }
-void Swap(const Job &job) {
-    SetCell(job.cell, job.item);
-    // 置いた人がその場にいない知らせだと、相手のゲームは演出なしで品だけを入れる。4 人そろっていれば「大きくなって出る」。
-    unsigned who = Self();
-    for (int i = 3; i >= 0; --i) if (!reinterpret_cast<std::uintptr_t (*)(int, int)>(ActingPlayer)(i, 1)) { who = unsigned(i); break; }
-    alignas(4) const PlaceNotice notice = villager::MakePlace(job.item, who, std::uint8_t(Room()), job.cell);
-    reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
-}
+// 物を重ねて置く。置くマスを選ぶ時と、頼まれた後の 2 か所で、マスが空かを見ている。両方を外す。
+constexpr std::uint32_t AlwaysAllowed = 0x0059FA58; // 種別ごとの判定の表に入れる、いつも通る行き先
+const PatchWord overlap_words[] = {{0x00165510, 0xE1A00000, 0xDB4EE75C}, {0x0059F8B0, AlwaysAllowed, 0x446C110A}, {0x0059F8B4, AlwaysAllowed, 0xB447E9AB},
+                                   {0x0059F8B8, AlwaysAllowed, 0x446C110A}, {0x0059F8BC, AlwaysAllowed, 0x446C110A}};
+PatchSet overlap_patch(NativePatchMemory(), overlap_words);
 // マスを直に書き替える前に、そこの記録を終わらせる。書き替えると、ゲームは動いている物を消すが、記録は残してしまう。
 bool Settle(Cell cell) {
     const auto *record = RecordAt(cell);
@@ -238,19 +323,22 @@ void Put(const Job &job) {
     if (job.room == Room()) Settle(job.cell);
     std::uint32_t now, value;
     std::memcpy(&value, &job.item, sizeof(value));
-    if (job.room == 0 && field_items::Read(job.cell.x, job.cell.y, now) && (now & 0x7FFF) == 0x7FFE && field_items::Put(job.cell.x, job.cell.y, value))
-        field_share::Placed(job.cell.x, job.cell.y, value);
+    if (job.room != 0 || !field_items::Read(job.cell.x, job.cell.y, now)) return;
+    const bool full = !IsEmpty(ToItem(now));
+    if (full && !overlap_patch.IsApplied()) return;
+    if (IsEmpty(job.item)) {
+        if (full && field_items::Erase(job.cell.x, job.cell.y)) field_share::Erased(job.cell.x, job.cell.y, now);
+    } else if (field_items::Put(job.cell.x, job.cell.y, value)) field_share::Placed(job.cell.x, job.cell.y, value);
 }
 bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
 const Port port{
-    [] { return field_share::Busy() ? Budget{} : unlimited ? Budget{~0u, ~0u, ~0u, ~0u, ~0u} : Left(); }, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    [] { return field_share::Busy() ? Budget{} : unlimited ? Budget{~0u, ~0u, ~0u, ~0u, ~0u} : Left(); }, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Put,
     [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
     [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
     PocketsOpen,
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t)>(LookPockets)(actor); },
     Own, Detach, Shared,
-    [] { return online; },
 };
 Runner runner(port);
 unsigned runner_waiting() { return runner.Waiting(); }
@@ -277,10 +365,11 @@ void StepBury() {
 // 呼び手（持ち物の画面）は、枠の番号を受け取り、「通った」になるのを待って品を減らす。
 const PatchWord kind_words[] = {{DropKindWord, 0xE3A00000u | HandleOnly, 0xD9FD3053}};
 PatchSet kind_patch(NativePatchMemory(), kind_words);
-bool Changed() { return method != Method::Game || anim != Anim::None; }
+// 通信中に重ねて置く時は、「ふつう」でも自分で記録を作る。ホストに頼むと、マスが空でないので断られる。
+bool Changed() { return method != Method::Game || anim != Anim::None || (overlap_patch.IsApplied() && Shared()); }
 __attribute__((noinline)) int OnDrop(const ItemWord *item) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
-    if (ready && item && IsOutdoor() && !field_items::HasModel(item->id)) return -1; // 置ける所が無い時と同じ返事
+    if (ready && item && !IsEmpty(*item) && IsOutdoor() && !field_items::HasModel(item->id)) return -1; // 置ける所が無い時と同じ返事
     const int slot = context.OriginalFunction<int>(item);
     if (slot < 0 || slot >= 4 || !kind_patch.IsApplied()) return slot;
     auto &data = reinterpret_cast<DropData *>(g_DropDataTable_addr)[slot];
@@ -293,12 +382,16 @@ __attribute__((noinline)) int OnDrop(const ItemWord *item) {
     data.DropType = 0;
     data.State = 0;
     // 前の品がまだ飛んでいるか、アニメの後に置くのを待っているマス。頼み直すと、前の品が消える。
-    if (ItemWord before; Busy(job.cell) || runner.Taken(job.cell) || runner.Planned(job.cell, before)) return -1;
+    if (ItemWord before; IsEmpty(job.item) || Busy(job.cell) || runner.Taken(job.cell) || runner.Planned(job.cell, before)) return -1;
     return reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(RequestPlace)(
         GameKind, &from, &place, &show, job.cell.x, job.cell.y, inside, 0, 0, 0, 0);
 }
 const HookSpec hooks[] = {{{DropItem, 32, 0x2EB9A533}, reinterpret_cast<std::uintptr_t>(OnDrop), HookKind::Mitm},
-                          {{PlayBury, 32, 0x7DFD1164}, reinterpret_cast<std::uintptr_t>(OnPlayBury), HookKind::Mitm}};
+                          {{PlayBury, 32, 0x7DFD1164}, reinterpret_cast<std::uintptr_t>(OnPlayBury), HookKind::Mitm},
+                          {{StartRecord, 32, 0xAF9A2825}, reinterpret_cast<std::uintptr_t>(OnStartRecord), HookKind::Mitm},
+                          {{BreakRock, 32, 0xED010281}, reinterpret_cast<std::uintptr_t>(OnBreakRock), HookKind::Mitm},
+                          {{HoleClosed, 32, 0xE65FD6CF}, reinterpret_cast<std::uintptr_t>(OnHoleClosed), HookKind::Mitm},
+                          {{CloseHole, 32, 0x084D032A}, reinterpret_cast<std::uintptr_t>(OnCloseHole), HookKind::Mitm}};
 HookBatch batch(NativeHookBackend(), hooks);
 
 // 「ドロップする」で頼んだ枠。返事を最後まで見ないと、枠が埋まったままになる。
@@ -313,7 +406,8 @@ void StepSlots() {
 bool Wire() {
     ready = false;
     if (!VerifyNative(Checks) || batch.Wire() != Result::Ok) return false;
-    if (kind_patch.Wire() != Result::Ok) { batch.Shutdown(); return false; }
+    if (kind_patch.Wire() != Result::Ok || rock_patch.Wire() != Result::Ok) { kind_patch.Shutdown(); batch.Shutdown(); return false; }
+    overlap_patch.Wire(); // 使えなければ、重ねて置く項目だけが使えない
     field_share::Wire(); // 照合できなければ、伝えないだけ
     ready = true;
     return true;
@@ -324,6 +418,8 @@ void Shutdown() {
     ready = false;
     kind_patch.Shutdown(); // 種別を戻してから、受け取る側を外す
     batch.Shutdown();
+    rock_patch.Shutdown();
+    overlap_patch.Shutdown();
 }
 void Step() {
     if (!ready) return;
@@ -332,26 +428,33 @@ void Step() {
     field_share::Step();
     if (!Actor()) return;
     runner.Step(Room());
-    if (IsOutdoor()) StepBury();
+    if (!IsOutdoor()) return;
+    StepBury();
+    StepEndings();
+    HideStump();
 }
 void SetMethod(int value) { method = value >= 0 && value < int(Method::Count) ? Method(value) : Method::Game; }
 void SetAnim(int value) { anim = value >= 0 && value < int(Anim::Count) ? Anim(value) : Anim::None; }
 void SetUnlimited(bool on) { unlimited = on; }
 bool Unlimited() { return unlimited; }
-void SetOnline(int value) { online = value == int(Online::Swap) ? Online::Swap : Online::Effect; }
-bool Droppable(std::uint16_t item) { return !ready || !IsOutdoor() || field_items::HasModel(item); }
+bool SetOverlap(bool on) { return overlap_patch.Set(on) == Result::Ok; }
+bool Overlap() { return overlap_patch.IsApplied(); }
+bool Droppable(std::uint16_t item) { return !ready || !IsOutdoor() || IsEmpty({item, 0}) || field_items::HasModel(item); }
 bool AtFeet(std::uint16_t item) {
     if (!ready || !Actor() || !IsOutdoor()) return false;
     alignas(4) const ItemWord word{item, 0};
+    if (IsEmpty(word) && !kind_patch.IsApplied() && kind_patch.Set(true) != Result::Ok) return false; // 空は、ゲームにそのまま頼むと止まる
     const int slot = reinterpret_cast<int (*)(const ItemWord *)>(DropItem)(&word); // 上の OnDrop を通る
     if (slot < 0 || slot >= 4) return false;
     mine[slot] = true;
     return true;
 }
+bool Auto(std::uint16_t item) { return ready && !runner.Animating() && Enough(port.room()) && AtFeet(item); }
 bool Place(int x, int y, std::uint16_t item) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
     if (method == Method::FromTree && !FallTo(Own(), {x, y})) return false; // 遠いマス・足元には落とせない
-    if (!field_items::HasModel(item)) return false; // 演出は出せない。演出なしで入れる
+    if (!IsEmpty({item, 0}) && !field_items::HasModel(item)) return false; // 演出は出せない。演出なしで入れる
+    if (ItemWord asked; runner.Planned({x, y}, asked) && asked.id == item) return true;
     std::uint32_t value;
     // 木を出しているだけのマスは、記録の「置く物」が空なので、まだ置いていない。
     if (Planned(x, y, value) && (value & 0x7FFF) != ItemWord{}.id) return true;
