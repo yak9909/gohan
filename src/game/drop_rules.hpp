@@ -80,6 +80,12 @@ constexpr std::uint8_t FallTo(Cell tree, Cell target) {
     return std::uint8_t((dx + 4) | (dy + 4) << 4);
 }
 
+constexpr bool WithinReach(Cell a, Cell b) { return (a.x == b.x && a.y == b.y) || FallTo(a, b); }
+// 木を出すマスの選び方。小さいほどよい。木が揺れ終わるまで、そのマスには置けないので、これから置くマスを避ける。
+// later: 列で待っている品の行き先。feet: 足元へ落とす時に、ゲームが選ぶかもしれないマス（周りの 3×3）。empty: まだ何も無い。
+constexpr int TreeRings = 2; // 自分から 2 マスまで。3×3 の外にも出せるので、足元へ落とす時に行き先をふさがない
+constexpr int TreeCost(bool later, bool feet, bool empty) { return (later ? 4 : 0) + (feet ? 2 : 0) + (empty ? 1 : 0); }
+
 struct AnimData {
     Cell cell;
     std::uint8_t kind;

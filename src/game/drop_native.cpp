@@ -16,7 +16,7 @@ template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { retur
 constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
 constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
 constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PlayBury = 0x005C24A8, ToPlanted = 0x00767200;
-constexpr std::uintptr_t SendPacket = 0x00623F80;
+constexpr std::uintptr_t SendPacket = 0x00623F80, CanStand = 0x0051BA60; // CanStand: 物・建物・水・崖が無く、人が立てるマスか
 constexpr std::uintptr_t StartRecord = 0x005A0C2C, BreakRock = 0x005A155C, RockThrow = 0x005A1640, HoleClosed = 0x005956B8, CloseHole = 0x005A0FC0, ShrinkAt = 0x005996F8;
 constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
 constexpr std::uintptr_t Records = 0x009AE244;
@@ -29,7 +29,7 @@ constexpr int GameKind = 0x0A, HandleOnly = 0x10; // 0x10: 頼みの枠だけを
 constexpr CodeCheck Checks[] = {
     {Poll, 32, 0xA2BF4D55}, {RequestPlace, 32, 0x3499F201}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51},
     {ApplyRecord, 32, 0xCD8BBCE6}, {CancelRecord, 32, 0x85D3E93A},{Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
-    {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ShrinkAt, 32, 0x4AB63315},
+    {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ShrinkAt, 32, 0x4AB63315}, {CanStand, 32, 0xCD4860E9},
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
     {Item_GetFieldObjDef_addr, 32, 0xBE22452C}, {0x005992D4, 32, 0x1AC41510}, // モデルがあるかを調べる
@@ -194,19 +194,30 @@ Cell Own() {
     unsigned x, y;
     return player::WorldGrid(x, y) ? Cell{int(x), int(y)} : Cell{-1, -1};
 }
-// 「木から落とす」: 木は足元に出す。足元が置くマスの時は、となりの空いたマスに出す。
+bool OverlapOn();
+bool LaterTarget(Cell cell);
+// 「木から落とす」: 自分の近くで、これから置くマスの邪魔にならない所に木を出す。同じくらいなら、置くマスに近い方。
 bool Prepare(Job &job) {
     if (job.method != Method::FromTree) return true;
     const auto own = Own();
-    for (int i = 0; i < villager::CellsWithin(1); ++i) {
+    int best = 1 << 16;
+    for (int i = 0; i < villager::CellsWithin(TreeRings); ++i) {
         const auto tree = villager::Nearby(own, i);
+        const int dx = tree.x > job.cell.x ? tree.x - job.cell.x : job.cell.x - tree.x, dy = tree.y > job.cell.y ? tree.y - job.cell.y : job.cell.y - tree.y;
+        const int far = dx > dy ? dx : dy;
         std::uint32_t now = ItemWord{}.id;
-        if (!FallTo(tree, job.cell) || Busy(tree) || (job.room == 0 && !field_items::Read(tree.x, tree.y, now))) continue;
-        if (i && (now & 0x7FFF) != ItemWord{}.id) continue;
+        if (!FallTo(tree, job.cell) || (job.room == 0 && !field_items::Read(tree.x, tree.y, now))) continue;
+        const bool empty = (now & 0x7FFF) == ItemWord{}.id, feet = i < villager::CellsWithin(1) && (empty || OverlapOn());
+        if (TreeCost(false, feet, empty) * 8 + far >= best) continue; // 時間のかかる判定の前に、見込みの無い所を外す
+        // 自分のマスのほかは、品のあるマスか、人が立てるマスだけ。木や花・岩・水・崖・建物の所には出さない。
+        if (i && (empty ? !reinterpret_cast<int (*)(int, int)>(CanStand)(tree.x, tree.y) : (now & 0x7FFF) <= 0xFD)) continue;
+        if (Busy(tree)) continue;
+        const int cost = TreeCost(LaterTarget(tree), feet, empty) * 8 + far;
+        if (cost >= best) continue;
+        best = cost;
         job.tree = tree;
-        return true;
     }
-    return false;
+    return best != 1 << 16;
 }
 // 木の側の記録。終わると、そのマスに元からあった物を書き戻す。確定させると、木が揺れて、show が置くマスへ落ちる。
 void BeginTree(const Job &job, const ItemWord &show, int room) {
@@ -342,6 +353,8 @@ const Port port{
 };
 Runner runner(port);
 unsigned runner_waiting() { return runner.Waiting(); }
+bool OverlapOn() { return overlap_patch.IsApplied(); }
+bool LaterTarget(Cell cell) { ItemWord item; return runner.Planned(cell, item); }
 
 // 埋める動きをさせない時と、ゲームが始められなかった時は、誰も確定させず、マスが使えなくなる。gohan が作った記録だけを見て、
 // 時間が来たら 1 回だけ確定させる。埋める動きをしている間は、その動きに任せる。
@@ -439,6 +452,10 @@ void SetUnlimited(bool on) { unlimited = on; }
 bool Unlimited() { return unlimited; }
 bool SetOverlap(bool on) { return overlap_patch.Set(on) == Result::Ok; }
 bool Overlap() { return overlap_patch.IsApplied(); }
+bool UnderTree(int x, int y) {
+    const auto *record = ready && Actor() ? RecordAt({x, y}) : nullptr;
+    return record && record[RecordKind] == KindShake && ItemOf(record, 0).id == LadenTree;
+}
 bool Droppable(std::uint16_t item) { return !ready || !IsOutdoor() || IsEmpty({item, 0}) || field_items::HasModel(item); }
 bool AtFeet(std::uint16_t item) {
     if (!ready || !Actor() || !IsOutdoor()) return false;
@@ -449,15 +466,14 @@ bool AtFeet(std::uint16_t item) {
     mine[slot] = true;
     return true;
 }
-bool Auto(std::uint16_t item) { return ready && !runner.Animating() && Enough(port.room()) && AtFeet(item); }
+bool Auto(std::uint16_t item, bool rush) { return ready && (rush || !runner.Animating()) && Enough(port.room()) && AtFeet(item); }
 bool Place(int x, int y, std::uint16_t item) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
-    if (method == Method::FromTree && !FallTo(Own(), {x, y})) return false; // 遠いマス・足元には落とせない
+    if (method == Method::FromTree && !WithinReach(Own(), {x, y})) return false; // 遠いマスには落とせない
     if (!IsEmpty({item, 0}) && !field_items::HasModel(item)) return false; // 演出は出せない。演出なしで入れる
     if (ItemWord asked; runner.Planned({x, y}, asked) && asked.id == item) return true;
     std::uint32_t value;
-    // 木を出しているだけのマスは、記録の「置く物」が空なので、まだ置いていない。
-    if (Planned(x, y, value) && (value & 0x7FFF) != ItemWord{}.id) return true;
+    if (Planned(x, y, value) && !UnderTree(x, y)) return true;
     return runner.Add({{x, y}, {item, 0}, method, anim, std::uint8_t(Room())});
 }
 bool Planned(int x, int y, std::uint32_t &value) {

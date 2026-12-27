@@ -116,8 +116,8 @@ class EditorWorld final : public World {
     // 配置: 空きのマスにだけ置く。
     void Place(int x, int y) override {
         std::uint32_t value;
-        const bool waiting = Planned(x, y, value) || game::drop::Planned(x, y, value);
-        if (!waiting && !items::Read(x, y, value)) return;
+        const bool planned = Planned(x, y, value) || game::drop::Planned(x, y, value), waiting = planned && !game::drop::UnderTree(x, y);
+        if (!planned && !items::Read(x, y, value)) return;
         const bool full = !rules::IsEmpty(value);
         if (full && (waiting || !game::drop::Overlap())) return; // 物のあるマスには、「重ねて置ける」の時だけ置く
         std::uint16_t id;
