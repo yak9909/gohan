@@ -33,6 +33,7 @@
 #include "features/movement/movement.hpp"
 #include "features/actions/actions.hpp"
 #include "features/ground_place/ground_place.hpp"
+#include "features/drop_method/drop_method.hpp"
 #include "features/player_switch/player_switch.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "features/day_change/day_change.hpp"
@@ -164,6 +165,7 @@ int main() {
     features.Add(gohan::features::resources::Feature());
     features.Add(gohan::features::movement::Feature());
     features.Add(gohan::features::actions::Feature());
+    features.Add(gohan::features::drop_method::Feature());
     features.Add(gohan::features::shizue_skip::Feature());
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
@@ -171,7 +173,7 @@ int main() {
                           gohan::features::town::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),
-                          gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),
+                          gohan::features::drop_method::Bindings(), gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),
                           gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
                           gohan::features::public_works::Bindings(), gohan::features::map_editor::Bindings(),
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),

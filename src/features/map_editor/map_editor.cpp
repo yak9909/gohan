@@ -3,6 +3,7 @@
 #include "features/map_editor/rules.hpp"
 #include "features/map_editor/touch.hpp"
 #include "game/building_shapes.hpp"
+#include "game/drop.hpp"
 #include "game/field_camera.hpp"
 #include "game/field_items.hpp"
 #include "game/game_sound.hpp"
@@ -103,7 +104,8 @@ bool Planned(int, int, std::uint32_t &) { return false; }
 bool PlaceByVillager(int, int, std::uint16_t) { return false; }
 void Unplan(int, int) {}
 #endif
-bool ReadCell(int x, int y, std::uint32_t &value) { return Planned(x, y, value) || items::Read(x, y, value); }
+// ドロップ方法を選んでいる時は、演出が終わるまでマスに入らない。その間も、置いた物として扱う。
+bool ReadCell(int x, int y, std::uint32_t &value) { return Planned(x, y, value) || game::drop::Planned(x, y, value) || items::Read(x, y, value); }
 
 // ゲームに触る所（タッチと A の流れが使う）。
 class EditorWorld final : public World {
@@ -119,9 +121,9 @@ class EditorWorld final : public World {
             if (!no_item_told) { no_item_told = true; Notify("配置するアイテムをメニューかスポイトで選んでください", true); }
             return;
         }
-        if (!PlaceByVillager(x, y, id)) items::Place(x, y, id);
+        if (!PlaceByVillager(x, y, id) && !game::drop::Place(x, y, id)) items::Place(x, y, id);
     }
-    void Erase(int x, int y) override { Unplan(x, y); items::Erase(x, y); }
+    void Erase(int x, int y) override { Unplan(x, y); game::drop::Forget(x, y); items::Erase(x, y); }
     void Put(int x, int y, std::uint32_t value) override { items::Put(x, y, value); }
     // スポイト: そのマスの物を配置するアイテムにして、配置モードへ。
     void Pick(int x, int y) override {
