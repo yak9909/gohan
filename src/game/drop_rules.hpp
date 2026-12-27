@@ -138,8 +138,21 @@ struct Job {
     Cell Target() const { return method == Method::FromTree ? tree : cell; } // 確定させるマス
 };
 
+// 演出が使う、ゲームの置き場の空き。どれも数が決まっていて、続けて行うと埋まる。
+struct Budget {
+    unsigned emitters = 0; // 粒の組の空き（全部で 128）
+    unsigned particles = 0; // 粒の空き（全部で 512）
+    unsigned things = 0;   // マスの物の空き（全部で 550）
+    unsigned commands = 0; // 上画面の命令の空き（バイト。1 面 614,400）
+};
+// 半分は、歩く時の土ぼこりや、ほかの人の動きのために残す。
+constexpr bool Enough(const Budget &room) {
+    return room.emitters >= 64 && room.particles >= 256 && room.things >= 100 && room.commands >= 0x96000 / 3;
+}
+
 // ゲームの側。
 struct Port {
+    Budget (*room)();                          // 置き場の空き
     unsigned (*room_left)();                   // マスの記録の空き
     bool (*prepare)(Job &);                    // 木を出すマスを決める。今は出せなければ false
     bool (*busy)(Cell);                        // そのマスの記録か鍵がある
@@ -212,6 +225,7 @@ class Runner {
     // 前の品のために、今は使えないマス。
     bool Taken(Cell cell) const { return (has_waiting_ && Same(waiting_.cell, cell)) || (Leaping() && Same(port_.own(), cell)); }
     // 順番を待って行う。いっぱいなら false。
+    unsigned Waiting() const { return count_; }
     bool Add(const Job &job) {
         if (count_ == Queue) return false;
         queue_[(first_ + count_++) % Queue] = job;
@@ -241,8 +255,9 @@ class Runner {
         const unsigned limit = port_.shared() ? SharedPerFrame : PerFrame;
         for (unsigned i = 0; i < limit && count_; ++i) {
             if (port_.busy(queue_[first_].cell)) { port_.put(Pop()); continue; }
-            if (!Now(queue_[first_])) {
-                // 木を出す所がいつまでも空かない時などは、演出なしで入れて先へ進む。
+            // 置き場が半分ほど埋まっていれば、前の演出が消えるのを待つ。
+            if (!Enough(port_.room()) || !Now(queue_[first_])) {
+                // 木を出す所や置き場がいつまでも空かない時は、演出なしで入れて先へ進む。
                 if (++stuck_ > StuckLimit) { port_.put(Pop()); stuck_ = 0; }
                 break;
             }

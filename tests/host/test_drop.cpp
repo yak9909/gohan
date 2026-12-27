@@ -7,17 +7,17 @@ using namespace gohan::game::drop;
 
 namespace {
 std::string log;
-unsigned left = 32;
+unsigned left = 32, free_emitters = 128;
 std::uint8_t state = StateIdle;
 bool pending = false, pockets = false, shared = false, start_ok = true, busy = false, busy_own = false, tree_ok = true;
 Cell confirmed{}, told{}, animated{};
 Online online = Online::Effect;
 const Port port{
-    [] { return left; }, [](Job &job) { job.tree = {10, 30}; return tree_ok; }, [](Cell cell) { return busy || (busy_own && cell.x == 10); }, [](const Job &) { log += 'B'; return true; }, [](Cell cell) { log += 'C'; confirmed = cell; },
+    [] { return Budget{free_emitters, 512, 550, 0x96000}; }, [] { return left; }, [](Job &job) { job.tree = {10, 30}; return tree_ok; }, [](Cell cell) { return busy || (busy_own && cell.x == 10); }, [](const Job &) { log += 'B'; return true; }, [](Cell cell) { log += 'C'; confirmed = cell; },
     [](Anim anim, const Job &job) { if (!start_ok) return false; animated = job.Target(); log += 'A'; state = StateOf(anim); pending = true; return true; },
     [](Cell cell) { log += 'T'; told = cell; }, [](const Job &) { log += 'S'; }, [](const Job &) { log += 'P'; }, [] { return state; }, [] { return pending; },
     [] { log += 'I'; state = StateIdle; }, [] { return pockets; }, [] { log += 'M'; state = StatePockets; }, [] { return Cell{10, 30}; }, [] { log += 'D'; }, [] { return shared; }, [] { return online; }};
-void Reset() { log.clear(); left = 32; state = StateIdle; pending = pockets = shared = busy = busy_own = false; start_ok = tree_ok = true; online = Online::Effect; }
+void Reset() { log.clear(); left = 32; free_emitters = 128; state = StateIdle; pending = pockets = shared = busy = busy_own = false; start_ok = tree_ok = true; online = Online::Effect; }
 Job Make(Method method, Anim anim, int x = 20) { return {{x, 30}, {0x2001, 0}, method, anim, 0}; }
 void Steps(Runner &r, unsigned n) { while (n--) r.Step(0); }
 } // namespace
@@ -140,6 +140,8 @@ int main() {
     r.Forget({25, 30}); assert(!r.Planned({25, 30}, item) && r.Planned({29, 30}, item));
     Steps(r, 1); assert(log == "BCBCBCBC"); log.clear();
     left = Runner::Spare; Steps(r, 3); assert(log.empty()); left = 32;
+    free_emitters = 63; Steps(r, Runner::StuckLimit - 10); assert(log.empty() && r.Waiting() == 5); free_emitters = 128; // 粒が消えるのを待つ
+    assert(Enough({64, 256, 100, 0x32000}) && !Enough({64, 255, 100, 0x32000}) && !Enough({64, 256, 99, 0x32000}) && !Enough({64, 256, 100, 0x31FFF}));
     r.Step(-1); assert(log.empty());
     shared = true; Steps(r, 1); assert(log == "BCTBCT"); log.clear(); shared = false;
     busy = true; Steps(r, 1); assert(log == "PPP"); Reset();

@@ -93,6 +93,15 @@ void WriteCrashDetails(gohan::core::TextWriter &out) {
         if (!gohan::menu::ItemOn(i, fixed)) continue;
         out.Append("on ").Append(gohan::menu::kMenuItems[i].key).Append(fixed ? " fixed\n" : "\n");
     }
+    // 選ぶ・数値の設定は、初めの値から変えた物を残す。
+    for (gohan::menu::u16 i = 0; i < gohan::menu::kMenuItemCount; ++i) {
+        const auto &item = gohan::menu::kMenuItems[i];
+        gohan::menu::s32 value;
+        if (!gohan::menu::ReadSetting(i, value) || value == item.def) continue;
+        out.Append("set ").Append(item.key).Append(" ").Unsigned(static_cast<std::uint32_t>(value), 16, 1);
+        if (item.control == gohan::menu::Control::Select && value >= 0 && value < item.option_count) out.Append(" ").Append(item.options[value]);
+        out.Append("\n");
+    }
 #ifdef GOHAN_DEV
     for (std::size_t i = 0; i < gohan::core::trace::Count(); ++i) {
         const auto e = gohan::core::trace::At(i);
