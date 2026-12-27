@@ -36,6 +36,7 @@ bool ready = false;
 Method method = Method::Game;
 Anim anim = Anim::None;
 Online online = Online::Effect;
+bool unlimited = false;
 
 // マスの値・頼みの枠の品など、別の型で持っている同じ 4 バイトを品にする。
 template <class T> ItemWord ToItem(const T &word) {
@@ -214,7 +215,7 @@ void Put(const Job &job) {
 }
 bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
 const Port port{
-    Left, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    [] { return unlimited ? Budget{~0u, ~0u, ~0u, ~0u} : Left(); }, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
     [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
     [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
@@ -299,6 +300,8 @@ void Step() {
 }
 void SetMethod(int value) { method = value >= 0 && value < int(Method::Count) ? Method(value) : Method::Game; }
 void SetAnim(int value) { anim = value >= 0 && value < int(Anim::Count) ? Anim(value) : Anim::None; }
+void SetUnlimited(bool on) { unlimited = on; }
+bool Unlimited() { return unlimited; }
 void SetOnline(int value) { online = value == int(Online::Swap) ? Online::Swap : Online::Effect; }
 bool AtFeet(std::uint16_t item) {
     if (!ready || !Actor() || !IsOutdoor()) return false;
