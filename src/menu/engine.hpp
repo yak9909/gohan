@@ -41,7 +41,9 @@ struct UiRequest {
 // 行の見た目。描画はこれを読むだけにする。
 struct RowView {
     const ItemDef *def = nullptr;
-    char value[24]{};     // 値欄の文字（OFF／待機／ON／予約／OK／動作中 など）
+    // 値欄の文字（OFF／待機／ON／予約／OK／動作中、選択の名前など）。入り切らない文字は、丸ごと出ない。
+    // 選択の名前の長さは、メニューの表を作る時に検査する（tools の VALUE_BYTES と同じ）。
+    char value[64]{};
     bool button = false;  // 実行の項目（ボタンの見た目）
     bool pending = false; // 適用待ち（黄色）
     bool disabled = false; // 灰色。カーソルは置ける

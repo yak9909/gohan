@@ -97,7 +97,7 @@ hotkey  = "ZR+A"
 id      = "how"
 label   = "方法"
 control = "select"
-options = ["Free", "Grid"]
+options = ["Free", "Grid", "スコップで掘り出すための長い名前です"]
 
 [[item.item]]
 id         = "amount"
