@@ -68,5 +68,3 @@ private:
     bool committed_ = false;
 };
 } // namespace gohan::game::card
-
-

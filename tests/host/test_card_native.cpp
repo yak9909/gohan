@@ -69,5 +69,3 @@ int main() {
         assert(session.State() == Phase::Idle);
     }
 }
-
-

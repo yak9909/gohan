@@ -103,5 +103,3 @@ void Session::Reset() {
     committed_ = false;
 }
 } // namespace gohan::game::card
-
-
