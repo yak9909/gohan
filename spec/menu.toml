@@ -59,13 +59,6 @@ control = "action"
 behavior = "mode"
 group = "editor"
 
-[[item.item.item]]
-id = "player.bed_head"
-label = "ねぐせ付かない"
-desc = "日にちを空けてログインしてもねぐせが付かなくなります。"
-control = "toggle"
-behavior = "state"
-
 [[item.item]]
 id = "player.movement"
 label = "座標移動"
@@ -283,13 +276,6 @@ id = "town"
 label = "村"
 desc = "村に関するチートです。"
 control = "folder"
-
-[[item.item]]
-id = "town.keep"
-label = "アイテムが消えない"
-desc = "無効な位置にあるアイテムが翌日に消えないようにします。"
-control = "toggle"
-behavior = "state"
 
 [[item.item]]
 id = "town.day"

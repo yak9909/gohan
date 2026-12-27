@@ -2458,18 +2458,6 @@ inline constexpr std::uintptr_t Field_SetItemAtWorldXY_addr = 0x002FC950;
 // プロトタイプ未設定
 inline constexpr std::uintptr_t Field_GetItemAtXY_addr = 0x002FEE38;
 
-// プロトタイプ未設定
-inline constexpr std::uintptr_t Field_GrowUpWiltBushSapling_addr = 0x003159A5;
-
-// プロトタイプ未設定
-inline constexpr std::uintptr_t Field_GrowUpWiltSapling_addr = 0x00315A11;
-
-// プロトタイプ未設定
-inline constexpr std::uintptr_t Field_GrowUpWiltSaplingToItem3_addr = 0x00316345;
-
-// プロトタイプ未設定
-inline constexpr std::uintptr_t Field_GrowUpWiltSaplingToItem4_addr = 0x003163C5;
-
 using Save_GetCurrentPlayer_t = AcnlPlayerSave * (*)();
 inline constexpr std::uintptr_t Save_GetCurrentPlayer_addr = 0x002FB900;
 
@@ -3734,10 +3722,6 @@ inline constexpr std::uintptr_t InputControllerCalc_addr = 0x0053CDE8;
 inline constexpr std::uint32_t InputControllerCalc_len = 16;
 inline constexpr std::uint32_t InputControllerCalc_crc32 = 0xB77ADF3C;
 
-inline constexpr std::uintptr_t KeepSetItem_addr = 0x002FC950;
-inline constexpr std::uint32_t KeepSetItem_len = 16;
-inline constexpr std::uint32_t KeepSetItem_crc32 = 0x9BA5F1CD;
-
 inline constexpr std::uintptr_t ItemNameResolve_addr = 0x0056D274;
 inline constexpr std::uint32_t ItemNameResolve_len = 16;
 inline constexpr std::uint32_t ItemNameResolve_crc32 = 0x4E813A66;
@@ -3934,10 +3918,6 @@ inline constexpr std::uintptr_t PatchTrap1_addr = 0x006774DC;
 inline constexpr std::uint32_t PatchTrap1_len = 4;
 inline constexpr std::uint32_t PatchTrap1_crc32 = 0x8E7E5185;
 
-inline constexpr std::uintptr_t PatchBedHead0_addr = 0x0020C6D8;
-inline constexpr std::uint32_t PatchBedHead0_len = 4;
-inline constexpr std::uint32_t PatchBedHead0_crc32 = 0xCDF6EF86;
-
 inline constexpr std::uintptr_t PatchTrample0_addr = 0x00596920;
 inline constexpr std::uint32_t PatchTrample0_len = 4;
 inline constexpr std::uint32_t PatchTrample0_crc32 = 0x0E1E7958;
@@ -4109,38 +4089,6 @@ inline constexpr std::uint32_t SetStateEntry_crc32 = 0x393EA005;
 inline constexpr std::uintptr_t FaintEntry_addr = 0x00676284;
 inline constexpr std::uint32_t FaintEntry_len = 4;
 inline constexpr std::uint32_t FaintEntry_crc32 = 0x2F862E7F;
-
-inline constexpr std::uintptr_t GetTileEntry_addr = 0x002FEE38;
-inline constexpr std::uint32_t GetTileEntry_len = 4;
-inline constexpr std::uint32_t GetTileEntry_crc32 = 0x25180375;
-
-inline constexpr std::uintptr_t KeepBushCaller_addr = 0x003159F2;
-inline constexpr std::uint32_t KeepBushCaller_len = 4;
-inline constexpr std::uint32_t KeepBushCaller_crc32 = 0x62EACA23;
-
-inline constexpr std::uintptr_t KeepSaplingCaller0_addr = 0x00315A7A;
-inline constexpr std::uint32_t KeepSaplingCaller0_len = 4;
-inline constexpr std::uint32_t KeepSaplingCaller0_crc32 = 0xCD7CD869;
-
-inline constexpr std::uintptr_t KeepSaplingCaller1_addr = 0x00315B08;
-inline constexpr std::uint32_t KeepSaplingCaller1_len = 4;
-inline constexpr std::uint32_t KeepSaplingCaller1_crc32 = 0xF5DC1D64;
-
-inline constexpr std::uintptr_t KeepItem3Caller_addr = 0x00316392;
-inline constexpr std::uint32_t KeepItem3Caller_len = 4;
-inline constexpr std::uint32_t KeepItem3Caller_crc32 = 0x3DBF475A;
-
-inline constexpr std::uintptr_t KeepItem4Caller_addr = 0x00316412;
-inline constexpr std::uint32_t KeepItem4Caller_len = 4;
-inline constexpr std::uint32_t KeepItem4Caller_crc32 = 0xCDC6085F;
-
-inline constexpr std::uintptr_t KeepFootprint_addr = 0x0052734C;
-inline constexpr std::uint32_t KeepFootprint_len = 4;
-inline constexpr std::uint32_t KeepFootprint_crc32 = 0xE4FA69DE;
-
-inline constexpr std::uintptr_t KeepDelete_addr = 0x006FA8A8;
-inline constexpr std::uint32_t KeepDelete_len = 4;
-inline constexpr std::uint32_t KeepDelete_crc32 = 0x69B5D338;
 
 inline constexpr std::uintptr_t CurrentSaveEntry_addr = 0x002FB900;
 inline constexpr std::uint32_t CurrentSaveEntry_len = 4;

@@ -15,7 +15,7 @@
 
 namespace {
 using Patch = gohan::game::cheats::Patch;
-std::array<bool, 13> wired{}, applied{}, stopped{};
+std::array<bool, 12> wired{}, applied{}, stopped{};
 std::array<gohan::menu::s32, 5> resources{};
 bool supported = true, save_ready = false, save_stopped = false;
 gohan::menu::s32 weather = 0;
@@ -60,7 +60,7 @@ int main() {
         assert(engine.BindAll(bindings.data(), bindings.size()));
         count += bindings.size();
     }
-    assert(count == 18 && engine.BindAll(menu::sample::kBindings, menu::sample::kBindingCount));
+    assert(count == 17&& engine.BindAll(menu::sample::kBindings, menu::sample::kBindingCount));
     const gohan::core::Feature *all[] = {&features::player::Feature(), &features::field::Feature(),
         &features::town::Feature(), &features::gameplay::Feature(), &features::resources::Feature()};
     for (auto *feature : all) assert(feature->Wire());
@@ -82,8 +82,7 @@ int main() {
     for (auto value : resources) assert(value == 3);
     assert(weather == 3);
     // ホットキー無しの状態は適用時に入る。外す操作も同じ結び付けを通る。
-    const menu::MenuId patches[] = {MenuId::PlayerFlower, MenuId::PlayerTrap, MenuId::PlayerBedHead,
-        MenuId::ItemsDig, MenuId::ItemsTree, MenuId::ItemsDig3, MenuId::TownLookUp, MenuId::GameShopsOpen, MenuId::GameText};
+    const menu::MenuId patches[] = {MenuId::PlayerFlower, MenuId::PlayerTrap,        MenuId::ItemsDig, MenuId::ItemsTree, MenuId::ItemsDig3, MenuId::TownLookUp, MenuId::GameShopsOpen, MenuId::GameText};
     for (auto id : patches) {
         const auto item = static_cast<menu::u16>(id);
         assert(engine.SetValue(item, 1) && engine.Commit(item, 1000));
@@ -117,5 +116,5 @@ int main() {
     for (bool done : stopped) assert(done);
     for (bool on : applied) assert(!on);
     assert(save_stopped);
-    std::puts("全 18 項目の結び付け・共有キー・通知・終了: 成功");
+    std::puts("全 17 項目の結び付け・共有キー・通知・終了: 成功");
 }

@@ -1,10 +1,8 @@
 #include "ui/timed_repeat.hpp"
 #include "game/player_motion.hpp"
 #include "game/player_actions.hpp"
-#include "game/keep_items.hpp"
 #include "game/shizue_skip.hpp"
 #include "game/memory.hpp"
-#include "game/generated/api.hpp"
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -99,23 +97,6 @@ int main() {
     const motion::MapView island{.tile_w = 84, .tile_h = 84, .columns = 2, .rows = 2, .offset_x = -84, .offset_y = 84, .half_w = 84, .half_h = 84};
     assert(motion::TouchCoordinates(island, 160, 120, direction)); Near(direction.x, 1024); Near(direction.z, 1024);
     assert(!motion::TouchCoordinates(motion::MapView{}, 160, 120, direction));
-    const std::uintptr_t returns[] = {104, 204, 304, 404, 504};
-    for (auto p : returns) {
-        assert(game::keep_items::GrowthCaller(p, returns) && game::keep_items::GrowthCaller(p | 1, returns));
-        assert(!game::keep_items::GrowthCaller(p - 4, returns) && !game::keep_items::GrowthCaller(p + 2, returns));
-    }
-    namespace api = game::generated;
-    const std::uintptr_t expected_returns[] = {api::Field_GrowUpWiltBushSapling_addr + 0x51,
-        api::Field_GrowUpWiltSapling_addr + 0x6D, api::Field_GrowUpWiltSapling_addr + 0xFB,
-        api::Field_GrowUpWiltSaplingToItem3_addr + 0x51, api::Field_GrowUpWiltSaplingToItem4_addr + 0x51};
-    const auto sites = game::keep_items::GrowthReturns();
-    assert(sites.size() == 5);
-    for (unsigned i = 0; i < 5; ++i) {
-        assert(sites[i] == expected_returns[i]);
-        assert(game::keep_items::GrowthCaller(sites[i] | 1, sites));
-        assert(!game::keep_items::GrowthCaller(sites[i] - 4, sites));
-    }
-    assert(game::keep_items::NextGrowth(0xABCD0020) == 0xABCD0021 && game::keep_items::NextGrowth(0xABCDFFFF) == 0xABCD0000);
 
     const game::shizue_skip::ExitAccess pointers{SavePointer, GardenPointer, SlotIndex, ManagerPointer, CanRead};
     game::shizue_skip::Exit resolved;
