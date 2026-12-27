@@ -123,6 +123,7 @@ def main() -> int:
     run(['tests/host/test_player_switch.cpp'], 'test_player_switch')
     run(['tests/host/test_menu_load.cpp'], 'test_menu_load')
     run(['tests/host/test_terrain.cpp'], 'test_terrain')
+    run(['tests/host/test_terrain_preview.cpp'], 'test_terrain_preview')
     run(['tests/host/test_pocket_select.cpp'], 'test_pocket_select')
     run(['tests/host/test_pocket_discard.cpp'], 'test_pocket_discard')
     run(['tests/host/test_pocket_trash.cpp'], 'test_pocket_trash')

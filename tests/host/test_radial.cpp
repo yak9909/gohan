@@ -62,11 +62,17 @@ int main() {
     assert(Go(s, 0, -1, 0) == Event::Moved && Go(s, 0, -1, A) == Event::Decided && s.Selected() == 2);
     s.Begin(0, 0);
     assert(Go(s, 0, 0, B) == Event::Closed);
-    // 歩きながら出した時は、一度戻すまで動かない。押していた B では閉じない
+    // 倒したまま出しても、すぐに動く。押していた B では閉じない
     s.Begin(LR, LR | B);
-    assert(Go(s, 1, 0, LR | B) == Event::None && Go(s, .7f, .7f, LR) == Event::None && Go(s, 1, 0, LR) == Event::None && s.Selected() == -1 && s.Cursor().x == 0);
-    Go(s, 0, 0, LR);
-    assert(Go(s, 1, 0, LR) == Event::Moved);
+    assert(Go(s, 1, 0, LR | B) == Event::Moved && s.Selected() == 1 && s.Cursor().x > 1);
+    // 倒していた向きのまま短く押して離しただけでは、開かない。出たままで、A で決まる
+    assert(Go(s, 1, 0, 0) == Event::None && !s.Holding() && s.Selected() == 1 && Go(s, 1, 0, A) == Event::Decided);
+    // 別のボタンへ動かすか、長く押していれば、離して決まる
+    s.Begin(LR, LR);
+    assert(Go(s, 1, 0, LR) == Event::Moved && Go(s, 0, 1, LR) == Event::Moved && Go(s, 0, 1, 0) == Event::Decided && s.Selected() == 0);
+    s.Begin(LR, LR);
+    for (unsigned i = 0; i <= TapFrames; ++i) Go(s, 1, 0, LR);
+    assert(Go(s, 1, 0, 0) == Event::Decided);
     // メニューを操作した後は、押していた A で決まらない
     s.Begin(0, A); s.Pause(A);
     Go(s, 0, 0, A); Go(s, 0, 1, A);

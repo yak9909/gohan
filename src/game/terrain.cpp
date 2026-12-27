@@ -172,18 +172,23 @@ Refusal Ready() {
     if (!clock::Offline()) return Refusal::Online;
     return reinterpret_cast<int (*)()>(SaveBusy)() ? Refusal::Saving : Refusal::None;
 }
+bool ApplyLive(const Map &map, std::span<const std::uint32_t, Cells> sizes) {
+    Map now;
+    if (Ready() != Refusal::None || !Read(now)) return false;
+    for (const auto n : map) if (n >= Numbers || !ForTown(Name(n))) return false;
+    why_reload = CanLive(now, map);
+    if (why_reload != ReloadWhy::None || !live.Start(now, map, sizes)) return false;
+    wanted = map;
+    stranded = false;
+    return true;
+}
 Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes) {
     if (const auto why = Ready(); why != Refusal::None) return why;
     Map now;
     unsigned here = 0;
     if (!Read(now)) return Refusal::Unsupported;
     for (const auto n : map) if (n >= Numbers || !ForTown(Name(n))) return Refusal::Unsupported;
-    why_reload = CanLive(now, map);
-    if (why_reload == ReloadWhy::None && live.Start(now, map, sizes)) {
-        wanted = map;
-        stranded = false;
-        return Refusal::None;
-    }
+    if (ApplyLive(map, sizes)) return Refusal::None;
     const bool home = !PlayerCell(here) || now[here] != map[here];
     written = false;
     swap = Swap<Native>{Native{home}};

@@ -34,7 +34,7 @@ enum class Ask { None, Caution, Discard };
 Phase phase = Phase::Closed;
 Ask asking = Ask::None;
 core::input_block::Owner input_owner;
-bool wired = false, hand = false, dragging = false, held_x = false;
+bool wired = false, hand = false, dragging = false, held_x = false, kept = false;
 ui::native_panels::InputGate gate;
 ui::TimedRepeat repeat;
 std::uint16_t previous = 0, wanted = 0;
@@ -79,6 +79,8 @@ bool Start(std::shared_ptr<const land::Assets> assets) {
     land::Map map;
     if (!land::Read(map)) return false;
     session.Begin(map, *assets);
+    preview::Begin(map, assets->bytes);
+    kept = false;
     marks = {};
     mark_count = land::Marks(marks);
     Panel().Content().Prepare(std::move(assets)); // 持つのは画面だけ。閉じると返る（約 450 KB あり、残すと漢字変換の領域が取れない）
@@ -128,7 +130,7 @@ void Undo(bool all) { sound::Play((all ? session.UndoAll() : session.Undo()) ? s
 bool Leave() {
     sound::Play(sound::Cancel);
     if (!session.Changed()) return false;
-    Question(Ask::Discard, u"{替|か}えた{区画|くかく}は、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"閉じる");
+    Question(Ask::Discard, u"{替|か}えた{区画|くかく}は、\n<2>{元|もと}に{戻|もど}ります</>。\nこのまま{閉|と}じますか？", u"閉じる");
     return true;
 }
 bool Activate(Target t) {
@@ -150,7 +152,10 @@ bool Activate(Target t) {
         if (!session.Changed()) { sound::Play(sound::Invalid); break; }
         if (session.Percent() > 100) { sound::Play(sound::Invalid); Tell("容量が100%を超えています。川や海岸の区画を減らしてください"); break; }
         sound::Play(game::style_sound::SoundDecide); // HHD 式スタイル変更の「けってい」と同じ
-        return ApplyMap(session.Now()) != menu::Result::Ok; // 始まったら閉じる
+        preview::Want(session.Now());
+        preview::Keep();
+        kept = true;
+        return false;
     }
     default: break;
     }
@@ -280,6 +285,7 @@ void Shutdown() {
 }
 menu::Result Open() {
     if (!wired) return menu::Result::Unsupported;
+    if (preview::Busy()) return Tell("前の地形の片付けが終わっていません。少し待ってから開いてください");
     if (const auto why = land::Ready(); why != land::Refusal::None) return Tell(Text(why));
     if (phase != Phase::Closed || !Panel().Drained()) return Tell("前回の片付けが終わっていません。もう一度開いてください");
     gate.Filter(ui::input::Read(), true); // 開いた時に押していたボタンとタッチは、離すまで使わない
@@ -297,7 +303,10 @@ menu::Result Open() {
 }
 void Close() {
     LookAway();
-    if (phase == Phase::Open) Panel().Close();
+    if (phase == Phase::Open) {
+        Panel().Close();
+        if (!kept) preview::Cancel(); // けっていしていなければ、開いた時の地形へ戻す
+    }
     phase = Phase::Closed;
     asking = Ask::None;
     if (wired) core::input_block::Global().Set(input_owner, {0, 0});
@@ -313,14 +322,14 @@ bool Step() {
     else if (const char *why = Panel().Content().Failure(); *why) {
         Tell(why);
         stay = false;
-    } else if (const auto why = land::Ready(); why != land::Refusal::None) { // 部屋を離れた・通信が始まった
-        Tell(Text(why));
+    } else if (const auto why = land::Changing() ? land::Refusal::None : land::Ready(); why != land::Refusal::None) { // 部屋を離れた・通信が始まった
+        Tell(session.Changed() ? "続けられなくなったので閉じました。替えた区画は、元に戻します" : Text(why));
         stay = false;
     } else if (Panel().Content().Live()) {
         stay = asking != Ask::None ? StepQuestion(pad) : StepTouch(pad) && StepButtons(pad, pressed);
     }
     if (stay && looking) game::field_camera::Step();
-    if (stay && phase == Phase::Open) Publish();
+    if (stay && phase == Phase::Open) { preview::Want(session.Now()); Publish(); }
     if (!stay) Close();
     return stay;
 }

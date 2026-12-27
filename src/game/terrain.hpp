@@ -20,6 +20,8 @@ bool ModelBytes(std::span<const std::string> names, std::span<std::uint32_t> out
 Refusal Ready();
 // None なら始まった。sizes は map のモデルの大きさ。できる時は部屋にいるまま替え、できない時は部屋を読み直す。
 Refusal Apply(const Map &map, std::span<const std::uint32_t, Cells> sizes);
+// 部屋にいるまま替えられる時だけ替える。始まったら true。
+bool ApplyLive(const Map &map, std::span<const std::uint32_t, Cells> sizes);
 ReloadWhy LastReload(); // 最後に部屋を読み直した理由。その場で替えたなら None
 Event Step();                  // 毎フレーム
 bool Busy();

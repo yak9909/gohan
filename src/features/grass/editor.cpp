@@ -31,6 +31,7 @@ constexpr int RepeatFirst = 11, RepeatNext = 3;    // 矢印と − ＋ を押�
 constexpr int ScrollSpeed = 5;                     // 十字で動く速さ（画素／フレーム）
 constexpr unsigned PreviewFrames = 45;             // 大きさを変えた後、枠を見せる長さ
 constexpr float TileSize = 32;                     // 1 マスの長さ（ゲームの座標）
+constexpr unsigned ShowEvery = 4;                  // 描いている間、村に反映する間（フレーム）。1 回ごとに、見えている区画の数だけ写す
 enum class Phase { Closed, Loading, Open };
 
 struct State { // 開いている間だけ持つ
@@ -48,6 +49,10 @@ struct State { // 開いている間だけ持つ
     land::Cell last;
     unsigned preview = 0, x_frames = 0;
     bool x_done = false;
+    // 村に見せている草。けっていせずに閉じる時は、ここから canvas.Saved() へ戻す
+    Cells shown{};
+    unsigned shown_revision = 0, show_wait = 0;
+    bool show_failed = false;
 };
 Phase phase = Phase::Closed;
 std::unique_ptr<State> state;
@@ -93,6 +98,8 @@ void Loaded(void *context) {
     if (!state) { Tell("メモリが足りません"); return; }
     if (!land::Copy(state->canvas.Now(), state->canvas.Most())) { state.reset(); Tell("しばふの表を読めませんでした"); return; }
     state->canvas.Begin();
+    state->shown = state->canvas.Now();
+    state->shown_revision = state->canvas.Revision();
     state->window.Begin();
     state->mark_count = town::Marks(state->marks);
     Follow();
@@ -102,6 +109,23 @@ void Loaded(void *context) {
     phase = Phase::Open;
 }
 
+// 描いた草を、けっていする前から村で見せる。
+bool ShowTown(const Cells &to, land::Painted &painted) {
+    if (land::Store(state->shown, to, painted) != game::Result::Ok) return false;
+    state->shown = to;
+    return true;
+}
+void StepShow() {
+    auto &s = *state;
+    if (s.show_wait) --s.show_wait;
+    if (s.shown_revision == s.canvas.Revision() || (s.drawing && s.show_wait)) return;
+    s.shown_revision = s.canvas.Revision();
+    s.show_wait = ShowEvery;
+    if (land::Painted painted; !ShowTown(s.canvas.Now(), painted) && !s.show_failed) {
+        s.show_failed = true;
+        Tell("村のしばふを変えられませんでした");
+    }
+}
 void Resize(int step) {
     const int next = std::clamp(size + step, 1, land::MaxBrush);
     if (next == size) { sound::Play(sound::Invalid); return; }
@@ -125,14 +149,14 @@ bool Leave() {
     state->held = Part::None;
     state->x_frames = 0;
     state->x_done = false;
-    Panel().Content().Dialog().Open(u"{描|か}いたしばふは、\n{村|むら}に<2>{反映|はんえい}されません</>。\nこのまま{閉|と}じますか？", u"やめる", u"閉じる");
+    Panel().Content().Dialog().Open(u"{描|か}いたしばふは、\n<2>{元|もと}に{戻|もど}ります</>。\nこのまま{閉|と}じますか？", u"やめる", u"閉じる");
     return true;
 }
 void Decide() {
     auto &canvas = state->canvas;
     if (!canvas.Changed()) { sound::Play(sound::Invalid); return; }
     land::Painted painted;
-    if (land::Store(canvas.Saved(), canvas.Now(), painted) != game::Result::Ok) { sound::Play(sound::Invalid); Tell("村のしばふを変えられませんでした"); return; }
+    if (!ShowTown(canvas.Now(), painted) || !land::Keep(canvas.Saved())) { sound::Play(sound::Invalid); Tell("村のしばふを変えられませんでした"); return; }
     sound::Play(game::style_sound::SoundDecide); // 地形エディターの「けってい」と同じ
     canvas.Kept();
     Tell(painted.shown ? "村のしばふを変えました" : "村のしばふを変えました。見た目は、部屋を移ると変わります", false);
@@ -270,7 +294,11 @@ void Publish() {
 }
 
 void Close() {
-    if (phase == Phase::Open) Panel().Close();
+    if (phase == Phase::Open) {
+        Panel().Close();
+        // けっていしていない分は、最後に決めた草へ戻す。
+        if (land::Painted painted; state->shown != state->canvas.Saved() && !ShowTown(state->canvas.Saved(), painted)) Tell("しばふを元に戻せませんでした");
+    }
     phase = Phase::Closed;
     state.reset(); // 画面が片付くまでに要る草の表は、画面の側が持っている
     if (wired) block::Global().Set(input_owner, {0, 0});
@@ -306,12 +334,12 @@ bool Step() {
         Tell(why);
         stay = false;
     } else if (town::Ready() != town::Refusal::None || !land::Ready()) { // 部屋を離れた・通信が始まった
-        Tell(state->canvas.Changed() ? "村の屋外を離れたので閉じました。けっていしていないしばふは、変わっていません" : "村の屋外を離れたので閉じました");
+        Tell(state->canvas.Changed() ? "村の屋外を離れたので閉じました。けっていしていないしばふは、元に戻します" : "村の屋外を離れたので閉じました");
         stay = false;
     } else {
         Follow();
         if (Panel().Content().Live()) stay = state->ask ? StepQuestion(pad) : StepTouch(pad) && StepButtons(pad, pressed);
-        if (stay) Publish();
+        if (stay) { StepShow(); Publish(); }
     }
     if (!stay) Close();
     return stay;
