@@ -124,7 +124,7 @@ class EditorWorld final : public World {
         if (!PlaceByVillager(x, y, id) && !game::drop::Place(x, y, id)) items::Place(x, y, id);
     }
     void Erase(int x, int y) override { Unplan(x, y); game::drop::Forget(x, y); items::Erase(x, y); }
-    void Put(int x, int y, std::uint32_t value) override { items::Put(x, y, value); }
+    void Put(int x, int y, std::uint32_t value) override { game::drop::Forget(x, y); items::Put(x, y, value); }
     // スポイト: そのマスの物を配置するアイテムにして、配置モードへ。
     void Pick(int x, int y) override {
         std::uint32_t value;

@@ -13,7 +13,7 @@ using namespace generated;
 template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { return *reinterpret_cast<T *>(base + offset); }
 
 constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
-constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, Lock = 0x0059FCFC;
+constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
 constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PrepareBury = 0x005990C0, ToPlanted = 0x00767200;
 constexpr std::uintptr_t SendPacket = 0x00623F80, ActingPlayer = 0x005C3154;
 constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
@@ -26,7 +26,7 @@ constexpr int RoomHere = 165, PacketPlace = 58;
 constexpr int GameKind = 0x0A, HandleOnly = 0x10; // 0x10: 頼みの枠だけを取り、すぐ「通った」になる種別
 constexpr CodeCheck Checks[] = {
     {Poll, 32, 0xA2BF4D55}, {RequestPlace, 32, 0x3499F201}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51},
-    {ApplyRecord, 32, 0xCD8BBCE6}, {Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
+    {ApplyRecord, 32, 0xCD8BBCE6}, {CancelRecord, 32, 0x85D3E93A},{Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
     {PrepareBury, 32, 0xC90BA5AB}, {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
@@ -208,7 +208,13 @@ void Swap(const Job &job) {
     alignas(4) const PlaceNotice notice = villager::MakePlace(job.item, who, std::uint8_t(Room()), job.cell);
     reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
 }
+// マスを直に書き替える前に、そこの記録を終わらせる。書き替えると、ゲームは動いている物を消すが、記録は残してしまう。
+void Settle(Cell cell) {
+    if (const auto *record = RecordAt(cell); record && record[RecordPlayer] == Self())
+        reinterpret_cast<int (*)(int, int, int)>(CancelRecord)(cell.x, cell.y, Room());
+}
 void Put(const Job &job) {
+    if (job.room == Room()) Settle(job.cell);
     std::uint32_t now, value;
     std::memcpy(&value, &job.item, sizeof(value));
     if (job.room == 0 && field_items::Read(job.cell.x, job.cell.y, now) && (now & 0x7FFF) == 0x7FFE) field_items::Put(job.cell.x, job.cell.y, value);
@@ -315,7 +321,8 @@ bool Place(int x, int y, std::uint16_t item) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
     if (method == Method::FromTree && !FallTo(Own(), {x, y})) return false; // 遠いマス・足元には落とせない
     std::uint32_t value;
-    if (Planned(x, y, value)) return true;
+    // 木を出しているだけのマスは、記録の「置く物」が空なので、まだ置いていない。
+    if (Planned(x, y, value) && (value & 0x7FFF) != ItemWord{}.id) return true;
     return runner.Add({{x, y}, {item, 0}, method, anim, std::uint8_t(Room())});
 }
 bool Planned(int x, int y, std::uint32_t &value) {
@@ -329,5 +336,9 @@ bool Planned(int x, int y, std::uint32_t &value) {
     std::memcpy(&value, &item, sizeof(value));
     return true;
 }
-void Forget(int x, int y) { if (ready) runner.Forget({x, y}); }
+void Forget(int x, int y) {
+    if (!ready || !Actor()) return;
+    runner.Forget({x, y});
+    Settle({x, y});
+}
 } // namespace gohan::game::drop

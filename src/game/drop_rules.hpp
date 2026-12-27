@@ -180,6 +180,7 @@ class Runner {
     static constexpr unsigned Spare = 8;       // マスの記録を、ゲームのために空けておく数
     static constexpr unsigned AfterConfirm = 6; // アニメの確定が過ぎてから、自分で終わる演出を始めるまで
     static constexpr unsigned ShowTime = 20, TimeLimit = 300, BackLimit = 120, AfterDirt = 4, StuckLimit = 300;
+    static constexpr unsigned LookAhead = 16;  // 1 フレームに、列の先頭から見る数
     explicit Runner(const Port &port) : port_(port) {}
 
     bool Animating() const { return anim_ != Anim::None; }
@@ -253,16 +254,21 @@ class Runner {
         if (Animating()) StepAnim();
         if (!Animating() && menu_) StepBack();
         const unsigned limit = port_.shared() ? SharedPerFrame : PerFrame;
-        for (unsigned i = 0; i < limit && count_; ++i) {
-            if (port_.busy(queue_[first_].cell)) { port_.put(Pop()); continue; }
+        const unsigned most = count_ < LookAhead ? count_ : LookAhead;
+        unsigned started = 0;
+        for (unsigned i = 0; i < most && started < limit; ++i) {
             // 置き場が半分ほど埋まっていれば、前の演出が消えるのを待つ。
-            if (!Enough(port_.room()) || !Now(queue_[first_])) {
-                // 木を出す所や置き場がいつまでも空かない時は、演出なしで入れて先へ進む。
-                if (++stuck_ > StuckLimit) { port_.put(Pop()); stuck_ = 0; }
-                break;
-            }
+            if (port_.room_left() <= Spare || !Enough(port_.room())) break;
+            // 使っているマス（前の品が飛んでいる・木を出している）は後へ回す。そこへ直に置くと、ゲームが動いている物を消し、
+            // 終わりの合図が来なくなって、マスの記録が残り続ける。
+            const Job job = Pop();
+            if (Now(job)) ++started;
+            else Add(job);
+        }
+        if (started || !count_) stuck_ = 0;
+        else if (++stuck_ > StuckLimit) { // いつまでも空かない時は、演出なしで入れて先へ進む
+            port_.put(Pop());
             stuck_ = 0;
-            Pop();
         }
     }
     // やめる時。まだの品は、演出なしで入れる。

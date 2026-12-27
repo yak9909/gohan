@@ -144,7 +144,12 @@ int main() {
     assert(Enough({64, 256, 100, 0x32000}) && !Enough({64, 255, 100, 0x32000}) && !Enough({64, 256, 99, 0x32000}) && !Enough({64, 256, 100, 0x31FFF}));
     r.Step(-1); assert(log.empty());
     shared = true; Steps(r, 1); assert(log == "BCTBCT"); log.clear(); shared = false;
-    busy = true; Steps(r, 1); assert(log == "PPP"); Reset();
+    // 使っているマスは後へ回し、ほかを先に行う。直には置かない。空いたら行う。
+    r.Flush(); log.clear();
+    assert(r.Add(Make(Method::Rock, Anim::None, 10)) && r.Add(Make(Method::Rock, Anim::None, 21)) && r.Add(Make(Method::Rock, Anim::None, 22)));
+    busy_own = true; Steps(r, 1); assert(log == "BCBC" && r.Waiting() == 1 && r.Planned({10, 30}, item));
+    Steps(r, 200); assert(log == "BCBC" && r.Waiting() == 1);
+    busy_own = false; Steps(r, 1); assert(log == "BCBCBC" && !r.Waiting()); Reset();
     for (int i = 0; i < 3; ++i) assert(r.Add(Make(Method::Rock, Anim::None, 20 + i)));
     r.Step(7); assert(log == "PPP"); Reset();
     assert(r.Now(Make(Method::Fall, Anim::ScoopDig))); r.Step(7); assert(log == "AP" && !r.Animating()); Reset();
