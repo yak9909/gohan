@@ -33,3 +33,13 @@ def test_input_block_owners_fit():
     used = count(r'Global\(\)\.Acquire\("', SRC.rglob('*.cpp')) + 1  # 内蔵の SELECT 用
     assert used > 15
     assert used <= limit('InputBlockOwners')
+
+
+def test_game_hooks_fit():
+    """HookSpec は { {番地, 長さ, CRC}, reinterpret_cast<...>(受け手), ... } の形。受け手の数を、宣言の中だけで数える。"""
+    used = 0
+    for path in (SRC / 'game').rglob('*.cpp'):
+        for spec in re.findall(r'const HookSpec \w+(?:\[\])?\s*(?:=\s*)?\{.*?\};', path.read_text(encoding='utf-8'), re.S):
+            used += len(re.findall(r'(?:reinterpret_cast<[\w:]+>|\bAddr)\(', spec))
+    assert used > 40
+    assert used <= limit('GameHooks')

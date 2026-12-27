@@ -3,17 +3,17 @@
 #include "ui_values.hpp"
 
 namespace gohan::core::limits {
-// main.cpp で足す機能の数（開発版で 49）。あふれると起動の途中で抜けて止まる。数は tests/tools/test_registration_limits.py が見る。
+// main.cpp で足す機能の数（開発版で 50）。あふれると起動の途中で抜けて止まる。数は tests/tools/test_registration_limits.py が見る。
 inline constexpr std::size_t Features = 64;
 inline constexpr std::size_t FrameSteps = 40;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
 // P6a の持ち物の選択肢で 16 本。P6b のチャットコマンドで 17 本。P7a の持ち物のゴミ箱で 18 本。
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。P7d の内装と複製で 21 本。
-// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。ドロップ方法で 35 本。
-inline constexpr std::size_t RegisteredFrameSteps = 35;
-// CTRPF のフック（hook_native の枠）: 名前 1、ボツアイコン 3、ドロップ方法 1、しずえ 1、カタログのドラッグ 1、
-// 下画面 1、P6a の持ち物の選択肢 5、P6b のチャット 3、P6c のクローゼット 4、P7a の持ち物のゴミ箱 3、P7b の室内カメラ 2、P7c の家具リスト 1、P8b のプレイヤーの複製 1、P9b のキーの更新 1、チャットの残り 1、上画面のメニュー 1 で 30 本。開発版だけの住民の項目 4・モデル 1・アニメ 1・平らな地面 2 で、合わせて 38 本まで。2 本の余り（ソースの HookSpec を数えると 37 本）。
-inline constexpr std::size_t GameHooks = 40;
+// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。ドロップ方法で 35 本。通信の守りの通知で 36 本。
+inline constexpr std::size_t RegisteredFrameSteps = 36;
+// CTRPF のフック（hook_native の枠）。あふれると、後から入れる機能が黙って使えなくなる。ソースの HookSpec は開発版を入れて 47 本。
+// 数は tests/tools/test_registration_limits.py が見る。CTRPF の側の上限は 341 本。
+inline constexpr std::size_t GameHooks = 56;
 // 村の物体の描画ノードのコールバック2欄。CTRPF のコードフックとは別枠。
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;

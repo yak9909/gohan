@@ -179,6 +179,7 @@ def main() -> int:
     run(['tests/host/test_drop.cpp'], 'test_drop')
     run(['tests/host/test_particle_guard.cpp'], 'test_particle_guard')
     run(['tests/host/test_field_share.cpp'], 'test_field_share')
+    run(['tests/host/test_pretendo.cpp'], 'test_pretendo')
     run(['tests/host/test_memory_image.cpp'], 'test_memory_image')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')
