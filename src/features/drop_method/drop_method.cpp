@@ -22,6 +22,7 @@ void Drop(bool holding) {
     if (!ready) why = "この版のゲームでは使えません";
     else if (!menu::ReadSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), item) || item < 0 || item > 0x7FFF)
         why = "置くアイテムを「ドロップアイテム」で選んでください";
+    else if (!game::drop::Droppable(std::uint16_t(item))) why = "このアイテムは使えません";
     else game::drop::AtFeet(std::uint16_t(item)); // 置く所はゲームが選ぶ。無い時は、次の回を待つ
     if (why && !told) { menu::PostText(Title, why, true); told = true; }
 }

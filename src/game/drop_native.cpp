@@ -31,6 +31,7 @@ constexpr CodeCheck Checks[] = {
     {PrepareBury, 32, 0xC90BA5AB}, {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
+    {Item_GetFieldObjDef_addr, 32, 0xBE22452C}, {0x005992D4, 32, 0x1AC41510}, // モデルがあるかを調べる
     {Field_SetItemAt_addr, 32, 0x57B2C4B1}, {Field_MarkDirty_addr, 32, 0x4B1B7E54},
 };
 bool ready = false;
@@ -260,6 +261,7 @@ PatchSet kind_patch(NativePatchMemory(), kind_words);
 bool Changed() { return method != Method::Game || anim != Anim::None; }
 __attribute__((noinline)) int OnDrop(const ItemWord *item) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    if (ready && item && IsOutdoor() && !field_items::HasModel(item->id)) return -1; // 置ける所が無い時と同じ返事
     const int slot = context.OriginalFunction<int>(item);
     if (slot < 0 || slot >= 4 || !kind_patch.IsApplied()) return slot;
     auto &data = reinterpret_cast<DropData *>(g_DropDataTable_addr)[slot];
@@ -317,6 +319,7 @@ void SetAnim(int value) { anim = value >= 0 && value < int(Anim::Count) ? Anim(v
 void SetUnlimited(bool on) { unlimited = on; }
 bool Unlimited() { return unlimited; }
 void SetOnline(int value) { online = value == int(Online::Swap) ? Online::Swap : Online::Effect; }
+bool Droppable(std::uint16_t item) { return !ready || !IsOutdoor() || field_items::HasModel(item); }
 bool AtFeet(std::uint16_t item) {
     if (!ready || !Actor() || !IsOutdoor()) return false;
     alignas(4) const ItemWord word{item, 0};
@@ -328,6 +331,7 @@ bool AtFeet(std::uint16_t item) {
 bool Place(int x, int y, std::uint16_t item) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
     if (method == Method::FromTree && !FallTo(Own(), {x, y})) return false; // 遠いマス・足元には落とせない
+    if (!field_items::HasModel(item)) return false; // 演出は出せない。演出なしで入れる
     std::uint32_t value;
     // 木を出しているだけのマスは、記録の「置く物」が空なので、まだ置いていない。
     if (Planned(x, y, value) && (value & 0x7FFF) != ItemWord{}.id) return true;

@@ -56,6 +56,23 @@ unsigned Category(std::uint32_t value) {
 bool IsFlower(unsigned category) {
     return reinterpret_cast<Item_IsFlowerCategory_t>(Item_IsFlowerCategory_addr)(int(category));
 }
+bool HasModel(std::uint16_t item) {
+    // ゲームがモデルを選ぶ順と同じ: 村の物（木・花・石など）、ふつうの品、包んだ品。
+    constexpr unsigned LastFieldObject = 0xFD, FirstItem = 0x2000, ItemCount = 0x172B, Hole = 0x9E;
+    constexpr unsigned DefKind = 12, KindCount = 0x87, KindTable = 1044, KindStride = 22, KindName = 5;
+    constexpr std::uintptr_t FindModel = 0x005992D4;
+    const unsigned id = item & 0x7FFFu;
+    if (id > LastFieldObject) return id - FirstItem < ItemCount || (id & 0x6000) == 0x4000;
+    if (id == Hole) return true;
+    std::uint32_t word = id;
+    const auto def = std::uintptr_t(Fn<int(std::uint32_t *)>(Item_GetFieldObjDef_addr)(&word));
+    const auto scene = *reinterpret_cast<const std::uint32_t *>(g_FgobjProc_addr);
+    const auto table = scene ? *reinterpret_cast<const std::uint32_t *>(scene + KindTable) : 0;
+    if (!def || !table) return false;
+    unsigned kind = *reinterpret_cast<const std::uint8_t *>(def + DefKind);
+    if (kind >= KindCount) kind = 0;
+    return Fn<int(const char *)>(FindModel)(reinterpret_cast<const char *>(table + KindStride * kind + KindName)) != 0;
+}
 bool Acres(int &x0, int &y0, int &x1, int &y1) {
     const auto field = Field();
     if (!field || !memory::Readable(field, 16)) return false;

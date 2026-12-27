@@ -15,6 +15,7 @@ void SetUnlimited(bool on); // 開発用: 置き場の空きを見ずに、続�
 bool Unlimited();
 // ゲームの「落とす」で足元へ置く。次を受け付けられない間・置ける所が無い時は false。
 bool AtFeet(std::uint16_t item);
+bool Droppable(std::uint16_t item); // 空・無い番号・モデルの無い物は false（落とすとゲームが止まる）
 // マップエディター: 方法が「ふつう」の時・屋外でない時は false（呼び手がいつもどおり置く）。
 bool Place(int x, int y, std::uint16_t item);
 bool Planned(int x, int y, std::uint32_t &value); // 頼んだが、まだマスに入っていない品
