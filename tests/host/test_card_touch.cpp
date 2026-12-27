@@ -3,9 +3,9 @@
 using namespace gohan::game::card;
 using namespace gohan::game::card::touch;
 int main() {
-    constexpr unsigned all = Mask(Field::Town) | Mask(Field::Player) | Mask(Field::Birthday) | Mask(Field::Dream);
+    constexpr unsigned all = Mask(Field::Town) | Mask(Field::Player) | Mask(Field::Birthday) | Mask(Field::Dream) | Mask(Field::Country) | Mask(Field::RegistrationDate);
     Gesture gesture;
-    for (const auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream}) {
+    for (const auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream, Field::Country, Field::RegistrationDate}) {
         auto out = gesture.Step(field, true, false, all);
         assert(out.paint == field && out.focus && !out.sound && out.decided == Field::None);
         out = gesture.Step(field, true, true, all);

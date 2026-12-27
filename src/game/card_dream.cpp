@@ -136,15 +136,21 @@ bool Apply(Address owner, std::uint64_t value, const SavedAddress &before) {
     if (stopping.Get() || !EditingEnabled() || value > Maximum || !Own(owner) || !SameContext()) return false;
     SavedAddress now;
     if (!ReadSaved(owner, now) || now != before) return false;
-    if (Has(owner) && Decoded(owner) == value) return true; // 値が同じなら旧方式の欄も維持。
-    // 旧方式の上位欄を持つ品で生の値だけ一致すると、純正設定関数は旧欄を消さない。
-    if (now.raw == value && now.legacy) return false;
-    // 純正の設定ルーチンは有効bitを立て、異なる番号だけを書き、旧方式の付加欄を消す。
-    if (stopping.Get() || !EditingEnabled()) return false;
-    reinterpret_cast<void (*)(Address, unsigned, std::uint64_t, unsigned)>(SetDream)(owner + DreamOffset, 0, value, 1);
+    // 読み出し側の桁補正と別欄を考慮して、生値と純正表示を一致させる。
+    SavedAddress wanted;
+    if (!PrepareSave(now, value, wanted) || (stopping.Get() || !EditingEnabled())) return false;
+    if (wanted == now) return Has(owner) && Decoded(owner) == value;
+    const Address field = owner + DreamOffset;
+    // R0=保存欄、R2/R3=生値、stack=別欄を消すか。別欄は目標値を明示して設定する。
+    reinterpret_cast<void (*)(Address, unsigned, std::uint64_t, unsigned)>(SetDream)(field, 0, wanted.raw, 0);
+    Store(field + 9, wanted.legacy);
     SavedAddress after;
-    return ReadSaved(owner, after) && after.raw == value && after.flags == (now.flags | 1u) &&
-        (after.legacy == (now.raw == value ? now.legacy : 0));
+    if (ReadSaved(owner, after) && after == wanted && Has(owner) && Decoded(owner) == value) return true;
+    // 本人・保存先を確認済みの同一フレーム内で、予想外の読み出しなら元の10バイトを戻す。
+    Store(field, now.raw);
+    Store(field + 8, now.flags);
+    Store(field + 9, now.legacy);
+    return false;
 }
 ActorToken Actor(Address self, Address vtable, unsigned profile) {
     Address table = 0, mgr = 0, listed = 0;
@@ -224,24 +230,28 @@ void NameStarted(Address self) {
     if (!initialized) Fail();
 }
 void NameFinishing(Address self) {
-    if (!ActiveParent(self) || !NoOtherInput() || finishObserved) return;
-    Address keyboard = 0;
-    if (!ChildMatch(self, keyboard)) { Fail(); return; }
+    if (!ActiveParent(self) || finishObserved) return;
+    Address keyboard = 0, active = 0;
+    if (!ChildMatch(self, keyboard) || !LoadDirect(g_BsSkb_addr, active) || active != keyboard) { Fail(); return; }
     if (stopping.Get() || !EditingEnabled() || !SameContext() || !Own(session.Owner())) session.Abort();
     if (!LoadDirect(g_MenuInputResult_addr, expectedResult)) { Fail(); return; }
     finishObserved = true;
     InputText input{};
-    validText = NativeBuffer() && LoadDirect(NameBuffer, input) && Decode(input, parsed);
+    validText = NativeBuffer() && LoadDirect(NameBuffer, input) && Decode(input, parsed) && parsed != 0;
     // 取消・不正値は純正の共有値変換に入れない。純正の退場は通す。
     if (expectedResult == 1 && (!initialized || session.Aborted() || !validText)) {
         if (!Writable(g_MenuInputResult_addr, 1)) { Fail(); return; }
         Store(g_MenuInputResult_addr, std::uint8_t(0));
+        expectedResult = 0;
         if (!session.Aborted()) Fail();
     }
 }
 void NameFinished(Address self) {
-    if (!ActiveParent(self) || !finishObserved || session.Finished() || !NoOtherInput()) return;
-    if (!LoadDirect(SharedNumber, expectedShared) || !LoadDirect(g_MenuInputResult_addr, expectedResult)) {
+    if (!ActiveParent(self) || !finishObserved || session.Finished()) return;
+    Address calc = 0;
+    if (!LoadDirect(self + 20, calc) || calc != NameWait) { Fail(); return; }
+    std::uint8_t result = 0;
+    if (!LoadDirect(SharedNumber, expectedShared) || !LoadDirect(g_MenuInputResult_addr, result) || result != expectedResult) {
         Fail(); return;
     }
     notification = true;
@@ -352,6 +362,7 @@ struct DisplayState {
     unsigned published = 0;
     float frame = 0;
     bool modified = false, animated = false, refreshed = false;
+    SavedAddress rendered{};
 };
 DisplayState display;
 bool DisplayAlive() {
@@ -387,12 +398,13 @@ __attribute__((noinline)) void *OnDisplay(Address content, Address field, unsign
     if (repeat && display.modified) RestoreAnimation();
     auto *result = ctx.OriginalFunction<void *>(content, field, published);
     if (!ours) return result;
-    display = {token, owner, content, 0, published, 0, false, false, EditingEnabled()};
+    display = {token, owner, content, 0, published, 0, false, false, EditingEnabled(), {}};
+    if (!ReadSaved(owner, display.rendered)) display.refreshed = false;
     if (!EditingEnabled()) return result;
     if (Has(owner)) {
         if (published) return result;
         alignas(8) UiAnim saved;
-        if (!LoadDirect(content + DreamAnim, saved) || !saved.transform || saved.bound) return result;
+        if (!LoadDirect(content + DreamAnim, saved) || !saved.transform || saved.bound) { display.refreshed = false; return result; }
         display.transform = reinterpret_cast<Address>(saved.transform); display.frame = saved.cur_time;
         display.animated = true;
         result = ctx.OriginalFunction<void *>(content, field, 1u);
@@ -507,9 +519,18 @@ PollResult Step() {
     return success ? PollResult::Finished : PollResult::Failed;
 }
 void RefreshDisplay() {
-    if (ready && !stopping.Get() && EditingEnabled() && !display.refreshed && DisplayAlive()) {
+    if (!ready || stopping.Get() || !EditingEnabled() || !DisplayAlive()) return;
+    SavedAddress current;
+    std::uint8_t publicFlags = 0;
+    if (!ReadSaved(display.owner, current) || !Load(display.owner + 0x5712, publicFlags)) return;
+    const unsigned published = (publicFlags >> 3) & 1u;
+    if (Has(display.owner) && !published) {
+        alignas(8) UiAnim anim;
+        if (!LoadDirect(display.content + DreamAnim, anim) || !anim.transform || anim.bound) return;
+    }
+    if (!DisplayCurrent(display.refreshed, display.rendered, current, display.published, published)) {
         reinterpret_cast<void *(*)(Address, Address, unsigned)>(DreamDisplay)(
-            display.content, display.owner + DreamOffset, display.published);
+            display.content, display.owner + DreamOffset, published);
     }
 }
 bool RestoreDisplay() {
@@ -525,10 +546,12 @@ bool RestoreDisplay() {
         display = {}; return true;
     }
     if ((EditingEnabled() && !stopping.Get()) || !DisplayAlive()) return false;
+    std::uint8_t flags = 0;
+    if (!Load(display.owner + 0x5712, flags)) return false;
     RestoreAnimation();
     display.modified = false;
     reinterpret_cast<void *(*)(Address, Address, unsigned)>(DreamDisplay)(
-        display.content, display.owner + DreamOffset, display.published);
+        display.content, display.owner + DreamOffset, (flags >> 3) & 1u);
     return true;
 }
 } // namespace gohan::game::card::dream
@@ -546,4 +569,3 @@ void RefreshDisplay() {}
 bool RestoreDisplay() { return true; }
 } // namespace gohan::game::card::dream
 #endif
-

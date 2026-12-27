@@ -3,6 +3,7 @@
 #include "game/card_lifecycle.hpp"
 #include "game/card_register.hpp"
 #include "game/card_dream.hpp"
+#include "game/card_country.hpp"
 #include "game/card_touch.hpp"
 #include "game/player.hpp"
 #include <cassert>
@@ -52,10 +53,10 @@ struct Route {
         return true;
     }
 };
-Route reg, dr;
+Route reg, dr, co;
 void ResetFakes() {
-    assert(!reg.installed && !dr.installed && !touchInstalled);
-    reg = {}; dr = {}; selected = opened = Field::None;
+    assert(!reg.installed && !dr.installed && !co.installed && !touchInstalled);
+    reg = {}; dr = {}; co = {}; selected = opened = Field::None;
     hidden = closing = returning = false; healthy = offline = true;
     closeReady = returnReady = touchReady = touchDrain = true;
     availMask = touchWires = touchStops = touchAborts = touchRequests = touches = 0;
@@ -74,16 +75,16 @@ void Start(Field field, bool closed = true) {
     if (closed) EditStep(false);
 }
 void Stopped() {
-    assert(!reg.installed && !dr.installed && !touchInstalled);
-    assert(!reg.busy && !dr.busy && !hidden && !closing && !returning);
-    const auto before = reg.begins + dr.begins;
+    assert(!reg.installed && !dr.installed && !co.installed && !touchInstalled);
+    assert(!reg.busy && !dr.busy && !co.busy && !hidden && !closing && !returning);
+    const auto before = reg.begins + dr.begins + co.begins;
     const auto beforeTouch = touches;
     selected = Field::Dream;
     EditStep(false);
-    assert(reg.begins + dr.begins == before && touches == beforeTouch);
-    const auto count = reg.stops + dr.stops + touchStops;
+    assert(reg.begins + dr.begins + co.begins == before && touches == beforeTouch);
+    const auto count = reg.stops + dr.stops + co.stops + touchStops;
     EditShutdown(); // 冪等
-    assert(reg.stops + dr.stops + touchStops == count);
+    assert(reg.stops + dr.stops + co.stops + touchStops == count);
 }
 }
 namespace gohan::game::card {
@@ -97,9 +98,9 @@ namespace gohan::game::card::registration {
 bool Wire() { return reg.Wire(); }
 void RequestShutdown() { reg.Request(); }
 void Shutdown() { reg.Shutdown(); }
-bool Supports(Field field) { return reg.installed && field != Field::Dream && field != Field::None; }
+bool Supports(Field field) { return reg.installed && field != Field::Dream && field != Field::Country && field != Field::None; }
 bool Busy() { return reg.busy; }
-bool Begin(Field field, std::uintptr_t person) { assert(hidden && person == owner && !dr.busy); return reg.Begin(field); }
+bool Begin(Field field, std::uintptr_t person) { assert(hidden && person == owner && !dr.busy && !co.busy); return reg.Begin(field); }
 PollResult Step() { return reg.Step() ? PollResult::Finished : PollResult::Pending; }
 void Abort() { reg.Abort(); }
 }
@@ -111,9 +112,19 @@ void RequestShutdown() { dr.Request(); }
 void Shutdown() { dr.Shutdown(); }
 bool CanBegin(std::uintptr_t person) { return dr.installed && person == owner; }
 bool Busy() { return dr.busy; }
-bool Begin(std::uintptr_t person) { assert(hidden && person == owner && !reg.busy); return dr.Begin(Field::Dream); }
+bool Begin(std::uintptr_t person) { assert(hidden && person == owner && !reg.busy && !co.busy); return dr.Begin(Field::Dream); }
 PollResult Step() { return dr.Step() ? PollResult::Finished : PollResult::Pending; }
 void Abort() { dr.Abort(); }
+}
+namespace gohan::game::card::country {
+bool Wire() { return co.Wire(); }
+void RequestShutdown() { co.Request(); }
+void Shutdown() { co.Shutdown(); }
+bool CanBegin(std::uintptr_t person) { return co.installed && person == owner; }
+bool Busy() { return co.busy; }
+bool Begin(std::uintptr_t person) { assert(hidden && person == owner && !reg.busy && !dr.busy); return co.Begin(Field::Country); }
+PollResult Step() { return co.Step() ? PollResult::Finished : PollResult::Pending; }
+void Abort() { co.Abort(); }
 }
 namespace gohan::game::card::touch {
 bool Wire() { ++touchWires; touchInstalled = touchReady; return touchReady; }
@@ -125,20 +136,21 @@ bool BeginClose() { closing = true; return true; }
 bool Closed() { if (!closeReady) return false; closing = false; hidden = true; return true; }
 bool Healthy() { return healthy; }
 bool Busy() { return hidden || closing || returning; }
-bool BeginReturn() { assert(hidden && !reg.busy && !dr.busy); returning = true; return true; }
+bool BeginReturn() { assert(hidden && !reg.busy && !dr.busy && !co.busy); returning = true; return true; }
 bool Returned() { assert(returning); if (!returnReady) return false; hidden = false; returning = false; return true; }
 void Abort() {
+    assert(!co.busy); // 一覧の資源が残る間にカードを戻さない。
     ++touchAborts; selected = Field::None;
     if (touchDrain) hidden = closing = returning = false;
 }
 }
 namespace {
 void Toggle() {
-    ResetFakes(); assert(EditWire() && availMask == 30);
+    ResetFakes(); assert(EditWire() && availMask == 126);
     assert(!EditingEnabled() && !EditEnabledRequested());
     selected = Field::Town;
     EditStep(false); EditStep(true);
-    assert(touches == 0 && touchAborts == 0 && refreshCalls == 0 && restoreCalls == 0 && !hidden && !closing && !reg.busy && !dr.busy);
+    assert(touches == 0 && touchAborts == 0 && refreshCalls == 0 && restoreCalls == 0 && !hidden && !closing && !reg.busy && !dr.busy && !co.busy);
     selected = Field::None;
     assert(EditSetEnabled(true) && EditEnabledRequested() && !EditingEnabled());
     Start(Field::Town);
@@ -182,16 +194,16 @@ void Toggle() {
     EditShutdown(); Stopped();
 }
 void Normal() {
-    ResetFakes(); assert(WireEnabled() && availMask == 30);
-    for (auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream}) {
+    ResetFakes(); assert(WireEnabled() && availMask == 126);
+    for (unsigned repeat = 0; repeat < 2; ++repeat) for (auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream, Field::Country, Field::RegistrationDate}) {
         Start(field); assert(opened == field);
         EditStep(false); assert(!returning);
-        reg.finish = dr.finish = true;
+        reg.finish = dr.finish = co.finish = true;
         EditStep(false); assert(hidden);
         EditStep(false); assert(returning);
         EditStep(false); assert(!hidden);
     }
-    assert(reg.begins == 3 && dr.begins == 1 && reg.commits == 3 && dr.commits == 1);
+    assert(reg.begins == 8 && dr.begins == 2 && co.begins == 2 && reg.commits == 8 && dr.commits == 2 && co.commits == 2);
     selected = Field::Dream; EditStep(true); assert(!hidden);
     Start(Field::Dream); assert(dr.busy);
     offline = false; EditStep(false); assert(!dr.busy && dr.aborts == 1 && !hidden);
@@ -217,11 +229,11 @@ void NoNewAfterStop() {
 }
 void Forced(Field field) {
     ResetFakes(); assert(WireEnabled());
-    Start(field); assert(reg.busy || dr.busy);
-    reg.drain = dr.drain = touchDrain = false;
-    assert(!EditStop()); assert(reg.busy || dr.busy);
+    Start(field); assert(reg.busy || dr.busy || co.busy);
+    reg.drain = dr.drain = co.drain = touchDrain = false;
+    assert(!EditStop()); assert(reg.busy || dr.busy || co.busy);
     EditShutdown(); // ここからゲームのフレームが進まない。
-    assert(reg.forced + dr.forced == 1 && reg.commits + dr.commits == 0);
+    assert(reg.forced + dr.forced + co.forced == 1 && reg.commits + dr.commits + co.commits == 0);
     Stopped();
 }
 void RequestedWithoutFrame() {
@@ -250,13 +262,34 @@ void ClosingAndReturning() {
     EditStep(false); EditStep(false); assert(returning && !reg.busy);
     returnReady = false; touchDrain = false; assert(!EditStop()); EditShutdown(); Stopped();
 }
+void AddedRoutes() {
+    for (auto field : {Field::Country, Field::RegistrationDate}) {
+        ResetFakes(); assert(WireEnabled());
+        Route &route = field == Field::Country ? co : reg;
+        route.beginOk = false;
+        Start(field); assert(!route.busy && route.begins == 1);
+        EditStep(false); assert(returning); EditStep(false); assert(!hidden);
+        route.beginOk = true;
+        Start(field); assert(route.busy);
+        route.drain = false;
+        assert(EditSetEnabled(false) && EditSetEnabled(true) && !EditingEnabled());
+        EditStep(false); assert(route.busy && route.aborted && !EditingEnabled());
+        if (field == Field::Country) assert(hidden);
+        route.finish = true;
+        EditStep(false); assert(!route.busy && !route.commits && EditingEnabled());
+        Start(field); assert(route.busy);
+        route.finish = true; EditStep(false); EditStep(false); EditStep(false);
+        assert(!hidden && route.commits == 1);
+        EditShutdown(); Stopped();
+    }
+}
 void Rollback() {
-    ResetFakes(); dr.ready = false; assert(WireEnabled() && availMask == 14);
+    ResetFakes(); dr.ready = false; assert(WireEnabled() && availMask == 110);
     selected = Field::Dream; EditStep(false); assert(!hidden && !closing);
     EditShutdown(); assert(reg.stops == 1 && dr.stops == 0 && touchStops == 1); Stopped();
     ResetFakes(); touchReady = false; assert(!EditWire());
     assert(reg.stops == 1 && dr.stops == 1 && touchStops == 0); Stopped();
-    ResetFakes(); reg.ready = dr.ready = false; assert(!EditWire());
+    ResetFakes(); reg.ready = dr.ready = co.ready = false; assert(!EditWire());
     assert(reg.stops == 0 && dr.stops == 0 && touchWires == 0); Stopped();
     ResetFakes(); assert(WireEnabled()); EditShutdown(); Stopped();
 }
@@ -269,9 +302,9 @@ int main(int argc, char **argv) {
         else if (!std::strcmp(argv[1], "forced")) Forced(Field::Dream);
         else return 2;
     } else {
-        Toggle(); Normal(); PartialBegin(); NoNewAfterStop(); Forced(Field::Town); Forced(Field::Birthday); Forced(Field::Dream);
+        Toggle(); Normal(); PartialBegin(); NoNewAfterStop(); Forced(Field::Town); Forced(Field::Birthday); Forced(Field::Dream); Forced(Field::Country); Forced(Field::RegistrationDate);
         RequestedWithoutFrame();
-        OwnerChanged(); ClosingAndReturning(); Rollback();
+        OwnerChanged(); ClosingAndReturning(); AddedRoutes(); Rollback();
     }
     std::puts("card native connection and shutdown (fakes): ok");
 }

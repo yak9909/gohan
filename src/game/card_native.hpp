@@ -1,9 +1,10 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string_view>
 
 namespace gohan::game::card {
-enum class Field { None, Town, Player, Birthday, Dream };
+enum class Field { None, Town, Player, Birthday, Dream, Country, RegistrationDate };
 enum class InputKind { Name, Date, Number };
 struct InputRoute {
     InputKind kind;
@@ -15,14 +16,20 @@ constexpr InputRoute Route(Field field) {
         case Field::Town: return {InputKind::Name, 1};
         case Field::Player: return {InputKind::Name, 0};
         case Field::Birthday: return {InputKind::Date, 49};
+        case Field::RegistrationDate: return {InputKind::Date, 46};
         case Field::Dream: return {InputKind::Name, 10};
         default: return {InputKind::Name, 11};
     }
 }
+inline constexpr std::array TextPanes{
+    "T_vill_00", "T_plyr_00", "T_brth_00", "T_dream_00", "S_dream_00", "T_nmb_00", "S_nmb_00", "T_cntry_00", "T_rgstrtion_00"
+};
 constexpr Field TextField(std::string_view pane) {
     if (pane == "T_vill_00") return Field::Town;
     if (pane == "T_plyr_00") return Field::Player;
     if (pane == "T_brth_00") return Field::Birthday;
+    if (pane == "T_cntry_00") return Field::Country;
+    if (pane == "T_rgstrtion_00") return Field::RegistrationDate;
     if (pane == "T_dream_00" || pane == "S_dream_00" || pane == "T_nmb_00" || pane == "S_nmb_00") return Field::Dream;
     return Field::None;
 }

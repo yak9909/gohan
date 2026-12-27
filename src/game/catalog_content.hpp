@@ -34,6 +34,11 @@ class CatalogContent final : public PanelContent {
     int VisibleRows() const;
     int TakeDecision();
     bool Empty() const { return !list_ && !frame_.Ready(); }
+    // ゲームの一覧部品は同時に一組だけ。カード専用の同期資源読み込みを選べる。
+    static bool Available();
+    void SetSynchronousArc(bool sync) { synchronous_ = sync; }
+    // 強制終了専用。描画・仮想表を外し、GPUを参照し得る残りの資源を返さない。
+    void AbandonStopped();
     static bool Wire();
     static void Shutdown();
   private:
@@ -63,7 +68,7 @@ class CatalogContent final : public PanelContent {
         generated::NwLytTextBox *name = nullptr, *box = nullptr;
         float x = 0, y = 0, name_x = 0, name_y = 0;
     } extra_[8];
-    bool extras_ = false, setup_ = false, kind_made_ = false, shown_ = false, started_ = false, front_ = false;
+    bool synchronous_ = false, extras_ = false, setup_ = false, kind_made_ = false, shown_ = false, started_ = false, front_ = false;
     int decision_ = -1;
     void *confirmed_node_ = nullptr; // A で決めた行の部品。決定のアニメの完了で二重に取らない
     void *selected_node_ = nullptr;  // 見た目を付けている選択中の行の部品

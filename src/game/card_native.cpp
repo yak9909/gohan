@@ -8,9 +8,9 @@
 namespace gohan::game::card {
 Field HitText(const Identity &id, const HitTest &test) {
     if (!id.Own() || !id.neutral || !test.contains) return Field::None;
-    constexpr const char *panes[] = {"T_vill_00", "T_plyr_00", "T_brth_00", "T_dream_00", "S_dream_00", "T_nmb_00", "S_nmb_00"};
+
     Field hit = Field::None;
-    for (const char *name : panes) {
+    for (const char *name : TextPanes) {
         if (!test.contains(test.context, name)) continue;
         const Field field = TextField(name);
         if (hit != Field::None && hit != field) return Field::None;

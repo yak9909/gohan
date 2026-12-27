@@ -12,6 +12,32 @@ struct SavedAddress {
     std::uint8_t flags = 0, legacy = 0;
     bool operator==(const SavedAddress &) const = default;
 };
+// 純正の読み出しは生値の下位40bitと、別欄の上位8bitを合成する。
+// 保存用QWORDへ16進入力をそのまま書くと、表示・再編集の値が異なる。
+inline constexpr std::uint64_t RawMask = 0xFFFFFFFFFFULL;
+constexpr bool Present(SavedAddress saved) { return (saved.flags & 1u) && saved.raw; }
+constexpr std::uint64_t SavedValue(SavedAddress saved) {
+    return (std::uint64_t(saved.legacy) << 40) | (saved.raw & RawMask);
+}
+// 既存の番号表現を使えるなら維持する。全0は純正の未設定判定と衝突する。
+constexpr bool PrepareSave(SavedAddress before, std::uint64_t value, SavedAddress &out) {
+    if (!value || value > Maximum) return false;
+    if (Present(before) && SavedValue(before) == value) { out = before; return true; }
+    // 下位40bitは番号、生値の上位の既存余剰ビットは残す必要がない。
+    SavedAddress next{value & RawMask, static_cast<std::uint8_t>(before.flags | 1u),
+                      static_cast<std::uint8_t>(value >> 40)};
+    // 元の高位に余剰ビットがあっても読み出しが同じなら同値・同形式のまま。
+    if ((before.raw & RawMask) == next.raw && before.raw) next.raw = before.raw;
+    // 上位8bitだけの番号では有効判定の生値非0条件と両立させる。
+    // 純正読み出しに影響しない40bit目を立て、実際のgetterでも照合する。
+    if (!next.raw) next.raw = RawMask + 1;
+    if (!Present(next) || SavedValue(next) != value) return false;
+    out = next;
+    return true;
+}
+constexpr bool DisplayCurrent(bool refreshed, SavedAddress rendered, SavedAddress current, unsigned oldPublic, unsigned nowPublic) {
+    return refreshed && rendered == current && oldPublic == nowPublic;
+}
 struct InitialNumber { std::uint64_t value = 0; unsigned digits = 0; };
 constexpr InitialNumber Initial(std::uint64_t number, bool valid) {
     return valid && number <= Maximum ? InitialNumber{number, DigitCount} : InitialNumber{};
@@ -60,7 +86,7 @@ class InputSession {
     }
     bool End(std::uintptr_t child, unsigned result, std::uint64_t value, bool matched = true) {
         if (!Busy() || !child || child != child_ || finished_) return false;
-        finished_ = true; valid_ = result == 0 || (result == 1 && matched && value <= Maximum);
+        finished_ = true; valid_ = result == 0 || (result == 1 && matched && value && value <= Maximum);
         if (valid_ && result == 1 && !aborted_) { commit_ = true; number_ = value; }
         return true;
     }
@@ -96,4 +122,3 @@ bool Busy();
 void RefreshDisplay();
 bool RestoreDisplay();
 } // namespace gohan::game::card::dream
-

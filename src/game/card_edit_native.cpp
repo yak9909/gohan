@@ -1,6 +1,7 @@
 #include "game/card_edit.hpp"
 #include "game/card_register.hpp"
 #include "game/card_dream.hpp"
+#include "game/card_country.hpp"
 #include "game/card_touch.hpp"
 #include "game/card_shutdown.hpp"
 #include "game/card_lifecycle.hpp"
@@ -16,9 +17,9 @@ namespace {
 Editor editor;
 core::Signal stopping;
 bool Stopping() { return stopping.Get(); }
-bool registerReady = false, dreamReady = false, touchReady = false, blocked = false, draining = false;
+bool registerReady = false, dreamReady = false, countryReady = false, touchReady = false, blocked = false, draining = false, cardAbortPending = false;
 constexpr unsigned Bit(Field field) { return 1u << static_cast<unsigned>(field); }
-bool RoutesBusy() { return (registerReady && registration::Busy()) || (dreamReady && dream::Busy()); }
+bool RoutesBusy() { return (registerReady && registration::Busy()) || (dreamReady && dream::Busy()) || (countryReady && country::Busy()); }
 // 画面を受け渡す途中でもセーブ先が同じ本人か毎回照合する。
 bool SameOwner(std::uintptr_t owner) {
     return !Stopping() && EditingEnabled() && !blocked && owner && clock::Offline() &&
@@ -32,6 +33,7 @@ Field Select(std::uintptr_t &owner) {
 bool Available(Field field, std::uintptr_t owner) {
     if (Stopping() || !EditingEnabled() || RoutesBusy()) return false;
     if (field == Field::Dream) return dreamReady && dream::CanBegin(owner);
+    if (field == Field::Country) return countryReady && country::CanBegin(owner);
     return registerReady && registration::Supports(field);
 }
 bool Close() { return !Stopping() && EditingEnabled() && touch::BeginClose(); }
@@ -40,7 +42,10 @@ EditPoll Closed() {
     return touch::Healthy() ? EditPoll::Pending : EditPoll::Failed;
 }
 bool OpenInput(Field field, std::uintptr_t owner) {
-    return !Stopping() && EditingEnabled() && (field == Field::Dream ? dream::Begin(owner) : registration::Begin(field, owner));
+    if (Stopping() || !EditingEnabled()) return false;
+    if (field == Field::Dream) return dream::Begin(owner);
+    if (field == Field::Country) return country::Begin(owner);
+    return registration::Begin(field, owner);
 }
 template<class T> EditPoll Convert(T result) {
     switch (result) {
@@ -51,7 +56,9 @@ template<class T> EditPoll Convert(T result) {
     return EditPoll::Failed;
 }
 EditPoll Poll(Field field) {
-    return field == Field::Dream ? Convert(dream::Step()) : Convert(registration::Step());
+    if (field == Field::Dream) return Convert(dream::Step());
+    if (field == Field::Country) return Convert(country::Step());
+    return Convert(registration::Step());
 }
 EditPoll OpenCard() {
     if (Stopping() || !EditingEnabled()) return EditPoll::Failed;
@@ -64,28 +71,40 @@ EditPoll Returned() {
     return touch::Healthy() ? EditPoll::Pending : EditPoll::Failed;
 }
 void AbortInput(Field field) {
-    if (field == Field::Dream) dream::Abort(); else registration::Abort();
+    if (field == Field::Dream) dream::Abort();
+    else if (field == Field::Country) country::Abort();
+    else registration::Abort();
 }
-void AbortCard() { touch::Abort(); }
+void FlushCardAbort() {
+    // 国籍一覧は純正メニューリストに載らない。表示の解放より先にカードを再生成しない。
+    if (cardAbortPending && !(countryReady && country::Busy())) {
+        if (touchReady) touch::Abort();
+        cardAbortPending = false;
+    }
+}
+void AbortCard() { cardAbortPending = true; FlushCardAbort(); }
 const EditBackend backend{Select, Available, SameOwner, Close, Closed, OpenInput, Poll, OpenCard, Returned, AbortInput, AbortCard};
 void DrainInputs() {
     if (registerReady && registration::Busy()) registration::Step();
     if (dreamReady && dream::Busy()) dream::Step();
+    if (countryReady && country::Busy()) country::Step();
 }
 } // namespace
 bool EditWire() {
     editingRequested.Set(false); editingActive.Set(false); editingCancel.Set(false); editingStopped.Set(false);
-    draining = false;
+    draining = cardAbortPending = false;
     stopping.Set(false);
     editor.Reset();
     registerReady = registration::Wire();
     dreamReady = dream::Wire();
-    touchReady = (registerReady || dreamReady) && touch::Wire();
+    countryReady = country::Wire();
+    touchReady = (registerReady || dreamReady || countryReady) && touch::Wire();
     if (!touchReady) { FinishStopped(EditShutdown); return false; }
     unsigned mask = 0;
-    if (registerReady) for (auto field : {Field::Town, Field::Player, Field::Birthday})
+    if (registerReady) for (auto field : {Field::Town, Field::Player, Field::Birthday, Field::RegistrationDate})
         if (registration::Supports(field)) mask |= Bit(field);
     if (dreamReady) mask |= Bit(Field::Dream);
+    if (countryReady) mask |= Bit(Field::Country);
     if (!mask || Stopping()) { FinishStopped(EditShutdown); return false; }
     touch::SetAvailable(mask);
     return true;
@@ -110,8 +129,9 @@ void EditStep(bool inputBlocked) {
         editor.Reset();
         if (registerReady && registration::Busy()) registration::Abort();
         if (dreamReady && dream::Busy()) dream::Abort();
+        if (countryReady && country::Busy()) country::Abort();
         DrainInputs();
-        touch::Abort();
+        AbortCard();
         const bool displayRestored = !dreamReady || dream::RestoreDisplay();
         draining = RoutesBusy() || touch::Busy() || !displayRestored;
         if (draining) return;
@@ -119,9 +139,9 @@ void EditStep(bool inputBlocked) {
     if (!editingRequested.Get() || editingCancel.Get() || Stopping()) return;
     editingActive.Set();
     if (!EditingEnabled()) return;
-    if (blocked && editor.State() == EditState::Idle) touch::Abort();
+    if (blocked && editor.State() == EditState::Idle) AbortCard();
     // 取消で所有者を失った場合も、開始した子の後始末だけは継続する。
-    if (editor.State() != EditState::Input) DrainInputs();
+    if (editor.State() != EditState::Input) { DrainInputs(); FlushCardAbort(); }
     if (dreamReady && !blocked && editor.State() == EditState::Idle && !RoutesBusy()) dream::RefreshDisplay();
     editor.Step(backend);
 }
@@ -132,6 +152,7 @@ void EditRequestStop() {
     editingActive.Set(false);
     registration::RequestShutdown();
     dream::RequestShutdown();
+    country::RequestShutdown();
     touch::RequestShutdown();
 }
 bool EditStop() {
@@ -140,9 +161,11 @@ bool EditStop() {
     editor.Reset();
     if (registerReady && registration::Busy()) registration::Abort();
     if (dreamReady && dream::Busy()) dream::Abort();
-    if (touchReady) touch::Abort();
+    if (countryReady && country::Busy()) country::Abort();
+    if (touchReady) AbortCard();
     const bool displayRestored = !dreamReady || dream::RestoreDisplay();
     DrainInputs();
+    FlushCardAbort();
     return !RoutesBusy() && (!touchReady || !touch::Busy()) && displayRestored;
 }
 void EditShutdown() {
@@ -152,10 +175,11 @@ void EditShutdown() {
     memory::BeginFrame(); // 止めた時点でメモリ範囲を引き直す。
 #endif
     // 停止済み。通常フレーム排出が間に合わなくても各担当が所有中の入力を非保存化し、解除まで行う。
+    if (countryReady) country::Shutdown();
     if (dreamReady) dream::Shutdown();
     if (registerReady) registration::Shutdown();
     if (touchReady) touch::Shutdown();
-    touchReady = dreamReady = registerReady = false;
-    blocked = draining = false;
+    touchReady = countryReady = dreamReady = registerReady = false;
+    blocked = draining = cardAbortPending = false;
 }
 } // namespace gohan::game::card

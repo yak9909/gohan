@@ -46,7 +46,7 @@ using namespace generated;
 using Address = std::uintptr_t;
 using CTRPluginFramework::HookContext;
 
-constexpr unsigned PlayerId = 21926, PlayerTownId = 21948, Birth = 21972;
+constexpr unsigned PlayerId = 21926, PlayerTownId = 21948, Birth = 21972, RegisteredDate = 21974;
 constexpr unsigned GardenTownId = 0x80 + 401720;
 constexpr Address SaveThread = 0x00956360, SaveIoOffset = 0x0094B498, SaveIoSize = 0x0094B49C;
 constexpr Address NameObject = 0x0094A134, NameVtable = 0x008E7564, DateVtable = 0x008EA81C;
@@ -83,6 +83,8 @@ struct Session {
     Address seed = 0;
     int seedOffset = -1;
     Birthday initialDate{0, 0};
+    std::uint32_t registered = 0;
+    RegistrationDate initialRegistered{};
     unsigned buttons = 0;
     bool configured = false, dateDisplayed = false;
     bool initialized = false, consumed = false, closing = false, abort = false, failed = false;
@@ -117,7 +119,7 @@ ActorToken ReadActor(Address self, Address vtable, unsigned profile) {
 }
 // 画面リストより先に生成されるactorも認識する。管理表は1024枠で固定。
 // 別の日付画面や複数候補、未読領域は識別不能として不許可。
-bool FindDateActor(ActorToken &out) {
+bool FindDateActor(ActorToken &out, unsigned expectedMode) {
     Address mgr = 0;
     if (!Load(g_BaseMgr_addr, mgr) || !memory::IsHeapPointer(mgr) || !memory::Readable(mgr, 1024u * 20u)) return false;
     out = {};
@@ -130,7 +132,7 @@ bool FindDateActor(ActorToken &out) {
         unsigned parameter = 0;
         const auto found = ReadActor(self, DateVtable, DateProfile);
         if (out.address || !found.address || ProcessSlot(found.process) != i ||
-            !Load(self + 8, parameter) || parameter != 49) return false;
+            !Load(self + 8, parameter) || parameter != expectedMode) return false;
         out = found;
     }
     return true;
@@ -188,8 +190,10 @@ bool MatchName(Address self) {
         (!session.actor.address || SameActor(session.actor, ReadActor(self, NameVtable, NameProfile)));
 }
 bool MatchDate(Address self) {
-    return session.field == Field::Birthday && self && self == session.object &&
-        memory::Readable(self, 11852) && At<Address>(self) == DateVtable && At<unsigned>(self, DateMode) == 49 &&
+    return DateRoute(session.field) && self && self == session.object &&
+        memory::Readable(self, 11852) && At<Address>(self) == DateVtable &&
+        At<std::uint8_t>(self, 36) == DateRoute(session.field) &&
+        At<unsigned>(self, DateMode) == (session.field == Field::RegistrationDate ? 50u : 49u) &&
         (!session.actor.address || SameActor(session.actor, ReadActor(self, DateVtable, DateProfile)));
 }
 bool NativeNameBuffer() {
@@ -203,7 +207,7 @@ bool DateListed(Address self) {
     auto *node = At<g_MenuScreenListHead_t>(g_MenuScreenListHead_addr);
     for (unsigned i = 0; node && i < 16; ++i) {
         if (!memory::Readable(Addr(node), sizeof(*node))) return false;
-        if (Addr(node->actor) == self && memory::Readable(self, 37) && At<std::uint8_t>(self, 36) == 49) return true;
+        if (Addr(node->actor) == self && memory::Readable(self, 37) && At<std::uint8_t>(self, 36) == DateRoute(session.field)) return true;
         node = node->next;
     }
     return false;
@@ -212,7 +216,7 @@ bool DateRequestMatches() {
     std::uint8_t menu = 0, arg = 0;
     unsigned title = 0;
     return session.dateRequested && Load(RequestedMenu, menu) && Load(RequestedArg, arg) &&
-        Load(RequestedTitle, title) && menu == 49 && !arg && title == 79;
+        Load(RequestedTitle, title) && DateRoute(session.field) && menu == DateRoute(session.field) && !arg && title == 79;
 }
 bool CancelQueuedDate() {
     std::uint8_t state = 0, menu = 0, arg = 0, result = 0;
@@ -220,7 +224,7 @@ bool CancelQueuedDate() {
     Address list = 0, keyboard = 0;
     if (session.object || !Load(g_MenuOpenState_addr, state) || !Load(RequestedMenu, menu) ||
         !Load(RequestedArg, arg) || !Load(RequestedTitle, title) || !Load(g_MenuScreenListHead_addr, list) ||
-        !Load(g_BsSkb_addr, keyboard) || !BirthdayRequest(session.dateRequested, !list, !keyboard, state, menu, arg, title) ||
+        !Load(g_BsSkb_addr, keyboard) || !DateRequest(session.field, session.dateRequested, !list, !keyboard, state, menu, arg, title) ||
         !Writable(g_MenuOpenState_addr, 1)) return false;
     // 開く要求だけ取消す。生成済のリストや他の要求は変更しない。
     At<std::uint8_t>(g_MenuOpenState_addr) = 1;
@@ -241,12 +245,12 @@ ActorToken PendingDateActor() {
     if (!head) {
         // まだpre slot2を通っていない作成時は、Beginで存在しなかった唯一のactorを探す。
         ActorToken actor;
-        return state == 3 && FindDateActor(actor) ? actor : ActorToken{};
+        return state == 3 && FindDateActor(actor, DateRoute(session.field)) ? actor : ActorToken{};
     }
     if (!memory::Readable(Addr(head), sizeof(*head)) || head->next) return {};
     const Address self = Addr(head->actor);
     std::uint8_t menu = 0;
-    if (!self || !Load(self + 36, menu) || menu != 49) return {};
+    if (!self || !Load(self + 36, menu) || menu != DateRoute(session.field)) return {};
     return ReadActor(self, DateVtable, DateProfile);
 }
 void MarkFailure() { session.failed = true; session.abort = true; }
@@ -339,17 +343,29 @@ __attribute__((noinline)) void InitDate(Address self, unsigned a2, unsigned a3, 
     CallbackScope scope;
     auto &hook = HookContext::GetCurrent();
     hook.OriginalFunction<void>(self, a2, a3, a4);
-    if (session.field != Field::Birthday || !DateRequestMatches() || session.object || !self ||
-        !memory::Readable(self, 11852) || At<Address>(self) != DateVtable || At<unsigned>(self, DateMode) != 49 ||
-        At<std::uint8_t>(self, 36) != 49) return;
+    const unsigned mode = DateRoute(session.field);
+    if (!mode || !DateRequestMatches() || session.object || !self ||
+        !memory::Readable(self, 11852) || At<Address>(self) != DateVtable || At<unsigned>(self, DateMode) != mode ||
+        At<std::uint8_t>(self, 36) != mode) return;
     RememberDate(self);
+    if (!session.actor.address) { MarkFailure(); return; }
+    // 純正46の当画面を初期化後、所有中だけ次段へ進まない分岐にする。
+    // mode50では左右の結果を直接通知し、時刻段と時計保存を実行しない。
+    if (session.field == Field::RegistrationDate) At<unsigned>(self, DateMode) = 50;
+    if (!DateListed(self)) { MarkFailure(); return; }
     if (stopping.Get() || !EditingEnabled()) { session.abort = true; return; }
-    if (!DateListed(self) || !OwnStill()) { MarkFailure(); return; }
+    if (!OwnStill()) { MarkFailure(); return; }
     session.initialDate = InitialBirthday({session.month, session.day},
         {At<std::uint8_t>(self, DateOriginal + 4), At<std::uint8_t>(self, DateOriginal + 5)});
     // モード49の本体ユーザー生日を、住人の現在値で置き換える。直後の純正処理がラベルを作る。
+    unsigned year = 2012, month = session.initialDate.month, day = session.initialDate.day;
+    if (session.field == Field::RegistrationDate) {
+        session.initialRegistered = InitialRegistrationDate(session.registered,
+            {At<unsigned>(self, DateOriginal), At<std::uint8_t>(self, DateOriginal + 4), At<std::uint8_t>(self, DateOriginal + 5)});
+        year = session.initialRegistered.year; month = session.initialRegistered.month; day = session.initialRegistered.day;
+    }
     reinterpret_cast<int (*)(Address, int, int, int, int, int, int, int)>(MakeDate)(
-        self + DateOriginal, 2012, session.initialDate.month, session.initialDate.day, 0, 0, 0, 0);
+        self + DateOriginal, year, month, day, 0, 0, 0, 0);
     // 同じ日付UIの46→47の段で使われる左右の純正ボタンへの再接続。
     reinterpret_cast<void (*)(Address)>(AttachBoth)(self + 10720);
     reinterpret_cast<int (*)(Address, int, int, const char *)>(ButtonLabels)(self + 11640, 76, 79, "SYS_2D_UI");
@@ -366,9 +382,11 @@ __attribute__((noinline)) int LoadDate(Address self) {
     if (!MatchDate(self) || !session.initialized || session.dateDisplayed || session.abort || stopping.Get() || !EditingEnabled() || !OwnStill())
         return result;
     if (!SameActor(session.actor, ReadActor(self, DateVtable, DateProfile)) || !DateListed(self)) return result;
-    At<unsigned>(self, DateYear) = 2012;
-    At<unsigned>(self, DateMonth) = session.initialDate.month;
-    At<unsigned>(self, DateDay) = session.initialDate.day;
+    const auto date = session.field == Field::RegistrationDate ? session.initialRegistered :
+        RegistrationDate{2012, session.initialDate.month, session.initialDate.day};
+    At<unsigned>(self, DateYear) = date.year;
+    At<unsigned>(self, DateMonth) = date.month;
+    At<unsigned>(self, DateDay) = date.day;
     reinterpret_cast<int (*)(Address)>(DateYearLabel)(self);
     reinterpret_cast<int (*)(Address)>(DateMonthLabel)(self);
     reinterpret_cast<int (*)(Address)>(DateDayLabel)(self);
@@ -388,6 +406,23 @@ __attribute__((noinline)) int FinishDate(Address self) {
     const unsigned result = At<std::uint8_t>(g_MenuInputResult_addr);
     NamedId current{};
     if (stopping.Get() || !EditingEnabled()) session.abort = true;
+    if (session.field == Field::RegistrationDate) {
+        std::uint32_t currentDate = 0, accepted = 0;
+        const bool apply = !session.abort && !session.consumed && session.initialized && session.dateDisplayed && OwnStill() &&
+            Load(session.owner + PlayerId, current) && current == session.player &&
+            Load(session.owner + RegisteredDate, currentDate) && Writable(session.owner + RegisteredDate, sizeof(currentDate)) &&
+            AcceptRegistrationDate(result, {At<unsigned>(self, DateYear), At<unsigned>(self, DateMonth), At<unsigned>(self, DateDay)},
+                                   session.registered, currentDate, accepted);
+        session.consumed = true;
+        session.closing = true;
+        if (apply && !stopping.Get() && EditingEnabled())
+            std::memcpy(reinterpret_cast<void *>(session.owner + RegisteredDate), &accepted, sizeof(accepted));
+        else if (result == 1 && !session.abort) MarkFailure();
+        // mode50 はゲームの時刻セットへ進まず、共通の退場処理だけ通る。
+        const int ret = hook.OriginalFunction<int>(self);
+        reinterpret_cast<int (*)(Address)>(Destroy)(self);
+        return ret;
+    }
     const bool apply = !session.abort && !session.consumed && session.initialized && OwnStill() &&
         AcceptBirthday(result, At<unsigned>(self, DateMonth), At<unsigned>(self, DateDay)) &&
         Load(session.owner + PlayerId, current) && current == session.player &&
@@ -431,6 +466,9 @@ constexpr CodeCheck dateChecks[] = {
     {UiAnim_IsFinished_addr, 32, 0x3C4C1D65}, {DateBgBusy, 32, 0x6EE28ED3},
     {DateYearLabel, 32, 0x2ED352C4}, {DateMonthLabel, 32, 0xABA87176},
     {DateDayLabel, 32, 0xB1CBB2C9}, {DateWeekLabel, 32, 0xEBC5016D},
+    // 自己の登録日画面だけが使用する決定・退場と本人カードの読込元。
+    {0x0028B8AC, 32, 0x08EAF2A7}, {0x0028CBB8, 32, 0x0C82E7DF}, {0x0028C748, 32, 0x17B55853},
+    {0x006ADC04, 32, 0xFCC2ABD2}, {0x0025B8E8, 32, 0x9359590F},
 };
 void RestoreNameSettings() {
     Address name = 0, keyboard = 0, list = 0;
@@ -553,7 +591,7 @@ void Shutdown() {
     namesReady = datesReady = false;
 }
 bool Supports(Field field) {
-    return !stopping.Get() && (field == Field::Birthday ? datesReady : (field == Field::Town || field == Field::Player) && namesReady);
+    return !stopping.Get() && (DateRoute(field) ? datesReady : (field == Field::Town || field == Field::Player) && namesReady);
 }
 bool Busy() { return session.field != Field::None; }
 bool Begin(Field field, Address localPlayer) {
@@ -567,17 +605,18 @@ bool Begin(Field field, Address localPlayer) {
         !Load(garden + GardenTownId, next.town) || next.town.id != next.residentTown.id)) return false;
     if (field == Field::Birthday && (!Load(localPlayer + Birth, next.month) ||
         !Load(localPlayer + Birth + 1, next.day))) return false;
-    if (field != Field::Birthday && !NativeNameBuffer()) return false;
+    if (field == Field::RegistrationDate && !Load(localPlayer + RegisteredDate, next.registered)) return false;
+    if (!DateRoute(field) && !NativeNameBuffer()) return false;
     if (stopping.Get() || !EditingEnabled()) return false;
-    if (field == Field::Birthday) {
+    if (DateRoute(field)) {
         ActorToken existing;
-        if (!FindDateActor(existing) || existing.address || !Load(RequestedTitle, next.oldTitle) ||
+        if (!FindDateActor(existing, DateRoute(field)) || existing.address || !Load(RequestedTitle, next.oldTitle) ||
             !Load(g_MenuInputResult_addr, next.oldMenuResult)) return false;
     }
     if (stopping.Get() || !EditingEnabled()) return false;
     session = next;
-    if (field == Field::Birthday) {
-        if (reinterpret_cast<int (*)(int, int)>(DateOpen)(49, 79)) {
+    if (DateRoute(field)) {
+        if (reinterpret_cast<int (*)(int, int)>(DateOpen)(DateRoute(field), 79)) {
             session.dateRequested = true;
             At<std::uint8_t>(g_MenuInputResult_addr) = 2; // 以前の画面の決定値を使わない。
             return true;

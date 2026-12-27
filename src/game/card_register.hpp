@@ -39,6 +39,40 @@ constexpr bool AcceptBirthday(unsigned result, unsigned month, unsigned day) {
     return result == 1 && ValidBirthday(month, day);
 }
 
+// 登録日は年16bit、月・日各8bit。純正の年範囲と暦に従う。
+struct RegistrationDate {
+    unsigned year=0, month=0, day=0;
+    constexpr bool operator==(const RegistrationDate &) const = default;
+};
+constexpr RegistrationDate DecodeRegistrationDate(std::uint32_t raw) {
+    return {raw & 0xFFFFu, (raw >> 16) & 255u, raw >> 24};
+}
+constexpr unsigned MonthDays(unsigned year, unsigned month) {
+    constexpr unsigned days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return month >= 1 && month <= 12 ?
+        days[month - 1] + (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) : 0;
+}
+constexpr bool ValidRegistrationDate(RegistrationDate date) {
+    return date.year >= 2012 && date.year <= 2050 && date.day >= 1 && date.day <= MonthDays(date.year, date.month);
+}
+constexpr RegistrationDate InitialRegistrationDate(std::uint32_t raw, RegistrationDate nativeDefault) {
+    const auto date = DecodeRegistrationDate(raw);
+    return ValidRegistrationDate(date) ? date : ValidRegistrationDate(nativeDefault) ? nativeDefault : RegistrationDate{2012,1,1};
+}
+constexpr bool AcceptRegistrationDate(unsigned result, RegistrationDate date, std::uint32_t original,
+                                      std::uint32_t current, std::uint32_t &accepted) {
+    if (result != 1 || current != original || !ValidRegistrationDate(date)) return false;
+    accepted = date.year | (date.month << 16) | (date.day << 24);
+    return true;
+}
+constexpr unsigned DateRoute(Field field) {
+    return field == Field::Birthday ? 49 : field == Field::RegistrationDate ? 46 : 0;
+}
+constexpr bool DateRequest(Field field, bool accepted, bool empty, bool noKeyboard, unsigned state,
+                           unsigned menu, unsigned arg, unsigned title) {
+    return DateRoute(field) && accepted && empty && noKeyboard && state == 2 && menu == DateRoute(field) && !arg && title == 79;
+}
+
 // プロセス管理表の生存照合で得た、アドレスと世代を含む識別値。
 struct ActorToken {
     std::uintptr_t address = 0;
@@ -54,11 +88,11 @@ constexpr unsigned ProcessSlot(std::uint32_t process) {
 }
 constexpr bool BirthdayRequest(bool accepted, bool empty, bool noKeyboard, unsigned state,
                                unsigned menu, unsigned arg, unsigned title) {
-    return accepted && empty && noKeyboard && state == 2 && menu == 49 && !arg && title == 79;
+    return DateRequest(Field::Birthday, accepted, empty, noKeyboard, state, menu, arg, title);
 }
 constexpr unsigned ShutdownMode(Field field, unsigned mode) {
     if ((field == Field::Town && mode == 1) || (field == Field::Player && mode == 0)) return 2;
-    return field == Field::Birthday && mode == 49 ? 50 : mode;
+    return (field == Field::Birthday && mode == 49) || (field == Field::RegistrationDate && mode == 46) ? 50 : mode;
 }
 enum class PollResult { Pending, Finished, Failed };
 // 名前入力の mode10 は夢入力とフックを共有。所有判定は observer 側でも行う。

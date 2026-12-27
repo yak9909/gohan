@@ -29,7 +29,7 @@ void Finish(Editor &e) {
 }
 int main() {
     Editor e;
-    for (const auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream}) {
+    for (const auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream, Field::Country, Field::RegistrationDate}) {
         selection = field; closed = EditPoll::Pending; polled = EditPoll::Pending;
         e.Step(backend); assert(e.State() == EditState::Closing);
         const unsigned before = input_count;

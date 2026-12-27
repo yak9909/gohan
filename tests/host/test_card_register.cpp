@@ -60,5 +60,22 @@ int main() {
     static_assert(ShutdownMode(Field::Birthday, 49) == 50);
     static_assert(ShutdownMode(Field::Town, 0) == 0 && ShutdownMode(Field::Birthday, 48) == 48);
     static_assert(ShutdownMode(Field::Dream, 49) == 49 && ShutdownMode(Field::None, 1) == 1);
+    static_assert(DateRoute(Field::RegistrationDate) == 46 && ShutdownMode(Field::RegistrationDate, 46) == 50);
+    static_assert(ShutdownMode(Field::Birthday, 46) == 46 && ShutdownMode(Field::RegistrationDate, 49) == 49);
+    static_assert(DateRequest(Field::RegistrationDate, true, true, true, 2, 46, 0, 79));
+    static_assert(!DateRequest(Field::RegistrationDate, true, true, true, 2, 49, 0, 79));
+    static_assert(ValidRegistrationDate({2024,2,29}) && !ValidRegistrationDate({2023,2,29}));
+    static_assert(!ValidRegistrationDate({2024,4,31}) && ValidRegistrationDate({2050,12,31}));
+    static_assert(!ValidRegistrationDate({2051,1,1}) && !ValidRegistrationDate({2011,12,31}));
+    constexpr std::uint32_t packed = 2024 | (2u << 16) | (29u << 24);
+    static_assert(DecodeRegistrationDate(packed) == RegistrationDate{2024,2,29});
+    static_assert(InitialRegistrationDate(packed, {2012,1,1}) == RegistrationDate{2024,2,29});
+    static_assert(InitialRegistrationDate(0, {2026,12,28}) == RegistrationDate{2026,12,28});
+    std::uint32_t changed = packed;
+    assert(!AcceptRegistrationDate(0, {2024,3,31}, packed, packed, changed) && changed == packed);
+    assert(!AcceptRegistrationDate(1, {2024,4,31}, packed, packed, changed) && changed == packed);
+    assert(!AcceptRegistrationDate(1, {2024,3,31}, packed, 0, changed) && changed == packed);
+    assert(AcceptRegistrationDate(1, {2024,3,31}, packed, packed, changed));
+    assert(InitialRegistrationDate(changed, {2012,1,1}) == (RegistrationDate{2024,3,31}));
     std::puts("card register: ok");
 }

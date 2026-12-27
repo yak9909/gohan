@@ -46,7 +46,7 @@ int main() {
     assert(s.Busy() && s.End(77, 1, Maximum) && !s.Commit(42, before));
     s.Clear();
     assert(s.Begin(42, before, {}) && s.Attach(77) && s.End(77, 1, 0));
-    assert(s.Commit(42, before) && s.Number() == 0);
+    assert(!s.Valid() && !s.Commit(42, before));
     s.Abort(); assert(!s.Commit(42, before)); s.Clear(); assert(!s.Busy());
 
     assert(OwnNotification(true, true, 0xABC, 1, 0xABC, 1));
@@ -56,6 +56,43 @@ int main() {
     assert(!OwnNotification(true, true, 0xABD, 1, 0xABC, 1));
     assert(MayNeutralize(true, Kind) && !MayNeutralize(false, Kind) && !MayNeutralize(true, 1));
 
+    // 旧形式の欄と生値の分離を純正の読み出し規則で確認する。
+    constexpr SavedAddress legacy{0x550001ABCDEF23ULL, 0xA1, 0xBB};
+    static_assert(Present(legacy) && SavedValue(legacy) == 0xBB01ABCDEF23ULL);
+    static_assert(SavedValue({0x0100000000ULL, 1, 0}) == 0x0100000000ULL);
+    static_assert(!Present({0, 1, 0}));
+    SavedAddress encoded{};
+    const SavedAddress unset{0, 0x80, 0x3A};
+    assert(!PrepareSave(unset, 0, encoded) && !PrepareSave(unset, Maximum + 1, encoded));
+    assert(PrepareSave(unset, 0x0001ABCDEF23ULL, encoded) && Present(encoded) &&
+           SavedValue(encoded) == 0x0001ABCDEF23ULL && encoded.flags == 0x81);
+    assert(PrepareSave(legacy, SavedValue(legacy), encoded) && encoded == legacy);
+    // 全ての上位4桁、下位0と非0、先頭ゼロ、英字、最大値を同じ純正読み出しで往復する。
+    for (unsigned hi = 0; hi <= 0xFFFF; ++hi) {
+        for (std::uint64_t low : {0ULL, 0xABCDEF23ULL}) {
+            const std::uint64_t wanted = (std::uint64_t(hi) << 32) | low;
+            if (!wanted) continue;
+            assert(PrepareSave(unset, wanted, encoded) && Present(encoded) &&
+                   SavedValue(encoded) == wanted && encoded.flags == 0x81);
+            // 通常の記録欄はこの10バイト。保存されたバイト列から読み直す代役。
+            std::array<std::uint8_t, 10> bytes{};
+            for (unsigned i = 0; i < 8; ++i) bytes[i] = (encoded.raw >> (i * 8)) & 0xFFu;
+            bytes[8] = encoded.flags; bytes[9] = encoded.legacy;
+            SavedAddress reloaded{0, bytes[8], bytes[9]};
+            for (unsigned i = 0; i < 8; ++i) reloaded.raw |= std::uint64_t(bytes[i]) << (i * 8);
+            assert(reloaded == encoded);
+            const auto seed = Encode(Initial(SavedValue(reloaded), Present(reloaded)));
+            assert(Decode(seed, parsed) && parsed == wanted);
+            // 連続編集しても同じ値は書き直さず、変更された値は描画キャッシュを通さない。
+            SavedAddress next{};
+            assert(PrepareSave(encoded, wanted, next) && next == encoded);
+            assert(DisplayCurrent(true, encoded, next, 0, 0));
+            const auto changedNumber = wanted == Maximum ? wanted - 1 : wanted + 1;
+            assert(PrepareSave(encoded, changedNumber, next));
+            assert(!DisplayCurrent(true, encoded, next, 0, 0) && SavedValue(next) == changedNumber);
+            assert(!DisplayCurrent(true, next, next, 0, 1));
+        }
+    }
     const auto title = gohan::game::ScriptText(u"{夢番地|ゆめばんち}を　{変更|へんこう}します");
     const std::u16string expected = {0xE, 0, 0, 14, 6, 10, u'ゆ', u'め', u'ば', u'ん', u'ち',
                                     u'夢', u'番', u'地', u'を', u'　', 0xE, 0, 0, 12, 4, 8,

@@ -2,6 +2,7 @@
 #include "game/catalog_content_selection.hpp"
 #include "game/hook_batch.hpp"
 #include "game/heap.hpp"
+#include "game/romfs.hpp"
 #include "game/panel_math.hpp"
 #include "game/catalog_layout.hpp"
 #include "core/utf.hpp"
@@ -13,7 +14,8 @@ namespace gohan::game {
 namespace {
 using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
-CatalogContent *owner = nullptr;
+CatalogContent *owner = nullptr, *reservation = nullptr;
+bool wired = false;
 HookBatch *drag_hook = nullptr;
 std::u16string Utf(const std::string &s) {
     std::u16string out(s.size() + 1, 0);
@@ -65,9 +67,10 @@ bool CatalogContent::Wire() {
                                reinterpret_cast<std::uintptr_t>(Drag), HookKind::Mitm};
     static HookBatch hook(NativeHookBackend(), {&spec, 1});
     drag_hook = &hook;
-    return hook.Wire() == Result::Ok;
+    return wired = hook.Wire() == Result::Ok;
 }
-void CatalogContent::Shutdown() { if (drag_hook) drag_hook->Shutdown(); drag_hook = nullptr; }
+void CatalogContent::Shutdown() { wired = false; if (drag_hook) drag_hook->Shutdown(); drag_hook = nullptr; }
+bool CatalogContent::Available() { return wired && !reservation && !owner; }
 void CatalogContent::Drag(void *scroll) {
     auto *s = static_cast<CommonScrollBar *>(scroll);
     if (!OwnedDrag(s, owner && owner->setup_ ? &owner->list_->scroll_bar : nullptr,
@@ -84,7 +87,11 @@ void CatalogContent::Drag(void *scroll) {
     CALL(CommonScrollBar_ApplyDragPoint)(s, point);
 }
 bool CatalogContent::Set(std::vector<CatalogRow> rows, std::string label, bool extras) {
-    if (!Empty() || rows.size() > 512) return false;
+    if (!Empty() || rows.size() > 512 || (reservation && reservation != this)) return false;
+    if (synchronous_) {
+        if (!Available()) return false;
+        reservation = this;
+    }
     rows_ = std::move(rows); label_ = std::move(label); extras_ = extras; return true;
 }
 void CatalogContent::SetExtra(int row, const std::string &text) {
@@ -180,7 +187,14 @@ int CatalogContent::Confirm() {
     return selected;
 }
 PanelBuild CatalogContent::Build() {
-    if (!arc_.LoadStep("Layout/catalog/catalogue.arc")) return PanelBuild::Pending;
+    if (reservation && reservation != this) return PanelBuild::Failed;
+    if (synchronous_ && !arc_.Ready()) {
+        // 純正DARCを同期で読み、読込係からこのオブジェクトへ後から書かれないようにする。
+        const auto data = romfs::ReadAll("Layout/catalog/catalogue.arc", 256 * 1024);
+        if (!data || data.size < 28 || std::memcmp(data.data.get(), "darc", 4) ||
+            !arc_.Copy(data.data.get(), data.size)) return PanelBuild::Failed;
+    }
+    if (!synchronous_ && !arc_.LoadStep("Layout/catalog/catalogue.arc")) return PanelBuild::Pending;
     if (!frame_.Ready()) {
         if (!frame_.Build(arc_, "ctlg_list.bclyt", 0x8000) ||
             !motion_.Load(frame_, arc_, "ctlg_list_in.bclan", "ctlg_list_out.bclan")) return PanelBuild::Failed;
@@ -308,6 +322,7 @@ void CatalogContent::Reset() {
         reinterpret_cast<void (*)(void *)>(vt[1])(list_); list_ = nullptr;
     }
     if (owner == this) owner = nullptr;
+    if (reservation == this) reservation = nullptr;
     motion_.Reset();
     if (kind_made_) CALL(UiAnim_Dtor)(&kind_);
     frame_.Reset(); arc_.Reset();
@@ -315,6 +330,12 @@ void CatalogContent::Reset() {
     std::vector<std::uint8_t>().swap(layout_data_); std::string().swap(label_);
     for (auto &e : extra_) e = {};
     setup_ = kind_made_ = started_ = shown_ = false; decision_ = -1; confirmed_node_ = selected_node_ = nullptr;
+}
+void CatalogContent::AbandonStopped() {
+    Detach();
+    table_.Restore();
+    if (owner == this) owner = nullptr;
+    if (reservation == this) reservation = nullptr;
 }
 int CatalogContent::Selected() const { return list_ && setup_ ? list_->selected_index : 0; }
 int CatalogContent::VisibleRows() const {

@@ -175,6 +175,7 @@ def main() -> int:
     run(['tests/host/test_card_edit.cpp', 'src/game/card_edit.cpp'], 'test_card_edit')
     run(['tests/host/test_card_register.cpp', 'src/game/card_register.cpp'], 'test_card_register')
     run(['tests/host/test_card_dream.cpp', 'src/game/card_dream.cpp'], 'test_card_dream')
+    run(['tests/host/test_card_country.cpp', 'src/game/card_country.cpp'], 'test_card_country')
     run(['tests/host/test_card_edit_native.cpp', 'src/game/card_edit.cpp', 'src/game/card_edit_native.cpp'], 'test_card_edit_native')
     shutdown_exe = build_exe(['tests/host/test_card_shutdown.cpp', 'src/features/passport/passport.cpp',
                               'src/core/frame.cpp', 'src/game/card_shutdown.cpp'],

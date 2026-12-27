@@ -91,7 +91,7 @@ constexpr Address TabAllOut = 0x006D6A98, TabTopIn = 0x006D61E8, TabConsume = 0x
 constexpr unsigned TabHide = 7, TabShow = 6;
 constexpr unsigned MenuFieldHidden = MenuFlags_MapOutDone;
 constexpr std::uint32_t SoundTouch = 0x01000398;
-constexpr const char *TextPanes[] = {"T_vill_00", "T_plyr_00", "T_brth_00", "T_dream_00", "S_dream_00", "T_nmb_00", "S_nmb_00"};
+
 
 template<class T> T &At(Address address, unsigned offset = 0) { return *reinterpret_cast<T *>(address + offset); }
 bool Live(Address address, unsigned size) { return memory::IsHeapPointer(address) && memory::Readable(address, size); }
@@ -203,7 +203,7 @@ struct Visual {
     Field field = Field::None;
     NwLytPane *root = nullptr;
     RawStamp stamp;
-    std::array<TextImage, 7> texts{};
+    std::array<TextImage, TextPanes.size()> texts{};
 };
 Visual visual;
 SsysMaLayoutNode *Layout(Address card, bool active = true) {
