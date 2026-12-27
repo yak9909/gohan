@@ -14,7 +14,6 @@ using look_sync::StatePacket;
 // 並びは spec/menu.toml の選択肢と同じ。Game は「ふつう」（何も変えない）。
 enum class Method : std::uint8_t { Game, Fall, Bury, Plant, Paste, Pick, Foot, Rock, Dig, Chop, Shake, FromTree, Count };
 enum class Anim : std::uint8_t { None, Match, Pick, Pull, ScoopHit, ScoopDig, ScoopGet, AxeHit, AxeBounce, Foot, Shake, Escape, Count };
-enum class Online : std::uint8_t { Effect, Swap, Count };
 
 constexpr std::uint16_t Tree = 0x0026, LadenTree = 0x0071; // ふつうの木 / 物が落ちてくる木
 struct MethodInfo {
@@ -53,6 +52,16 @@ constexpr bool CanStart(std::uint8_t state) {
     if ((state >= 5 && state <= 0x0E) || state == StatePockets) return true;
     for (const auto s : States) if (s && s == state) return true;
     return false;
+}
+
+// 空（0x7FFE）を置く時は、演出だけを出して、マスを空にする。置く物の絵を作る種別は、空だとゲームが止まるので、gohan が代わりに終わらせる。
+// 相手のゲームは守れないので、その種別は知らせず、元の物を消した事だけを伝える。
+constexpr bool IsEmpty(const ItemWord &item) { return (item.id & 0x7FFF) == ItemWord{}.id; }
+constexpr bool ShowsItem(Method method) {
+    switch (method) {
+    case Method::Pick: case Method::Foot: case Method::Dig: case Method::Chop: case Method::Shake: return false;
+    default: return true;
+    }
 }
 
 // 木を切る記録は、終わる時にマスごとの打数を書く。その表は村の内側の分しか無く、外側のマスだと表の外へ書いてしまう。
@@ -161,7 +170,6 @@ struct Port {
     void (*confirm)(Cell);                     // 自分の側の記録を確定させる
     bool (*start)(Anim, const Job &);          // 自分にアニメをさせる（相手へはゲームが伝える）
     void (*tell)(Cell);                        // 相手の側だけ、記録を確定させる
-    void (*swap)(const Job &);                 // 演出なしで入れ替え、相手にも伝える
     void (*put)(const Job &);                  // 場所を移った時などに、品だけをマスに入れる
     std::uint8_t (*state)();                   // 自分の今の状態。いなければ 0
     bool (*pending)();                         // 自分の状態が、まだ確定させていない
@@ -171,7 +179,6 @@ struct Port {
     Cell (*own)();                             // 自分のいるマス
     void (*detach)();                          // 「穴から出る」を抜ける時に、自分のいるマスを確定させないようにする
     bool (*shared)();                          // 通信中
-    Online (*online)();
 };
 
 // 頼まれた物を、枠の空きを見ながら順に行う。アニメは、置くたびに始めから。
@@ -219,7 +226,6 @@ class Runner {
                 return true;
             }
         }
-        if (!info.self && port_.shared() && port_.online() == Online::Swap) { port_.swap(job); return true; }
         if (!port_.begin(job)) return false;
         if (!info.self) { port_.confirm(job.Target()); if (port_.shared()) port_.tell(job.Target()); }
         return true;

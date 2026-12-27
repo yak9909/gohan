@@ -239,12 +239,18 @@ source = "setting"
 options = ["なし", "方法に合わせる", "拾う", "抜く", "スコップがはね返る", "スコップで掘る", "スコップで掘り出す", "オノが当たる", "オノがはね返る", "足で埋める", "木をゆする", "穴から出る"]
 
 [[item.item.item]]
-id = "items.drop_online"
-label = "オンラインの挙動"
-desc = "通信中に、動きなしで置いた時の見え方です。「演出も送る」は、相手の画面にもドロップ方法の演出を出します。「入れ替えだけ」は、自分の画面でも相手の画面でも、アイテムだけが出ます。"
-control = "select"
-source = "setting"
-options = ["演出も送る", "入れ替えだけ"]
+id = "items.drop_auto"
+label = "オートドロップ"
+desc = "オンの間、「ドロップアイテム」を足元の空いた所に置き続けます。歩くと、通った所に置いていきます。ドロップ方法とドロップアニメも効きます。屋外で使えます。"
+control = "toggle"
+behavior = "state"
+
+[[item.item.item]]
+id = "items.drop_overlap"
+label = "重ねて置ける"
+desc = "すでにアイテムがある所にも置けるようにします。元のアイテムは、新しいアイテムに替わります。持ち物から落とす時、「ドロップする」、「オートドロップ」、マップエディターの配置に効きます。木から落ちる物も、アイテムの上に落ちるようになります。"
+control = "toggle"
+behavior = "state"
 
 [[item.item.item]]
 id = "items.place_any"
