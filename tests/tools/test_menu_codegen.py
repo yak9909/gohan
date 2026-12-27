@@ -209,6 +209,7 @@ def item(extra, control='toggle', behavior='state'):
     (item(['default = 1']), 'default'),
     (item([], 'select', ''), 'options'),
     (item(['options = ["x", "x"]'], 'select', ''), '同じ名前'),
+    (item(['options = ["' + 'あ' * 22 + '"]'], 'select', ''), '長すぎて'),
     (item(['options = ["x"]', 'default = "y"'], 'select', ''), 'default'),
     (item([], 'number', ''), 'range'),
     (item(['range = [5, 1]'], 'number', ''), '最小'),

@@ -681,8 +681,10 @@ void TestSettingValue() {
     e.Press(key::Left, h->now);
     assert(e.State(Idx(MenuId::How)).value == 0);
     e.Press(key::Right, h->now);
-    e.Press(key::Right, h->now);
     assert(e.State(Idx(MenuId::How)).value == 1 && Is(e.View(Idx(MenuId::How)).value, "Grid"));
+    e.Press(key::Right, h->now);
+    e.Press(key::Right, h->now); // 端で止まる。長い名前も、欠けずに行へ出る
+    assert(e.State(Idx(MenuId::How)).value == 2 && Is(e.View(Idx(MenuId::How)).value, "スコップで掘り出すための長い名前です"));
 }
 
 void TestValueFormats() {

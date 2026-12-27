@@ -51,6 +51,7 @@ S32_MAX = 2**31 - 1
 NO_ITEM = 0xFFFF
 MAX_ITEMS = 208  # src/core/limits.hpp の MenuItems と同じ
 MAX_OPTIONS = 31
+VALUE_BYTES = 64  # src/menu/engine.hpp の RowView::value と同じ（終わりの 0 を含む）
 # 次の起動に残す物の形式（src/menu/persist.hpp）。大きさは spec の全項目から計算し、上限を超えたら誤り。
 PERSIST_BYTES = 16384  # src/core/limits.hpp の PersistBytes と同じ
 PERSIST_HEADER = 12  # persist.hpp の kHeaderBytes と同じ（印 4・版 2・旗 1・予備 1・押し切るボタン 2・記録の数 2）
@@ -252,6 +253,9 @@ def parse_item(entry: dict, depth: int, where: str) -> Item:
             raise SpecError(f'{where}: options に同じ名前があります')
         if len(options) > MAX_OPTIONS:
             raise SpecError(f'{where}: 選択肢は {MAX_OPTIONS} 個までです')
+        for name in options if control == 'select' else ():
+            if len(name.encode()) >= VALUE_BYTES:
+                raise SpecError(f'{where}: 選択肢の名前が長すぎて、行に出せません（"{name}"）')
         item.options = list(options)
     elif options is not None:
         raise SpecError(f'{where}: options を持てるのは選択と複数選択だけです')
