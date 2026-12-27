@@ -18,10 +18,9 @@ constexpr Address DestroyCell = 0x004EBDD4;   // (区画) モデルと水の動�
 constexpr Address ReleaseHolder = 0x002F7330; // (置き場) ファイルの中身を捨てる。モデルより後に呼ぶ
 constexpr Address BuildShadows = 0x007CC868;  // (影の管理役) 命令が空の区画の影を作る
 constexpr Address FreeBlock = 0x00569B44;     // (入れ物, 番地)
-constexpr Address AcreTable = 0x003044AC, AcreSource = 0x001C2558; // 区画の番号ごとの、マスの記録の元
 constexpr CodeCheck Checks[] = {{DestroyCell, 28, 0x60FB4559}, {ReleaseHolder, 96, 0x5FEC6957}, {BuildShadows, 120, 0xB0307B66},
-                                {0x007CD5A4, 84, 0x7D6625F0}, {FreeBlock, 16, 0x8CC1F8F9}, {AcreSource, 52, 0xD10B78F6},
-                                {AcreTable, 84, 0xE03E05DE}, {0x006CF4A4, 56, 0xC04E7F5E}, {0x00260BE0, 176, 0x50556B87},
+                                {0x007CD5A4, 84, 0x7D6625F0}, {FreeBlock, 16, 0x8CC1F8F9},
+                                {0x006CF4A4, 56, 0xC04E7F5E}, {0x00260BE0, 176, 0x50556B87},
                                 {generated::Field_MarkDirty_addr, 32, 0x4B1B7E54}};
 // 背景の管理役の中。区画（モデルの実体）と、置き場（読み込んだファイル）は、どちらも 7 列ずつ並ぶ。
 constexpr unsigned AllReady = 0x14, CellsAt = 0x2C, CellStride = 0xA8, CellRow = 0x498;
@@ -43,6 +42,8 @@ std::array<bool, Cells> held{};            // 読み込みを止めている区�
 std::array<std::uint32_t, Cells> words{};  // 隠した影の、元の長さ
 std::array<bool, Cells> bare{};            // 空きが足りず、影を作れなかった区画
 Address bare_manager = 0;
+unsigned unmade = 0;                       // 影の用意が終わらないまま続いたフレーム
+constexpr unsigned UnmadeLimit = 180;      // 影のメモリが足りないと、いつまでも終わらない。これだけ待ったら、影が無くても替える
 
 std::uint32_t Word(Address at) { return *reinterpret_cast<const std::uint32_t *>(at); }
 // ゲームの普通のヒープか。続いた空きは何バイトか（違えば 0）。
@@ -111,6 +112,9 @@ void LiveNative::Hide(CellList cells) {
     manager = Word(Background);
     held = {};
     field_view::SetLoadGate(Gate);
+    HideMore(cells);
+}
+void LiveNative::HideMore(CellList cells) {
     const Address owner = Owner();
     for (const auto cell : cells) {
         held[cell] = true;
@@ -153,7 +157,11 @@ CellState LiveNative::State(unsigned cell) {
     }
     return Byte(HolderAt(cell) + HolderFileState) == FileFailed ? CellState::Failed : CellState::Waiting;
 }
-void LiveNative::Finish(CellList cells) {
+void LiveNative::Drop(unsigned cell) {
+    held[cell] = true;
+    reinterpret_cast<void (*)(Address)>(ReleaseHolder)(HolderAt(cell));
+}
+void LiveNative::Finish(CellList cells, CellList changed) {
     if (const Address owner = Owner()) {
         ForRoom(manager);
         for (const auto cell : cells) bare[cell] = true;
@@ -161,7 +169,7 @@ void LiveNative::Finish(CellList cells) {
     }
     town::ForgetHeights();
     // 木・花・落ちている物は、作り直すと新しい高さに乗る。
-    for (const auto cell : cells)
+    for (const auto cell : changed)
         for (unsigned y = 0; y < TilesPerAcre; ++y) for (unsigned x = 0; x < TilesPerAcre; ++x)
             reinterpret_cast<void (*)(unsigned, unsigned, unsigned)>(generated::Field_MarkDirty_addr)(cell % Width * TilesPerAcre + x, cell / Width * TilesPerAcre + y, 1);
 }
@@ -178,28 +186,15 @@ void ShutdownLive() {
 }
 void StepLive() {
     if (manager && Word(Background) != manager) LiveNative::Forget();
+    const Address owner = Owner();
+    unmade = owner && !Byte(owner + ShadowMade) ? unmade + 1 : 0;
 }
-ReloadWhy CanLive(const Map &now, const Map &map) {
-    if (!ready || !field_view::CanGate()) return ReloadWhy::Unsupported;
+Blocked CanLive() {
+    if (!ready || !field_view::CanGate()) return Blocked::Unsupported;
     const Address current = Word(Background), owner = Owner();
-    if (manager || field_view::FlatChanging() || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return ReloadWhy::Cells;
-    if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !owner || !Known(Word(owner + ShadowHeap))) return ReloadWhy::Heaps;
-    unsigned here = 0;
-    if (!PlayerCell(here)) return ReloadWhy::Player;
-    for (unsigned i = 0; i < Cells; ++i)
-        if (now[i] != map[i] && Cautions(i, now[i], map[i], Kind)) return ReloadWhy::Passage;
-    // 建物の高さは、作る時に決まる。高さの変わる所にあれば、部屋ごと作り直す。
-    town::Slot slots[town::Slots];
-    if (!town::ReadSlots(slots)) return ReloadWhy::Unsupported;
-    const Address table = reinterpret_cast<Address (*)()>(AcreTable)();
-    for (const auto &slot : slots) {
-        const unsigned x = slot.x / TilesPerAcre, y = slot.y / TilesPerAcre;
-        if (slot.id >= town::EmptyId || x >= Width || y >= Height || now[At(x, y)] == map[At(x, y)]) continue;
-        const auto source = reinterpret_cast<const std::uint8_t *(*)(Address, unsigned)>(AcreSource);
-        const auto *before = source(table, now[At(x, y)]), *after = source(table, map[At(x, y)]);
-        if (!before || !after || town::IsBridge(slot.id) || !SameHeight(before, after, slot.x % TilesPerAcre, slot.y % TilesPerAcre)) return ReloadWhy::Building;
-    }
-    return ShadowsReady(current, owner) ? ReloadWhy::None : ReloadWhy::Shadows;
+    if (manager || field_view::FlatChanging() || !memory::IsHeapPointer(current) || !memory::Readable(current, ManagerBytes) || !Byte(current + AllReady)) return Blocked::Cells;
+    if (!Known(Word(current + ModelHeap)) || !Known(Word(current + DisplayHeap)) || !owner || !Known(Word(owner + ShadowHeap))) return Blocked::Heaps;
+    return ShadowsReady(current, owner) || unmade > UnmadeLimit ? Blocked::None : Blocked::Shadows;
 }
 LiveRoom ReadLiveRoom() {
     LiveRoom room;

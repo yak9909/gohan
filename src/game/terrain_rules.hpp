@@ -1,5 +1,4 @@
 #pragma once
-#include "game/switch_watch.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -69,50 +68,13 @@ inline bool Usable(const Backup &b, std::span<const std::uint8_t, Backup::Identi
     for (const auto n : b.map) if (n >= Numbers) return false;
     return true;
 }
-// 部屋を移る間に 1 回だけ書く。それまでは何も変えない。
-enum class Event { None, Done, Cancelled, Broken }; // Broken: 番号は書いたが、部屋を読み直せず、地面が欠けている
-template <class Game> class Swap {
-  public:
-    explicit Swap(Game game = {}) : game_(game) {}
-    bool Busy() const { return waiting_; }
-    // 部屋の移動を頼めたら true。
-    bool Start(const Map &map) {
-        if (waiting_ || !game_.Leave()) return false;
-        map_ = map;
-        frames_ = 0;
-        return waiting_ = true;
-    }
-    Event Step() {
-        if (!waiting_) return Event::None;
-        switch_watch::Sample s;
-        // 要求が消えたら、新しい部屋が作られ始めている。もう書かない。
-        if (++frames_ > TimeLimit || !game_.Read(s) || s[switch_watch::Requested] == 0xFFFF) return End(Event::Cancelled);
-        if (!switch_watch::Between(s)) return Event::None;
-        return End(game_.Write(map_) ? Event::Done : Event::Cancelled);
-    }
-  private:
-    static constexpr unsigned TimeLimit = 1800;
-    Event End(Event e) { waiting_ = false; return e; }
-    Game game_;
-    Map map_{};
-    unsigned frames_ = 0;
-    bool waiting_ = false;
-};
-
-// 1 マスの記録は 10 バイトで、初めの 4 語の下位 5 ビットが四隅の高さ。2 つの区画で、そのマスの高さが同じか。
-inline constexpr unsigned TileBytes = 10;
-inline bool SameHeight(const std::uint8_t *a, const std::uint8_t *b, unsigned x, unsigned y) {
-    const unsigned at = TileBytes * (x + TilesPerAcre * y);
-    for (unsigned corner = 0; corner < 4; ++corner) if ((a[at + corner * 2] ^ b[at + corner * 2]) & 0x1F) return false;
-    return true;
-}
+enum class Event { None, Done, Cancelled, Broken }; // Broken: 番号は書いたが、読めない区画があり、地面が欠けている
 // 部屋にいるまま替える。流れ: 描くのをやめる → 描き終わるのを待つ → 番号を書いて古い区画を捨てる → 1 つずつ読ませる → 影と足元の物。
-// 書く前なら元に戻せる。書いた後に続けられなくなったら、読ませないまま止まり、部屋の読み直しに任せる。
-enum class LiveEvent { None, Done, Cancelled, NeedsReload };
+// 書く前なら元に戻せる。書いた後に空きが足りないか読めなければ、残りの区画も全部捨てて、部屋に入った時と同じ空きから読み直す。
 enum class CellState { Waiting, Ready, Failed };
 template <class Game> class LiveSwap {
   public:
-    static constexpr unsigned RetireFrames = 4, LoadLimit = 600;
+    static constexpr unsigned RetireFrames = 4, LoadLimit = 600, MostRetries = 3;
     explicit LiveSwap(Game game = {}) : game_(game) {}
     bool Busy() const { return stage_ != Stage::Idle; }
     // sizes: 新しいモデルの大きさ。替わる区画が無ければ false。
@@ -121,59 +83,91 @@ template <class Game> class LiveSwap {
         count_ = 0;
         for (unsigned i = 0; i < Cells; ++i) if (now[i] != map[i]) order_[count_++] = std::uint8_t(i);
         if (!count_) return false;
-        // 大きい物から読む。小さい物を先に置くと、続いた空きが足りなくなりやすい。
-        std::sort(order_.begin(), order_.begin() + count_, [&](unsigned a, unsigned b) { return sizes[a] != sizes[b] ? sizes[a] > sizes[b] : a < b; });
         std::copy(sizes.begin(), sizes.end(), sizes_.begin());
+        changed_ = order_;
+        changed_count_ = count_;
+        Sort();
         map_ = map;
-        frames_ = 0;
-        game_.Hide(Changed());
+        frames_ = retries_ = 0;
+        emptied_ = false;
+        game_.Hide(List());
         stage_ = Stage::Hidden;
         return true;
     }
-    LiveEvent Step() {
-        if (stage_ == Stage::Idle) return LiveEvent::None;
+    Event Step() {
+        if (stage_ == Stage::Idle) return Event::None;
         if (!game_.Alive()) { // 部屋が片付いた。書いた後なら、次の部屋が新しい番号で作られる
-            const bool written = stage_ == Stage::Loading;
+            const bool written = stage_ != Stage::Hidden;
             game_.Forget();
-            return End(written ? LiveEvent::Done : LiveEvent::Cancelled);
+            return End(written ? Event::Done : Event::Cancelled);
         }
         if (stage_ == Stage::Hidden) {
             if (game_.Leaving()) return Undo();
-            if (++frames_ < RetireFrames) return LiveEvent::None;
+            if (++frames_ < RetireFrames) return Event::None;
             if (!game_.Write(map_)) return Undo();
-            game_.Destroy(Changed());
-            stage_ = Stage::Loading;
-            next_ = 0;
-            asked_ = false;
+            game_.Destroy(List());
+            Load();
+        } else if (stage_ == Stage::Emptying) {
+            if (++frames_ < RetireFrames) return Event::None;
+            game_.Destroy(List());
+            count_ = Cells;
+            for (unsigned i = 0; i < Cells; ++i) order_[i] = std::uint8_t(i);
+            Sort();
+            Load();
         }
         const unsigned cell = order_[next_];
         if (!asked_) {
-            if (!game_.Fits(sizes_[cell])) return End(LiveEvent::NeedsReload);
+            if (!game_.Fits(sizes_[cell])) return Short();
             game_.Allow(cell);
             asked_ = true;
             frames_ = 0;
-            return LiveEvent::None;
+            return Event::None;
         }
         const auto state = game_.State(cell);
-        if (state == CellState::Failed || (state == CellState::Waiting && ++frames_ > LoadLimit)) return End(LiveEvent::NeedsReload);
-        if (state == CellState::Waiting) return LiveEvent::None;
+        if (state == CellState::Failed || (state == CellState::Waiting && ++frames_ > LoadLimit)) {
+            game_.Drop(cell);
+            asked_ = false;
+            return Short();
+        }
+        if (state == CellState::Waiting) return Event::None;
         asked_ = false;
-        if (++next_ < count_) return LiveEvent::None;
-        game_.Finish(Changed());
+        if (++next_ < count_) return Event::None;
+        game_.Finish(List(), {changed_.data(), changed_count_});
         game_.Forget();
-        return End(LiveEvent::Done);
+        return End(Event::Done);
     }
   private:
-    enum class Stage { Idle, Hidden, Loading };
-    std::span<const std::uint8_t> Changed() const { return {order_.data(), count_}; }
-    LiveEvent Undo() { game_.Show(Changed()); game_.Forget(); return End(LiveEvent::Cancelled); }
-    LiveEvent End(LiveEvent e) { stage_ = Stage::Idle; return e; }
+    enum class Stage { Idle, Hidden, Loading, Emptying };
+    std::span<const std::uint8_t> List() const { return {order_.data(), count_}; }
+    // 大きい物から読む。小さい物を先に置くと、続いた空きが足りなくなりやすい。
+    void Sort() {
+        std::sort(order_.begin(), order_.begin() + count_, [&](unsigned a, unsigned b) { return sizes_[a] != sizes_[b] ? sizes_[a] > sizes_[b] : a < b; });
+    }
+    void Load() { stage_ = Stage::Loading; next_ = 0; asked_ = false; }
+    // 続けられない。まだ全部を捨てていなければ、読んである区画を全部描くのをやめて捨てる。
+    Event Short() {
+        if (emptied_) { // 空きは、もう増やせない。読めなかっただけなら、何度か試す
+            if (++retries_ <= MostRetries) return Event::None;
+            return End(Event::Broken); // 読み込みは止めたまま。ゲームが空の中身を組み立てようとして止まるのを防ぐ
+        }
+        emptied_ = true;
+        std::array<bool, Cells> unread{};
+        for (unsigned i = next_; i < count_; ++i) unread[order_[i]] = true;
+        count_ = 0;
+        for (unsigned i = 0; i < Cells; ++i) if (!unread[i]) order_[count_++] = std::uint8_t(i);
+        game_.HideMore(List());
+        frames_ = 0;
+        stage_ = Stage::Emptying;
+        return Event::None;
+    }
+    Event Undo() { game_.Show(List()); game_.Forget(); return End(Event::Cancelled); }
+    Event End(Event e) { stage_ = Stage::Idle; return e; }
     Game game_;
     Map map_{};
     std::array<std::uint32_t, Cells> sizes_{};
-    std::array<std::uint8_t, Cells> order_{};
-    unsigned count_ = 0, next_ = 0, frames_ = 0;
-    bool asked_ = false;
+    std::array<std::uint8_t, Cells> order_{}, changed_{};
+    unsigned count_ = 0, changed_count_ = 0, next_ = 0, frames_ = 0, retries_ = 0;
+    bool asked_ = false, emptied_ = false;
     Stage stage_ = Stage::Idle;
 };
 } // namespace gohan::game::terrain

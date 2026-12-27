@@ -1378,7 +1378,7 @@ dev = true
 [[item.item.item]]
 id = "dev.terrain.change"
 label = "区画を替える"
-desc = "上の列と行の区画を、入力した番号の地形に替えます。その場で替えられない時は、部屋を読み直します。"
+desc = "上の列と行の区画を、入力した番号の地形に替えます。"
 control = "action"
 behavior = "trigger"
 input = "hex"

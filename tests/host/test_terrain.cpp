@@ -4,57 +4,8 @@
 #include <cstdio>
 #include <string>
 
-using namespace gohan::game;
 using namespace gohan::game::terrain;
 namespace {
-struct World {
-    switch_watch::Sample s{};
-    std::string calls;
-    bool leaves = true, writes = true;
-    Map written{};
-    World() { s[switch_watch::Requested] = 0xFFFF; s[switch_watch::Scene] = s[switch_watch::Making] = s[switch_watch::Actor] = 1; }
-};
-struct Game {
-    World *w = nullptr;
-    bool Read(switch_watch::Sample &out) { out = w->s; return true; }
-    bool Leave() { w->calls += 'L'; return w->leaves; }
-    bool Write(const Map &m) { w->calls += 'W'; w->written = m; return w->writes; }
-};
-void TestSwap() {
-    World w;
-    Map map{};
-    map[24] = 0x35;
-    Swap<Game> s{Game{&w}};
-    assert(s.Step() == Event::None && s.Start(map) && s.Busy() && !s.Start(map));
-    w.s[switch_watch::Requested] = 1;
-    for (int i = 0; i < 30; ++i) assert(s.Step() == Event::None);
-    assert(w.calls == "L"); // 古い部屋がある間は書かない
-    w.s[switch_watch::Scene] = w.s[switch_watch::Making] = w.s[switch_watch::Actor] = 0;
-    assert(s.Step() == Event::Done && w.calls == "LW" && w.written == map && !s.Busy());
-    for (int i = 0; i < 5; ++i) assert(s.Step() == Event::None);
-    assert(w.calls == "LW"); // 1 回だけ
-    { // 時機を逃したら書かない
-        World late;
-        Swap<Game> t{Game{&late}};
-        assert(t.Start(map));
-        assert(t.Step() == Event::Cancelled && late.calls == "L" && !t.Busy()); // 要求がもう無い
-    }
-    { // 移動を断られた・書けない・終わらない
-        World no;
-        no.leaves = false;
-        Swap<Game> t{Game{&no}};
-        assert(!t.Start(map) && !t.Busy());
-        no.leaves = true;
-        no.writes = false;
-        assert(t.Start(map));
-        no.s[switch_watch::Requested] = 1;
-        for (int i = 0; i < 1800; ++i) assert(t.Step() == Event::None);
-        assert(t.Step() == Event::Cancelled && no.calls == "LL");
-        assert(t.Start(map));
-        no.s[switch_watch::Scene] = no.s[switch_watch::Making] = no.s[switch_watch::Actor] = 0;
-        assert(t.Step() == Event::Cancelled);
-    }
-}
 void TestNames() {
     for (const char *ok : {"grd_F_0", "grd_Re_P_1", "grd_Ms_R_1", "grd_Ee_A_0", "grd_En_M_0", "grd_Os_0"}) assert(ForTown(ok));
     for (const char *no : {"grd_In_0", "grd_Dtn_nw_0", "grd_Ex_c_0", "grd_Camp_0", "grd_O_demo_0", "", "x"}) assert(!ForTown(no));
@@ -95,7 +46,7 @@ void TestBackup() {
 struct Field {
     std::string calls;
     bool alive = true, leaving = false, writes = true;
-    unsigned fits = 99;
+    unsigned fits = 99, refill = 99; // refill: 全部を捨てた後の空き
     CellState state = CellState::Ready;
     std::string order;
 };
@@ -107,16 +58,18 @@ struct LiveGame {
     void Hide(CellList c) { f->calls += 'H'; f->calls += char('0' + c.size()); }
     void Show(CellList) { f->calls += 'S'; }
     bool Write(const Map &) { f->calls += 'W'; return f->writes; }
-    void Destroy(CellList) { f->calls += 'D'; }
+    void Destroy(CellList c) { f->calls += 'D'; if (c.size() > 3) f->fits = f->refill; }
     bool Fits(std::uint32_t) { return f->fits && f->fits--; }
     void Allow(unsigned cell) { f->calls += 'A'; f->order += char('a' + cell); }
     CellState State(unsigned) { return f->state; }
-    void Finish(CellList) { f->calls += 'F'; }
+    void HideMore(CellList c) { f->calls += 'h'; f->calls += std::to_string(c.size()); }
+    void Drop(unsigned) { f->calls += 'x'; }
+    void Finish(CellList all, CellList changed) { f->calls += 'F'; f->calls += std::to_string(all.size()); f->calls += '/'; f->calls += std::to_string(changed.size()); }
     void Forget() { f->calls += '.'; }
 };
-LiveEvent Run(LiveSwap<LiveGame> &live, int most = 2000) {
-    for (int i = 0; i < most; ++i) if (const auto e = live.Step(); e != LiveEvent::None) return e;
-    return LiveEvent::None;
+Event Run(LiveSwap<LiveGame> &live, int most = 2000) {
+    for (int i = 0; i < most; ++i) if (const auto e = live.Step(); e != Event::None) return e;
+    return Event::None;
 }
 void TestLive() {
     Map now{}, map{};
@@ -126,47 +79,54 @@ void TestLive() {
     { // 大きい物から 1 つずつ。待ってから書く
         Field f;
         LiveSwap<LiveGame> live{LiveGame{&f}};
-        assert(live.Step() == LiveEvent::None && !live.Start(now, now, sizes) && !live.Busy() && f.calls.empty());
+        assert(live.Step() == Event::None && !live.Start(now, now, sizes) && !live.Busy() && f.calls.empty());
         assert(live.Start(now, map, sizes) && live.Busy() && !live.Start(now, map, sizes) && f.calls == "H3");
-        for (unsigned i = 1; i < LiveSwap<LiveGame>::RetireFrames; ++i) assert(live.Step() == LiveEvent::None && f.calls == "H3");
-        assert(live.Step() == LiveEvent::None && f.calls == "H3WDA");
-        assert(Run(live) == LiveEvent::Done && f.calls == "H3WDAAAF." && f.order == "cbd" && !live.Busy());
+        for (unsigned i = 1; i < LiveSwap<LiveGame>::RetireFrames; ++i) assert(live.Step() == Event::None && f.calls == "H3");
+        assert(live.Step() == Event::None && f.calls == "H3WDA");
+        assert(Run(live) == Event::Done && f.calls == "H3WDAAAF3/3." && f.order == "cbd" && !live.Busy());
     }
     { // 書く前の中止は元に戻す
         Field f;
         LiveSwap<LiveGame> live{LiveGame{&f}};
         live.Start(now, map, sizes);
         f.leaving = true;
-        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3S.");
+        assert(Run(live) == Event::Cancelled && f.calls == "H3S.");
         f = {};
         f.writes = false;
         live.Start(now, map, sizes);
-        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3WS.");
+        assert(Run(live) == Event::Cancelled && f.calls == "H3WS.");
         f = {};
         live.Start(now, map, sizes);
         f.alive = false; // 部屋が無いので、戻す物も無い
-        assert(Run(live) == LiveEvent::Cancelled && f.calls == "H3.");
+        assert(Run(live) == Event::Cancelled && f.calls == "H3.");
     }
-    { // 書いた後に続けられない: 止めたまま（Forget しない）、読み直しへ
+    { // 途中で空きが足りない: 読んである区画も全部捨てて、大きい物から全部を読む
         Field f;
         f.fits = 1;
         LiveSwap<LiveGame> live{LiveGame{&f}};
         live.Start(now, map, sizes);
-        assert(Run(live) == LiveEvent::NeedsReload && f.calls == "H3WDA" && !live.Busy());
+        assert(Run(live) == Event::Done && !live.Busy());
+        assert(f.calls == "H3WDA" "h40" "D" + std::string(Cells, 'A') + "F42/3." && f.order.substr(0, 4) == "ccbd" && f.order.size() == 1 + Cells);
+        // それでも足りない: 止めたまま（Forget しない）、欠けたと知らせる
+        f = {};
+        f.fits = 1; f.refill = 5;
+        live.Start(now, map, sizes);
+        assert(Run(live) == Event::Broken && f.calls == "H3WDAh40DAAAAA" && !live.Busy());
+        // 読めない: 1 回目は全部を捨て、その後は何度か試す
         f = {};
         f.state = CellState::Failed;
         live.Start(now, map, sizes);
-        assert(Run(live) == LiveEvent::NeedsReload && f.calls == "H3WDA");
+        assert(Run(live) == Event::Broken && f.calls == "H3WDAxh39DAxAxAxAx");
         f = {};
         f.state = CellState::Waiting;
         live.Start(now, map, sizes);
-        assert(Run(live) == LiveEvent::NeedsReload);
+        assert(Run(live, 4000) == Event::Broken);
         f = {};
         f.state = CellState::Waiting;
         live.Start(now, map, sizes);
-        assert(Run(live, 50) == LiveEvent::None);
+        assert(Run(live, 50) == Event::None);
         f.alive = false; // 書いた後に部屋を出た
-        assert(Run(live) == LiveEvent::Done && f.calls == "H3WDA.");
+        assert(Run(live) == Event::Done && f.calls == "H3WDA.");
     }
 }
 void TestStand() {
@@ -189,18 +149,8 @@ void TestStand() {
         assert(NearestTile(here, open, out) && open(out) && (out.x - here.x) * (out.x - here.x) + (out.y - here.y) * (out.y - here.y) == best);
     }
 }
-void TestHeight() {
-    std::array<std::uint8_t, TileBytes * TilesPerAcre * TilesPerAcre> a{}, b{};
-    assert(SameHeight(a.data(), b.data(), 15, 15));
-    const unsigned at = TileBytes * (3 + TilesPerAcre * 2);
-    b[at + 6] = 0xE0; // 高さでない部分
-    b[at + 8] = 9;    // 地面の種類
-    assert(SameHeight(a.data(), b.data(), 3, 2));
-    b[at + 6] = 1;
-    assert(!SameHeight(a.data(), b.data(), 3, 2) && SameHeight(a.data(), b.data(), 4, 2));
-}
 } // namespace
 int main() {
-    TestLive(); TestStand(); TestHeight(); TestSwap(); TestNames(); TestCautions(); TestMemory(); TestBackup();
+    TestLive(); TestStand(); TestNames(); TestCautions(); TestMemory(); TestBackup();
     std::puts("terrain OK");
 }
