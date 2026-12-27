@@ -15,7 +15,7 @@ template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { retur
 
 constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
 constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
-constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PrepareBury = 0x005990C0, ToPlanted = 0x00767200;
+constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PlayBury = 0x005C24A8, ToPlanted = 0x00767200;
 constexpr std::uintptr_t SendPacket = 0x00623F80, ActingPlayer = 0x005C3154;
 constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
 constexpr std::uintptr_t Records = 0x009AE244;
@@ -28,7 +28,7 @@ constexpr int GameKind = 0x0A, HandleOnly = 0x10; // 0x10: 頼みの枠だけを
 constexpr CodeCheck Checks[] = {
     {Poll, 32, 0xA2BF4D55}, {RequestPlace, 32, 0x3499F201}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51},
     {ApplyRecord, 32, 0xCD8BBCE6}, {CancelRecord, 32, 0x85D3E93A},{Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
-    {PrepareBury, 32, 0xC90BA5AB}, {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
+    {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
     {Item_GetFieldObjDef_addr, 32, 0xBE22452C}, {0x005992D4, 32, 0x1AC41510}, // モデルがあるかを調べる
@@ -84,10 +84,23 @@ Budget Left() {
     return room;
 }
 
-struct Buried { Cell cell; unsigned wait; };
+// 「埋める」の記録を作ると、ゲームが自分に埋める動きをさせ、その動きが確定させる。「方法に合わせる」の時だけ動かす。
+// 動かさない時は、品が穴へ着く頃（15 フレーム）に gohan が確定させる。
+struct Buried { Cell cell; unsigned wait; bool quiet; };
+constexpr unsigned BuryLanded = 17, BuryLimit = 30;
 Buried buried[RecordCount]{};
-void WatchBury(Cell cell) {
-    for (auto &one : buried) if (!one.wait) { one = {cell, 30}; return; }
+bool quiet_bury = false;
+void WatchBury(Cell cell, bool quiet) {
+    Buried *free = nullptr;
+    for (auto &one : buried) {
+        if (one.wait && one.cell.x == cell.x && one.cell.y == cell.y) { free = &one; break; }
+        if (!one.wait && !free) free = &one;
+    }
+    if (free) *free = {cell, quiet ? BuryLanded : BuryLimit, quiet};
+}
+__attribute__((noinline)) int OnPlayBury(int x, int y, int pockets, const ItemWord *item) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    return quiet_bury ? 0 : context.OriginalFunction<int>(x, y, pockets, item);
 }
 
 Cell Own() {
@@ -131,8 +144,8 @@ bool Begin(const Job &job) {
         from = ToItem(now);
     }
     if (info.tree) from = {Tree, 0};
-    if (job.method == Method::Bury) reinterpret_cast<int (*)(ItemWord *, ItemWord *)>(PrepareBury)(&to, &show);
-    else if (job.method == Method::Plant) {
+    // 「埋める」でも、品に「埋まっている」印は付けない。穴が閉じた後に、品がそのまま出る。
+    if (job.method == Method::Plant) {
         alignas(4) ItemWord planted;
         if (reinterpret_cast<int (*)(const ItemWord *, ItemWord *)>(ToPlanted)(&job.item, &planted)) to = planted;
     }
@@ -151,9 +164,12 @@ bool Begin(const Job &job) {
         // 鍵を掛けると、飛んでいる間のマスを、ゲームが次の置き場所に選ばない。通信中の鍵はホストの物なので触らない。
         reinterpret_cast<int (*)(int, int, int, int, int)>(Lock)(info.kind, job.cell.x, job.cell.y, room, 1);
     }
+    const bool quiet = job.method == Method::Bury && job.anim != Anim::Match;
+    quiet_bury = quiet;
     reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
         info.kind, int(Self()), &from, &to, &show, job.cell.x, job.cell.y, room, flags, nullptr);
-    if (job.method == Method::Bury) WatchBury(job.cell);
+    quiet_bury = false;
+    if (job.method == Method::Bury) WatchBury(job.cell, quiet);
     return true;
 }
 void ConfirmAt(Cell cell) { reinterpret_cast<int (*)(int, int, int)>(Confirm)(0, cell.x, cell.y); }
@@ -239,17 +255,20 @@ const Port port{
 Runner runner(port);
 unsigned runner_waiting() { return runner.Waiting(); }
 
-// 埋める動きをゲームが始められなかった時は、誰も確定させず、マスが使えなくなる。gohan が作った記録だけを見て、
-// 作ってから一度も埋める動きにならなければ、1 回だけ確定させる。
+// 埋める動きをさせない時と、ゲームが始められなかった時は、誰も確定させず、マスが使えなくなる。gohan が作った記録だけを見て、
+// 時間が来たら 1 回だけ確定させる。埋める動きをしている間は、その動きに任せる。
 void StepBury() {
     const auto state = port.state();
     const bool burying = state == StateBury || state == StateBuryStart;
     for (auto &one : buried) {
         if (!one.wait) continue;
-        if (burying) one.wait = 0;
-        else if (--one.wait == 0)
-            if (const auto *record = RecordAt(one.cell); record && record[RecordState] == 2 && record[RecordKind] == InfoOf(Method::Bury).kind && record[RecordPlayer] == Self())
+        if (burying && !one.quiet) { one.wait = BuryLimit; continue; }
+        if (one.wait == 1 && Shared() && runner.Animating()) continue; // 相手へ伝えると、相手の側で今のアニメが始めからになる
+        if (--one.wait == 0)
+            if (const auto *record = RecordAt(one.cell); record && record[RecordState] == 2 && record[RecordKind] == InfoOf(Method::Bury).kind && record[RecordPlayer] == Self()) {
                 reinterpret_cast<int (*)(int, int, int)>(ConfirmBury)(0, one.cell.x, one.cell.y);
+                if (Shared()) Tell(one.cell);
+            }
     }
 }
 
@@ -278,7 +297,8 @@ __attribute__((noinline)) int OnDrop(const ItemWord *item) {
     return reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(RequestPlace)(
         GameKind, &from, &place, &show, job.cell.x, job.cell.y, inside, 0, 0, 0, 0);
 }
-const HookSpec hooks[] = {{{DropItem, 32, 0x2EB9A533}, reinterpret_cast<std::uintptr_t>(OnDrop), HookKind::Mitm}};
+const HookSpec hooks[] = {{{DropItem, 32, 0x2EB9A533}, reinterpret_cast<std::uintptr_t>(OnDrop), HookKind::Mitm},
+                          {{PlayBury, 32, 0x7DFD1164}, reinterpret_cast<std::uintptr_t>(OnPlayBury), HookKind::Mitm}};
 HookBatch batch(NativeHookBackend(), hooks);
 
 // 「ドロップする」で頼んだ枠。返事を最後まで見ないと、枠が埋まったままになる。

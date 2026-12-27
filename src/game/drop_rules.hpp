@@ -28,7 +28,7 @@ constexpr std::uint8_t FlagFelled = 0x20, FlagSide = 2;
 constexpr MethodInfo Methods[] = {
     {0x0A, true, 0, false, Anim::None},             // ふつう（アニメだけを付ける時）
     {0x0A, true, 0, false, Anim::None},             // 落とす
-    {0x0B, true, 0, false, Anim::None},             // 埋める。埋める動きはゲームが始める
+    {0x0B, true, 0, false, Anim::None},             // 埋める。「方法に合わせる」の時は、埋める動きをゲームが始める
     {0x0C, true, 0, false, Anim::None},             // 植える
     {0x0D, true, 0, false, Anim::None},             // 貼る
     {0x01, false, 0, false, Anim::Pick},            // 拾う
