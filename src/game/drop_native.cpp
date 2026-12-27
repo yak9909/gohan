@@ -1,6 +1,7 @@
 #include "game/drop.hpp"
 #include "game/drop_rules.hpp"
 #include "game/field_items.hpp"
+#include "game/field_share.hpp"
 #include "game/hook_batch.hpp"
 #include "core/trace.hpp"
 #include "game/player.hpp"
@@ -62,9 +63,9 @@ unsigned RecordsLeft() {
 bool Busy(Cell cell) { return RecordAt(cell) || reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1; }
 
 // 粒の仕組み [0x951320]+4: 粒の組の空きの数と、粒の表（292 バイトずつ。+276 が 0 なら空き）。
-constexpr std::uintptr_t ParticleRoot = 0x00951320, ThingSlots = 0x0098447C, SceneLists = 0x009C30B0;
+constexpr std::uintptr_t ParticleRoot = 0x00951320, ThingSlots = 0x0098447C, TreeSlots = 0x00984D14, SceneLists = 0x009C30B0;
 constexpr unsigned FreeEmitters = 2156, ParticleTable = 1060, ParticleCount = 2116, ParticleStride = 292, ParticleUsed = 276;
-constexpr unsigned ThingCount = 550, SceneListStride = 20, SceneListBytes = 8, SceneListRoom = 0x96000;
+constexpr unsigned ThingCount = 550, TreeCount = 20, SceneListStride = 20, SceneListBytes = 8, SceneListRoom = 0x96000;
 Budget Left() {
     Budget room;
     const auto root = At<const std::uintptr_t>(ParticleRoot);
@@ -74,6 +75,7 @@ Budget Left() {
     const auto table = At<const std::uintptr_t>(system, ParticleTable);
     const auto count = At<const std::uint32_t>(system, ParticleCount);
     for (unsigned i = 0; table && i < count; ++i) room.particles += !At<const std::uint32_t>(table, ParticleStride * i + ParticleUsed);
+    for (unsigned i = 0; i < TreeCount; ++i) room.trees += At<const std::uint32_t>(TreeSlots, 4 * i) != 0;
     for (unsigned i = 0; i < ThingCount; ++i) room.things += At<const std::uint32_t>(ThingSlots, 4 * i) != 0;
     const auto used = [](unsigned face) { return At<const std::uint32_t>(SceneLists, SceneListStride * face + SceneListBytes); };
     const auto most = used(0) > used(1) ? used(0) : used(1);
@@ -209,19 +211,22 @@ void Swap(const Job &job) {
     reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
 }
 // マスを直に書き替える前に、そこの記録を終わらせる。書き替えると、ゲームは動いている物を消すが、記録は残してしまう。
-void Settle(Cell cell) {
-    if (const auto *record = RecordAt(cell); record && record[RecordPlayer] == Self())
-        reinterpret_cast<int (*)(int, int, int)>(CancelRecord)(cell.x, cell.y, Room());
+bool Settle(Cell cell) {
+    const auto *record = RecordAt(cell);
+    if (!record || record[RecordPlayer] != Self()) return false;
+    reinterpret_cast<int (*)(int, int, int)>(CancelRecord)(cell.x, cell.y, Room());
+    return true;
 }
 void Put(const Job &job) {
     if (job.room == Room()) Settle(job.cell);
     std::uint32_t now, value;
     std::memcpy(&value, &job.item, sizeof(value));
-    if (job.room == 0 && field_items::Read(job.cell.x, job.cell.y, now) && (now & 0x7FFF) == 0x7FFE) field_items::Put(job.cell.x, job.cell.y, value);
+    if (job.room == 0 && field_items::Read(job.cell.x, job.cell.y, now) && (now & 0x7FFF) == 0x7FFE && field_items::Put(job.cell.x, job.cell.y, value))
+        field_share::Placed(job.cell.x, job.cell.y, value);
 }
 bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
 const Port port{
-    [] { return unlimited ? Budget{~0u, ~0u, ~0u, ~0u} : Left(); }, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    [] { return field_share::Busy() ? Budget{} : unlimited ? Budget{~0u, ~0u, ~0u, ~0u, ~0u} : Left(); }, RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
     [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
     [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
@@ -287,10 +292,12 @@ bool Wire() {
     ready = false;
     if (!VerifyNative(Checks) || batch.Wire() != Result::Ok) return false;
     if (kind_patch.Wire() != Result::Ok) { batch.Shutdown(); return false; }
+    field_share::Wire(); // 照合できなければ、伝えないだけ
     ready = true;
     return true;
 }
 void Shutdown() {
+    field_share::Clear();
     if (ready) runner.Flush();
     ready = false;
     kind_patch.Shutdown(); // 種別を戻してから、受け取る側を外す
@@ -300,6 +307,7 @@ void Step() {
     if (!ready) return;
     if (Changed() != kind_patch.IsApplied()) kind_patch.Set(Changed());
     StepSlots();
+    field_share::Step();
     if (!Actor()) return;
     runner.Step(Room());
     if (IsOutdoor()) StepBury();
@@ -336,9 +344,9 @@ bool Planned(int x, int y, std::uint32_t &value) {
     std::memcpy(&value, &item, sizeof(value));
     return true;
 }
-void Forget(int x, int y) {
-    if (!ready || !Actor()) return;
+bool Forget(int x, int y) {
+    if (!ready || !Actor()) return false;
     runner.Forget({x, y});
-    Settle({x, y});
+    return Settle({x, y});
 }
 } // namespace gohan::game::drop
