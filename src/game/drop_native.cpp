@@ -1,0 +1,275 @@
+#include "game/drop.hpp"
+#include "game/drop_rules.hpp"
+#include "game/field_items.hpp"
+#include "game/hook_batch.hpp"
+#include "game/player.hpp"
+#include <CTRPluginFramework.hpp>
+
+namespace gohan::game::drop {
+namespace {
+using namespace generated;
+#define CALL(n) reinterpret_cast<n##_t>(n##_addr)
+template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { return *reinterpret_cast<T *>(base + offset); }
+
+constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
+constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, Lock = 0x0059FCFC;
+constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PrepareBury = 0x005990C0, ToPlanted = 0x00767200;
+constexpr std::uintptr_t SendPacket = 0x00623F80, ActingPlayer = 0x005C3154;
+constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
+constexpr std::uintptr_t Records = 0x009AE244;
+constexpr unsigned RecordCount = 32, RecordStride = 22, RecordItem = 4, RecordPlayer = 13, RecordKind = 16, RecordState = 17;
+constexpr unsigned ActorPosition = 0x14, ActorAngle = 0x2E, ActorFlags = 0x171, ActorState = 0x1A9, ActorPacket = 2236;
+constexpr unsigned SaveHeldTool = 38;
+constexpr unsigned Outdoor = 4, KindPockets = 7, Everyone = 4;
+constexpr int RoomHere = 165, PacketPlace = 58;
+constexpr int GameKind = 0x0A, HandleOnly = 0x10; // 0x10: 頼みの枠だけを取り、すぐ「通った」になる種別
+constexpr CodeCheck Checks[] = {
+    {Poll, 32, 0xA2BF4D55}, {RequestPlace, 32, 0x3499F201}, {FindActive, 32, 0xFA4B8961}, {FindRecord, 32, 0x8FFB5D51},
+    {ApplyRecord, 32, 0xCD8BBCE6}, {Lock, 32, 0x23B7B5A2}, {Confirm, 32, 0xDDBE8968}, {ConfirmBury, 32, 0xAEAF6644},
+    {PrepareBury, 32, 0xC90BA5AB}, {ToPlanted, 32, 0x5DEF5289}, {SendPacket, 32, 0x40031BBE}, {ActingPlayer, 32, 0xE0281AA2},
+    {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
+    {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
+    {Field_SetItemAt_addr, 32, 0x57B2C4B1}, {Field_MarkDirty_addr, 32, 0x4B1B7E54},
+};
+bool ready = false;
+Method method = Method::Game;
+Anim anim = Anim::None;
+Online online = Online::Effect;
+
+// マスの値・頼みの枠の品など、別の型で持っている同じ 4 バイトを品にする。
+template <class T> ItemWord ToItem(const T &word) {
+    static_assert(sizeof(T) == sizeof(std::uint32_t));
+    std::uint32_t value;
+    std::memcpy(&value, &word, sizeof(value));
+    return {std::uint16_t(value), std::uint16_t(value >> 16)};
+}
+std::uintptr_t Actor() { return reinterpret_cast<std::uintptr_t>(player::LocalActor()); }
+int Room() { return CALL(Room_GetCurrentId)(); }
+bool IsOutdoor() { return CALL(Room_HasFlags)(Outdoor, Room()) && At<const std::uint32_t>(g_FgobjProc_addr); }
+bool Shared() { return reinterpret_cast<int (*)()>(Net_IsMultiplayer_addr)() != 0; }
+unsigned Self() { return unsigned(CALL(vc_A_GETONLINEPLAYERINDEX)()); }
+const std::uint8_t *RecordAt(Cell cell) {
+    const int index = reinterpret_cast<int (*)(int, int, int)>(FindRecord)(cell.x, cell.y, Room());
+    return index < 0 ? nullptr : reinterpret_cast<const std::uint8_t *>(Records + RecordStride * unsigned(index));
+}
+unsigned RecordsLeft() {
+    unsigned left = 0;
+    for (unsigned i = 0; i < RecordCount; ++i) left += !At<const std::uint8_t>(Records + RecordStride * i, RecordState);
+    return left;
+}
+bool Busy(Cell cell) { return RecordAt(cell) || reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, RoomHere) != -1; }
+
+struct Buried { Cell cell; unsigned wait; };
+Buried buried[RecordCount]{};
+void WatchBury(Cell cell) {
+    for (auto &one : buried) if (!one.wait) { one = {cell, 30}; return; }
+}
+
+// 記録は、ホストに頼まずに、自分の側と相手の側へ同じ物を作る。頼むと、マスに木が無いのに木を切る、などが断られる。
+// 相手へは、この後の状態の知らせと同じ道で送るので、順番は入れ替わらない。
+bool Begin(const Job &job) {
+    const auto &info = InfoOf(job.method);
+    alignas(4) ItemWord from, to = job.item, show = job.item;
+    if (std::uint32_t now; job.room == 0) { // 読めるのは村の表だけ。島などでは、足元の空いたマスにしか置かない
+        if (!field_items::Read(job.cell.x, job.cell.y, now)) return false;
+        from = ToItem(now);
+    }
+    if (info.tree) from = {Tree, 0};
+    if (job.method == Method::Bury) reinterpret_cast<int (*)(ItemWord *, ItemWord *)>(PrepareBury)(&to, &show);
+    else if (job.method == Method::Plant) {
+        alignas(4) ItemWord planted;
+        if (reinterpret_cast<int (*)(const ItemWord *, ItemWord *)>(ToPlanted)(&job.item, &planted)) to = planted;
+    }
+    const auto actor = Actor();
+    const std::uint8_t flags = info.flags | (info.flags && actor && At<const std::int16_t>(actor, ActorAngle) > 0 ? FlagSide : 0);
+    const int room = Room();
+    if (Shared()) {
+        alignas(4) const PlaceNotice notice = MakeNotice(job.method, from, to, show, flags, Self(), std::uint8_t(room), job.cell);
+        reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
+    } else {
+        // 鍵を掛けると、飛んでいる間のマスを、ゲームが次の置き場所に選ばない。通信中の鍵はホストの物なので触らない。
+        reinterpret_cast<int (*)(int, int, int, int, int)>(Lock)(info.kind, job.cell.x, job.cell.y, room, 1);
+    }
+    reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
+        info.kind, int(Self()), &from, &to, &show, job.cell.x, job.cell.y, room, flags, nullptr);
+    if (job.method == Method::Bury) WatchBury(job.cell);
+    return true;
+}
+void ConfirmAt(Cell cell) { reinterpret_cast<int (*)(int, int, int)>(Confirm)(0, cell.x, cell.y); }
+void SetCell(Cell cell, ItemWord item) {
+    alignas(4) const ItemWord word = item;
+    reinterpret_cast<void *(*)(int, int, int, int, const ItemWord *)>(Field_SetItemAt_addr)(cell.x, cell.y, 0, Room(), &word);
+    reinterpret_cast<void (*)(int, int, int, int)>(Field_MarkDirty_addr)(cell.x, cell.y, 0, 0);
+}
+// 「穴から出る」は、抜ける時に、自分の知らせに残っている位置のマスを確定させる。記録の無い、村の角のマスにしておく。
+void Detach() {
+    const auto actor = Actor();
+    if (!actor || At<const std::uint8_t>(actor, ActorState) != StateOf(Anim::Escape)) return;
+    auto &current = At<StatePacket>(actor, ActorPacket);
+    current.x = current.z = 0;
+}
+Cell Own() {
+    unsigned x, y;
+    return player::WorldGrid(x, y) ? Cell{int(x), int(y)} : Cell{-1, -1};
+}
+bool Start(Anim which, const Job &job) {
+    const auto actor = Actor();
+    auto *save = player::LocalSave();
+    if (!actor || !save) return false;
+    AnimData data{job.cell, InfoOf(job.method).kind, 0, 0, {}};
+    std::memcpy(&data.held, reinterpret_cast<const std::uint8_t *>(save) + SaveHeldTool, sizeof(data.held));
+    Detach(); // 「穴から出る」のやり直しなら、前のアニメを抜ける時に、自分のいるマスを確定させない
+    std::int16_t at[2];
+    CALL(StatePacket_PackXZ)(at, &At<const float>(actor, ActorPosition));
+    data.x = at[0]; data.z = at[1];
+    const auto *source = CALL(Player_CopyStatePacketForEdit)(reinterpret_cast<void *>(actor));
+    if (!source) return false;
+    alignas(4) StatePacket packet;
+    std::memcpy(&packet, source, sizeof(packet));
+    packet.x = data.x; packet.z = data.z;
+    FillState(packet, which, data);
+    return reinterpret_cast<int (*)(std::uintptr_t, unsigned, const void *, unsigned)>(Actor_SetState_addr)(actor, StateOf(which), &packet, 0) != 0;
+}
+// 相手の側だけ確定させる: 掘る状態と、今の本当の状態を続けて送る。掘る状態は、抜ける時にも確定させる。
+void Tell(Cell cell) {
+    const auto actor = Actor();
+    if (!actor) return;
+    auto &current = At<StatePacket>(actor, ActorPacket);
+    std::int16_t at[2]; // 控えの位置は、Detach で消してある事がある
+    CALL(StatePacket_PackXZ)(at, &At<const float>(actor, ActorPosition));
+    alignas(4) StatePacket dig = current, back = current;
+    dig.x = back.x = at[0]; dig.z = back.z = at[1];
+    FillState(dig, Anim::ScoopDig, {cell, 0, at[0], at[1], {}});
+    dig.room = back.room = std::uint8_t(Room());
+    dig.serial = std::uint8_t(current.serial + 1);
+    back.serial = current.serial = std::uint8_t(current.serial + 2);
+    CALL(vc_SENDPACKETFUNC)(char(Self()), &dig);
+    CALL(vc_SENDPACKETFUNC)(char(Self()), &back);
+}
+void Swap(const Job &job) {
+    SetCell(job.cell, job.item);
+    // 置いた人がその場にいない知らせだと、相手のゲームは演出なしで品だけを入れる。4 人そろっていれば「大きくなって出る」。
+    unsigned who = Self();
+    for (int i = 3; i >= 0; --i) if (!reinterpret_cast<std::uintptr_t (*)(int, int)>(ActingPlayer)(i, 1)) { who = unsigned(i); break; }
+    alignas(4) const PlaceNotice notice = villager::MakePlace(job.item, who, std::uint8_t(Room()), job.cell);
+    reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
+}
+void Put(const Job &job) {
+    std::uint32_t now, value;
+    std::memcpy(&value, &job.item, sizeof(value));
+    if (job.room == 0 && field_items::Read(job.cell.x, job.cell.y, now) && (now & 0x7FFF) == 0x7FFE) field_items::Put(job.cell.x, job.cell.y, value);
+}
+bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
+const Port port{
+    RecordsLeft, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
+    [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
+    [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
+    PocketsOpen,
+    [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t)>(LookPockets)(actor); },
+    Own, Detach, Shared,
+    [] { return online; },
+};
+Runner runner(port);
+
+// 埋める動きをゲームが始められなかった時は、誰も確定させず、マスが使えなくなる。gohan が作った記録だけを見て、
+// 作ってから一度も埋める動きにならなければ、1 回だけ確定させる。
+void StepBury() {
+    const auto state = port.state();
+    const bool burying = state == StateBury || state == StateBuryStart;
+    for (auto &one : buried) {
+        if (!one.wait) continue;
+        if (burying) one.wait = 0;
+        else if (--one.wait == 0)
+            if (const auto *record = RecordAt(one.cell); record && record[RecordState] == 2 && record[RecordKind] == InfoOf(Method::Bury).kind && record[RecordPlayer] == Self())
+                reinterpret_cast<int (*)(int, int, int)>(ConfirmBury)(0, one.cell.x, one.cell.y);
+    }
+}
+
+// ゲームの「落とす」。置く所を選び、品を置いた時の番号に直し、置くのを頼む。どこからも同じ関数が呼ばれる。
+// 方法かアニメを選んでいる間は、頼む種別を「枠だけを取る」に替える。マスには何も起きず、選んだマスと品が枠に残るので、それを受け取る。
+// 呼び手（持ち物の画面）は、枠の番号を受け取り、「通った」になるのを待って品を減らす。
+const PatchWord kind_words[] = {{DropKindWord, 0xE3A00000u | HandleOnly, 0xD9FD3053}};
+PatchSet kind_patch(NativePatchMemory(), kind_words);
+bool Changed() { return method != Method::Game || anim != Anim::None; }
+__attribute__((noinline)) int OnDrop(const ItemWord *item) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    const int slot = context.OriginalFunction<int>(item);
+    if (slot < 0 || slot >= 4 || !kind_patch.IsApplied()) return slot;
+    auto &data = reinterpret_cast<DropData *>(g_DropDataTable_addr)[slot];
+    if (data.DropType != HandleOnly) return slot;
+    const bool inside = data.Flags & 1;
+    alignas(4) const Job job{{data.wX, data.wY}, ToItem(data.ItemToPlace), method, anim, std::uint8_t(Room())};
+    if (ready && !inside && IsOutdoor() && Actor() && Allowed(method, job.cell) && runner.Now(job)) return slot;
+    // 屋内や、マスの記録が足りない時は、ゲームのまま頼み直す。
+    alignas(4) const ItemWord from = ToItem(data.ItemToReplace), show = ToItem(data.ItemToShow), place = job.item;
+    data.DropType = 0;
+    data.State = 0;
+    // 前の品がまだ飛んでいるか、アニメの後に置くのを待っているマス。頼み直すと、前の品が消える。
+    if (ItemWord before; Busy(job.cell) || runner.Taken(job.cell) || runner.Planned(job.cell, before)) return -1;
+    return reinterpret_cast<int (*)(int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, int, int, int)>(RequestPlace)(
+        GameKind, &from, &place, &show, job.cell.x, job.cell.y, inside, 0, 0, 0, 0);
+}
+const HookSpec hooks[] = {{{DropItem, 32, 0x2EB9A533}, reinterpret_cast<std::uintptr_t>(OnDrop), HookKind::Mitm}};
+HookBatch batch(NativeHookBackend(), hooks);
+
+// 「ドロップする」で頼んだ枠。返事を最後まで見ないと、枠が埋まったままになる。
+bool mine[4]{};
+void StepSlots() {
+    for (int i = 0; i < 4; ++i)
+        if (mine[i] && reinterpret_cast<int (*)(int)>(Poll)(i) != 1) mine[i] = false;
+}
+#undef CALL
+} // namespace
+
+bool Wire() {
+    ready = false;
+    if (!VerifyNative(Checks) || batch.Wire() != Result::Ok) return false;
+    if (kind_patch.Wire() != Result::Ok) { batch.Shutdown(); return false; }
+    ready = true;
+    return true;
+}
+void Shutdown() {
+    if (ready) runner.Flush();
+    ready = false;
+    kind_patch.Shutdown(); // 種別を戻してから、受け取る側を外す
+    batch.Shutdown();
+}
+void Step() {
+    if (!ready) return;
+    if (Changed() != kind_patch.IsApplied()) kind_patch.Set(Changed());
+    StepSlots();
+    if (!Actor()) return;
+    runner.Step(Room());
+    if (IsOutdoor()) StepBury();
+}
+void SetMethod(int value) { method = value >= 0 && value < int(Method::Count) ? Method(value) : Method::Game; }
+void SetAnim(int value) { anim = value >= 0 && value < int(Anim::Count) ? Anim(value) : Anim::None; }
+void SetOnline(int value) { online = value == int(Online::Swap) ? Online::Swap : Online::Effect; }
+bool AtFeet(std::uint16_t item) {
+    if (!ready || !Actor() || !IsOutdoor()) return false;
+    alignas(4) const ItemWord word{item, 0};
+    const int slot = reinterpret_cast<int (*)(const ItemWord *)>(DropItem)(&word); // 上の OnDrop を通る
+    if (slot < 0 || slot >= 4) return false;
+    mine[slot] = true;
+    return true;
+}
+bool Place(int x, int y, std::uint16_t item) {
+    if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
+    std::uint32_t value;
+    if (Planned(x, y, value)) return true;
+    return runner.Add({{x, y}, {item, 0}, method, anim, std::uint8_t(Room())});
+}
+bool Planned(int x, int y, std::uint32_t &value) {
+    if (!ready || !Actor()) return false;
+    ItemWord item;
+    if (!runner.Planned({x, y}, item)) {
+        const auto *record = RecordAt({x, y});
+        if (!record || record[RecordPlayer] != Self()) return false;
+        std::memcpy(&item, record + RecordItem, sizeof(item));
+    }
+    std::memcpy(&value, &item, sizeof(value));
+    return true;
+}
+void Forget(int x, int y) { if (ready) runner.Forget({x, y}); }
+} // namespace gohan::game::drop

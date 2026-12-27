@@ -1,0 +1,139 @@
+// ドロップ方法・ドロップアニメの、知らせの中身と進め方。
+#include "game/drop_rules.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+using namespace gohan::game::drop;
+
+namespace {
+std::string log;
+unsigned left = 32;
+std::uint8_t state = StateIdle;
+bool pending = false, pockets = false, shared = false, start_ok = true, busy = false, busy_own = false;
+Online online = Online::Effect;
+const Port port{
+    [] { return left; }, [](Cell cell) { return busy || (busy_own && cell.x == 10); }, [](const Job &) { log += 'B'; return true; }, [](Cell) { log += 'C'; },
+    [](Anim anim, const Job &) { if (!start_ok) return false; log += 'A'; state = StateOf(anim); pending = true; return true; },
+    [](Cell) { log += 'T'; }, [](const Job &) { log += 'S'; }, [](const Job &) { log += 'P'; }, [] { return state; }, [] { return pending; },
+    [] { log += 'I'; state = StateIdle; }, [] { return pockets; }, [] { log += 'M'; state = StatePockets; }, [] { return Cell{10, 30}; }, [] { log += 'D'; }, [] { return shared; }, [] { return online; }};
+void Reset() { log.clear(); left = 32; state = StateIdle; pending = pockets = shared = busy = busy_own = false; start_ok = true; online = Online::Effect; }
+Job Make(Method method, Anim anim, int x = 20) { return {{x, 30}, {0x2001, 0}, method, anim, 0}; }
+void Steps(Runner &r, unsigned n) { while (n--) r.Step(0); }
+} // namespace
+
+int main() {
+    // 知らせの中身: 確定させる印と、余分な処理を起こさない品。
+    StatePacket packet{};
+    packet.room = 3; packet.serial = 9;
+    const AnimData data{{20, 30}, 0x12, 100, -200, {0x334D, 0}};
+    const std::int16_t at[2] = {100, -200};
+    FillState(packet, Anim::Pick, data);
+    assert(packet.state == 0x3D && packet.room == 3 && packet.serial == 9);
+    assert(packet.args[0] == 0xFE && packet.args[1] == 0x7F && packet.args[4] == 20 && packet.args[5] == 30 && packet.args[7] == 0x12 && !std::memcmp(packet.args + 9, at, 4));
+    FillState(packet, Anim::ScoopHit, data);
+    assert(packet.state == 0x4C && packet.args[0] == 20 && packet.args[1] == 30 && packet.args[3] == 1 && !std::memcmp(packet.args + 4, at, 4));
+    FillState(packet, Anim::AxeBounce, data);
+    assert(packet.state == 0x58 && packet.args[2] == 0xFE && (packet.args[14] & 8) && !(packet.args[14] & 6) && !std::memcmp(packet.args + 6, at, 4));
+    FillState(packet, Anim::AxeHit, data);
+    assert(packet.state == 0x5A && packet.args[2] == 0x4D && packet.args[3] == 0x33 && !packet.args[6] && !packet.args[7]);
+    for (unsigned i = unsigned(Anim::Pick); i < unsigned(Anim::Count); ++i) assert(CanStart(StateOf(Anim(i))));
+    assert(CanStart(StateIdle) && CanStart(StatePockets) && !CanStart(0) && !CanStart(0x10) && !CanStart(0x80));
+
+    const auto notice = MakeNotice(Method::Chop, {Tree, 0}, {0x2001, 0}, {0x2001, 0}, FlagFelled, 2, 5, {20, 30});
+    std::uint8_t raw[22];
+    std::memcpy(raw, &notice, sizeof(raw));
+    assert(raw[0] == 0x26 && raw[4] == 0x01 && raw[5] == 0x20 && raw[12] == (0x0E << 2 | 2) && raw[13] == 0x0C && raw[14] == 0x20 && raw[18] == 5 && raw[19] == 20 && raw[20] == 30);
+
+    static Runner r(port);
+    // アニメなし: 自分で終わる物は作るだけ、ほかは続けて確定させる。通信中は相手の側も。
+    assert(r.Now(Make(Method::Fall, Anim::None)) && log == "B"); Reset();
+    assert(r.Now(Make(Method::Bury, Anim::Match)) && log == "B"); Reset();
+    assert(r.Now(Make(Method::Rock, Anim::None)) && log == "BC"); Reset();
+    shared = true;
+    assert(r.Now(Make(Method::Rock, Anim::None)) && log == "BCT"); Reset();
+    shared = true; online = Online::Swap;
+    assert(r.Now(Make(Method::Rock, Anim::None)) && log == "S"); Reset();
+    shared = true; online = Online::Swap;
+    assert(r.Now(Make(Method::Fall, Anim::None)) && log == "B"); Reset();
+    left = Runner::Spare; assert(!r.Now(Make(Method::Rock, Anim::None)) && log.empty()); Reset();
+    busy = true; assert(!r.Now(Make(Method::Rock, Anim::None)) && log.empty()); Reset();
+
+    // アニメあり: 記録を先に作り、確定はアニメに任せる。途中で続けて置くと、同じアニメを始めから。
+    assert(r.Now(Make(Method::Rock, Anim::Match)) && log == "BA" && state == 0x58 && r.Animating());
+    assert(r.Now(Make(Method::Rock, Anim::Match, 21)) && log == "BABA");
+    Steps(r, 10); pending = false; Steps(r, 10); assert(log == "BABA" && r.Animating());
+    state = StateIdle; Steps(r, 1); assert(log == "BABA" && !r.Animating()); Reset();
+    // 預かっている品は、次のアニメを始めた後に置く（前のアニメの確定に消されない）。
+    assert(r.Now(Make(Method::Fall, Anim::ScoopDig)) && r.Now(Make(Method::Fall, Anim::ScoopDig, 21)) && log == "AAB");
+    ItemWord held;
+    assert(!r.Planned({20, 30}, held) && r.Planned({21, 30}, held));
+    pending = false; Steps(r, Runner::AfterConfirm); assert(log == "AABB"); state = StateIdle; Steps(r, 1); Reset();
+    // 持ち物の画面から続けて落としても、最後のアニメの後に 1 回だけ戻す。
+    state = StatePockets; pockets = true;
+    assert(r.Now(Make(Method::Rock, Anim::Match)) && r.Now(Make(Method::Rock, Anim::Match, 21)));
+    pending = false; state = StateIdle; Steps(r, 3); assert(log == "BABAM"); Reset();
+    // アニメを始められない時・始めてはいけない状態の時は、自分で確定させる。
+    start_ok = false; assert(r.Now(Make(Method::Dig, Anim::Match)) && log == "BC" && !r.Animating()); Reset();
+    state = 0x10; assert(r.Now(Make(Method::Dig, Anim::Match)) && log == "BC"); Reset();
+
+    // 自分で終わる演出は、アニメの確定が過ぎてから。
+    assert(r.Now(Make(Method::Fall, Anim::ScoopDig)) && log == "A");
+    ItemWord item;
+    assert(r.Planned({20, 30}, item) && item.id == 0x2001 && !r.Planned({21, 30}, item));
+    Steps(r, 20); assert(log == "A");
+    pending = false; Steps(r, Runner::AfterConfirm - 1); assert(log == "A");
+    Steps(r, 1); assert(log == "AB" && !r.Planned({20, 30}, item));
+    state = StateIdle; Steps(r, 1); assert(!r.Animating()); Reset();
+    // 穴から出るアニメは、置くマスを自分で確定させ、粒の後に、自分のいるマスから切り離す。
+    assert(r.Now(Make(Method::Fall, Anim::Escape)) && log == "AB"); pending = false; Steps(r, 60); assert(log == "ABD");
+    state = StateIdle; Steps(r, 1); assert(log == "ABD" && !r.Animating()); Reset();
+    assert(r.Now(Make(Method::Rock, Anim::Escape)) && r.Now(Make(Method::Rock, Anim::Escape, 21)) && log == "BACBAC");
+    state = StateIdle; Steps(r, 1); Reset();
+    // 通信中: 相手の側はこのアニメを抜ける時に自分のいるマスを確定させるので、そこは知らせず、アニメの間は置かない。
+    shared = true;
+    assert(r.Now(Make(Method::Rock, Anim::Escape)) && log == "BACT" && !r.Now(Make(Method::Rock, Anim::Escape, 10)) && r.Taken({10, 30}));
+    busy_own = true; log.clear(); assert(r.Now(Make(Method::Rock, Anim::Escape, 22)) && log == "BCT"); // やり直さない
+    state = StateIdle; Steps(r, 1); assert(!r.Taken({10, 30})); Reset();
+    shared = true; assert(r.Now(Make(Method::Rock, Anim::Escape, 10)) && log == "BAC"); state = StateIdle; Steps(r, 1); Reset();
+    // 掘り出すアニメは、しまう動きの前に終わらせる。
+    assert(r.Now(Make(Method::Rock, Anim::ScoopGet)) && log == "BA"); pending = false;
+    Steps(r, Runner::ShowTime); assert(log == "BAI"); Steps(r, 1); assert(!r.Animating()); Reset();
+
+    // 持ち物の画面が開いたままなら戻す。閉じていたら戻さない。
+    state = StatePockets; pockets = true;
+    assert(r.Now(Make(Method::Rock, Anim::Match))); pending = false; state = StateIdle; Steps(r, 1); assert(log == "BAM" && state == StatePockets); Reset();
+    state = StatePockets; pockets = true;
+    assert(r.Now(Make(Method::Rock, Anim::Match))); pending = pockets = false; state = StateIdle; Steps(r, 1); assert(log == "BA"); Reset();
+
+    // 道具を持っていて、別の状態を挟んでから立った状態になっても戻す。いつまでも待たない。
+    state = StatePockets; pockets = true;
+    assert(r.Now(Make(Method::Rock, Anim::Match))); pending = false; state = 0x38; Steps(r, 5); assert(log == "BA" && !r.Animating());
+    state = StateIdle; Steps(r, 1); assert(log == "BAM"); Steps(r, 5); assert(log == "BAM"); Reset();
+    state = StatePockets; pockets = true;
+    assert(r.Now(Make(Method::Rock, Anim::Match))); pending = false; state = 0x38; Steps(r, Runner::BackLimit + 2); state = StateIdle; Steps(r, 2); assert(log == "BA"); Reset();
+    // アニメの後に置く品があるマスは、次の品に使わせない。
+    assert(r.Now(Make(Method::Fall, Anim::ScoopDig)) && !r.Now(Make(Method::Rock, Anim::None)) && log == "A");
+    pending = false; Steps(r, Runner::AfterConfirm); assert(log == "AB"); state = StateIdle; Steps(r, 1); Reset();
+    // 村の外では、品を預からない。
+    auto island = Make(Method::Fall, Anim::ScoopDig); island.room = 104;
+    assert(r.Now(island) && log == "B"); Reset();
+    // 木を切るのは、打数の表がある村の内側だけ。
+    assert(Allowed(Method::Chop, {16, 16}) && Allowed(Method::Chop, {95, 79}) && !Allowed(Method::Chop, {15, 40}) && !Allowed(Method::Chop, {96, 40}));
+    assert(!Allowed(Method::Chop, {40, 10}) && !Allowed(Method::Chop, {40, 90}) && Allowed(Method::Shake, {5, 5}));
+
+    // 列: 1 コマの数、取り消し、場所を移った時、ふさがったマス。
+    for (int i = 0; i < 10; ++i) assert(r.Add(Make(Method::Rock, Anim::None, 20 + i)));
+    r.Forget({25, 30}); assert(!r.Planned({25, 30}, item) && r.Planned({29, 30}, item));
+    Steps(r, 1); assert(log == "BCBCBCBC"); log.clear();
+    left = Runner::Spare; Steps(r, 3); assert(log.empty()); left = 32;
+    r.Step(-1); assert(log.empty());
+    shared = true; Steps(r, 1); assert(log == "BCTBCT"); log.clear(); shared = false;
+    busy = true; Steps(r, 1); assert(log == "PPP"); Reset();
+    for (int i = 0; i < 3; ++i) assert(r.Add(Make(Method::Rock, Anim::None, 20 + i)));
+    r.Step(7); assert(log == "PPP"); Reset();
+    assert(r.Now(Make(Method::Fall, Anim::ScoopDig))); r.Step(7); assert(log == "AP" && !r.Animating()); Reset();
+    for (unsigned i = 0; i < Runner::Queue; ++i) assert(r.Add(Make(Method::Rock, Anim::None)));
+    assert(!r.Add(Make(Method::Rock, Anim::None)));
+    r.Flush(); assert(log.size() == Runner::Queue && !r.Planned({20, 30}, item));
+    std::puts("drop: ok");
+}
