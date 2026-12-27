@@ -125,6 +125,10 @@ int main() {
 
     // 木から落とす: 確定させるのは、置くマスでなく木のマス。落ちる先は 3 マスまで。
     assert(FallTo({20, 30}, {21, 29}) == (5 | 3 << 4) && FallTo({20, 30}, {17, 33}) == (1 | 7 << 4) && !FallTo({20, 30}, {20, 30}) && !FallTo({20, 30}, {24, 30}));
+    assert(WithinReach({20, 30}, {20, 30}) && WithinReach({20, 30}, {23, 27}) && !WithinReach({20, 30}, {24, 30}));
+    // 木を出す所: これから置くマスを一番避け、次に足元の 3×3、その次に空きのマス。
+    assert(TreeCost(false, false, false) < TreeCost(false, false, true) && TreeCost(false, false, true) < TreeCost(false, true, false));
+    assert(TreeCost(false, true, true) < TreeCost(true, false, false));
     shared = true;
     assert(r.Now(Make(Method::FromTree, Anim::None)) && log == "BCT" && confirmed.x == 10 && told.x == 10); Reset();
     assert(r.Now(Make(Method::FromTree, Anim::Match)) && log == "BA" && state == 0x6B && animated.x == 10);

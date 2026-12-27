@@ -12,7 +12,7 @@
 namespace gohan::features::drop_method {
 namespace {
 constexpr const char *Title = "ドロップする";
-bool ready = false, told = false, automatic = false, auto_told = false;
+bool ready = false, told = false, automatic = false, auto_told = false, rush = false;
 ui::TimedRepeat repeat({250, 100});
 
 // 置く物。置けない時は、理由を返す。
@@ -34,7 +34,7 @@ void Drop(bool holding) {
 void StepAuto() {
     menu::s32 item = 0;
     const char *why = Item(item);
-    if (!why) { auto_told = false; game::drop::Auto(std::uint16_t(item)); }
+    if (!why) { auto_told = false; game::drop::Auto(std::uint16_t(item), rush); }
     else if (!auto_told) { menu::PostText("オートドロップ", why, true); auto_told = true; }
 }
 void Step() {
@@ -48,6 +48,8 @@ menu::Result SetAuto(bool on) {
     return menu::Result::Ok;
 }
 bool IsAuto() { return automatic; }
+menu::Result SetRush(bool on) { rush = on; return menu::Result::Ok; }
+bool IsRush() { return rush; }
 menu::Result SetOverlap(bool on) { return ready && game::drop::SetOverlap(on) ? menu::Result::Ok : menu::Result::Unsupported; }
 bool Wire() {
     game::particle_guard::Wire(); // 続けて置くと、粒の演出が増える。使えない版では、守りが無いだけ
@@ -79,6 +81,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::ItemsDropMethod, menu::SettingValue{.applied = Method}),
     GOHAN_ITEM(menu::MenuId::ItemsDropAnim, menu::SettingValue{.applied = Anim}),
     GOHAN_ITEM(menu::MenuId::ItemsDropAuto, menu::Patch{.set = SetAuto, .is_active = IsAuto}),
+    GOHAN_ITEM(menu::MenuId::ItemsDropRush, menu::Patch{.set = SetRush, .is_active = IsRush}),
     GOHAN_ITEM(menu::MenuId::ItemsDropOverlap, menu::Patch{.set = SetOverlap, .is_active = game::drop::Overlap}),
 #ifdef GOHAN_DEV
     GOHAN_ITEM(menu::MenuId::DevDropUnlimited, menu::Patch{.set = Unlimited, .is_active = game::drop::Unlimited}),
