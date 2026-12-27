@@ -1,6 +1,5 @@
 #include "features/movement/movement.hpp"
 #include "features/actions/actions.hpp"
-#include "features/keep_items/keep_items.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
@@ -8,7 +7,6 @@
 #include "game/player.hpp"
 #include "game/player_motion.hpp"
 #include "game/player_actions.hpp"
-#include "game/keep_items.hpp"
 #include "game/shizue_skip.hpp"
 #include "menu/engine.hpp"
 #include "menu_ids.hpp"
@@ -19,7 +17,7 @@ namespace {
 gohan::game::InputSnapshot input;
 unsigned now = 1000, translations = 0, warps = 0, idles = 0, faints = 0;
 float last_x = 0, last_z = 0;
-bool digging = false, keep = false, skip = false, fire = false;
+bool digging = false, skip = false, fire = false;
 unsigned hold_calls[2]{};
 bool hold_values[2]{};
 void HoldMove(bool value) { ++hold_calls[0]; hold_values[0] = value; }
@@ -46,12 +44,6 @@ namespace player_actions {
 bool Wire() { return true; }
 Result Run(bool faint) { faint ? ++faints : ++idles; return Result::Ok; }
 }
-namespace keep_items {
-bool Wire() { return true; }
-void Shutdown() { keep = false; }
-Result Set(bool on) { keep = on; return Result::Ok; }
-bool IsActive() { return keep; }
-}
 namespace shizue_skip {
 bool Wire() { return true; }
 void Shutdown() { skip = false; }
@@ -67,9 +59,9 @@ int main() {
     using menu::MenuId;
     const auto id = [](MenuId value) { return static_cast<menu::u16>(value); };
     menu::Engine engine(menu::kMenuItems, menu::kMenuItemCount);
-    for (auto bindings : {features::movement::Bindings(), features::actions::Bindings(), features::keep_items::Bindings(), features::shizue_skip::Bindings()})
+    for (auto bindings : {features::movement::Bindings(), features::actions::Bindings(), features::shizue_skip::Bindings()})
         assert(engine.BindAll(bindings.data(), bindings.size()));
-    const core::Feature *features[] = {&features::movement::Feature(), &features::actions::Feature(), &features::keep_items::Feature(), &features::shizue_skip::Feature()};
+    const core::Feature *features[] = {&features::movement::Feature(), &features::actions::Feature(), &features::shizue_skip::Feature()};
     for (const auto *feature : features) assert(feature->Wire());
     auto apply = [&](MenuId item, menu::s32 value) { assert(engine.SetValue(id(item), value) && engine.Commit(id(item), now)); };
     auto frame = [&](unsigned time, menu::u16 buttons) { now = time; engine.Frame(now, buttons); };
@@ -136,12 +128,12 @@ int main() {
     assert(faints == 1 && !engine.Dirty(faint) && engine.State(faint).value == 0);
     assert(engine.Dialog() == menu::DialogKind::None);
     assert(engine.Select(id(MenuId::PlayerIdle))); engine.Press(menu::key::A, now); assert(idles == 3);
-    apply(MenuId::TownKeep, 1); apply(MenuId::GameShizue, 1); assert(keep && skip);
+    apply(MenuId::GameShizue, 1); assert(skip);
     fire = true; core::frame::Dispatch(); assert(!fire);
     menu::Notice notice; assert(menu::TakeNotice(notice) && std::strcmp(notice.message, "村へ移動しました") == 0);
     core::frame::Dispatch(); assert(!menu::TakeNotice(notice));
     for (const auto *feature : features) feature->Shutdown();
-    assert(!keep && !skip && !blocked());
+    assert(!skip && !blocked());
 
     // holding の旗と OFF 時の契約を、効果の有無ではなく callback の呼出回数で確かめる。
     menu::Engine holds(menu::kMenuItems, menu::kMenuItemCount);

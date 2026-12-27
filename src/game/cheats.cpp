@@ -20,10 +20,6 @@ const PatchWord kTrap[] = {
     {generated::PatchTrap0_addr, 0xEA000014u, generated::PatchTrap0_crc32},
     {generated::PatchTrap1_addr, 0xEA00002Du, generated::PatchTrap1_crc32},
 };
-// 入口の 1 語だけを変更する。
-const PatchWord kBedHead[] = {
-    {generated::PatchBedHead0_addr, 0xE1A00000u, generated::PatchBedHead0_crc32},
-};
 // 個別の判定を置き換える表。各判定は独立しており順は問わない。
 const PatchWord kTrample[] = {
     {generated::PatchTrample0_addr, 0xE1A00000u, generated::PatchTrample0_crc32},
@@ -90,7 +86,6 @@ const CaveWords kDigCaves[] = {{field_caves::Address(1), DigHoles}, {field_caves
 PatchSet Wall(NativePatchMemory(), kWall);
 PatchSet Flower(NativePatchMemory(), kFlower);
 PatchSet Trap(NativePatchMemory(), kTrap);
-PatchSet BedHead(NativePatchMemory(), kBedHead);
 PatchSet Trample(NativePatchMemory(), kTrample);
 PatchSet Dig(NativePatchMemory(), kDig);
 PatchSet LookUp(NativePatchMemory(), kLookUp);
@@ -100,7 +95,7 @@ PatchSet Fps(NativePatchMemory(), kFps);
 PatchSet Tree(NativePatchMemory(), kTree, kTreeCaves);
 PatchSet Dig3(NativePatchMemory(), kDig3, kDigCaves);
 PatchSet Weather(NativePatchMemory(), kWeather);
-PatchSet *const sets[] = {&Wall, &Flower, &Trap, &BedHead, &Trample, &Dig, &LookUp, &Shop, &Text, &Fps, &Tree, &Dig3, &Weather};
+PatchSet *const sets[] = {&Wall, &Flower, &Trap, &Trample, &Dig, &LookUp, &Shop, &Text, &Fps, &Tree, &Dig3, &Weather};
 game::Weather weather(Weather);
 } // namespace
 Result Wire(Patch id) {

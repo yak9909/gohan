@@ -2,7 +2,7 @@
 #include "game/patch_set.hpp"
 
 namespace gohan::game::cheats {
-enum class Patch { Wall, Flower, Trap, BedHead, Trample, Dig, LookUp, Shop, Text, Fps, Tree, Dig3, Weather };
+enum class Patch { Wall, Flower, Trap, Trample, Dig, LookUp, Shop, Text, Fps, Tree, Dig3, Weather };
 Result Wire(Patch id);
 Result Set(Patch id, bool on);
 bool IsApplied(Patch id);
