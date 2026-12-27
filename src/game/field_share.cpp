@@ -49,6 +49,7 @@ void Erased(int x, int y, std::uint32_t value, bool moving) {
     if (ready && Shared()) outbox.Add({value, std::uint8_t(x), std::uint8_t(y), true, moving ? Flight : std::uint8_t(0)});
 }
 void Placed(int x, int y, std::uint32_t value) {
-    if (ready && Shared()) outbox.Add({value, std::uint8_t(x), std::uint8_t(y), false, 0});
+    // モデルの無い物は、4 人そろっている時の演出で相手のゲームが止まるので、送らない。
+    if (ready && Shared() && field_items::HasModel(std::uint16_t(value))) outbox.Add({value, std::uint8_t(x), std::uint8_t(y), false, 0});
 }
 } // namespace gohan::game::field_share

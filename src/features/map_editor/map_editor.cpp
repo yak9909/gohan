@@ -122,6 +122,10 @@ class EditorWorld final : public World {
             if (!no_item_told) { no_item_told = true; Notify("配置するアイテムをメニューかスポイトで選んでください", true); }
             return;
         }
+        if (rules::IsEmpty(id)) { // 空を置いても何も変わらない。演出を始めると、ゲームが止まる
+            if (!no_item_told) { no_item_told = true; Notify("7FFE は空のアイテムです。消す時は「削除」を使ってください", true); }
+            return;
+        }
         if (PlaceByVillager(x, y, id) || game::drop::Place(x, y, id)) return;
         if (items::Place(x, y, id)) game::field_share::Placed(x, y, id);
     }

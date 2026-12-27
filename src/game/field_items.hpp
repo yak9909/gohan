@@ -15,6 +15,9 @@ bool Erase(int x, int y);
 // ゲームの分類（区分の番号と、花の区分か）。
 unsigned Category(std::uint32_t value);
 bool IsFlower(unsigned category);
+// 村で、飛ぶ物・出る物としてのモデルを作れるか。空（0x7FFE）・無い番号・モデルの無い物は false。
+// 作れない物で落とす演出を始めると、ゲームは、無いモデルの大きさを変えようとして止まる。村の屋外にいる間に呼ぶ。
+bool HasModel(std::uint16_t item);
 // アイテムのあるエーカーの範囲（エーカーの番号、両端を含む）。取れなければ false。
 bool Acres(int &x0, int &y0, int &x1, int &y1);
 // 建物表の各建物の衝突判定のマス（公共事業エディターと同じ形）を out へ、最大 capacity。書いた数を返す。
