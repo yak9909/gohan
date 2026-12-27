@@ -25,8 +25,32 @@ constexpr bool AcceptBirthday(unsigned result, unsigned month, unsigned day) {
     return result == 1 && ValidBirthday(month, day);
 }
 
+// プロセス管理表の生存照合で得た、アドレスと世代を含む識別値。
+struct ActorToken {
+    std::uintptr_t address = 0;
+    std::uint32_t process = 0;
+    constexpr bool operator==(const ActorToken &) const = default;
+};
+constexpr bool SameActor(ActorToken saved, ActorToken live) {
+    return saved.address && saved == live;
+}
+constexpr unsigned ProcessSlot(std::uint32_t process) {
+    const unsigned low = process & 0x3FFu;
+    return process >= 0x400 && low < 0x200 ? low + 0x200 : low;
+}
+constexpr bool BirthdayRequest(bool accepted, bool empty, bool noKeyboard, unsigned state,
+                               unsigned menu, unsigned arg, unsigned title) {
+    return accepted && empty && noKeyboard && state == 2 && menu == 49 && !arg && title == 79;
+}
+constexpr unsigned ShutdownMode(Field field, unsigned mode) {
+    if ((field == Field::Town && mode == 1) || (field == Field::Player && mode == 0)) return 2;
+    return field == Field::Birthday && mode == 49 ? 50 : mode;
+}
 enum class PollResult { Pending, Finished, Failed };
 bool Wire();
+// ゲーム外スレッドから通知する。画面やsessionを変更しない。
+void RequestShutdown();
+// 最終解除。呼出元は停止済み・活動中のコールバックなしを保証する。
 void Shutdown();
 bool Supports(Field field);
 bool Busy();

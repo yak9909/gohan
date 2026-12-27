@@ -1,4 +1,6 @@
 #include "game/card_touch.hpp"
+#include "game/card_lifecycle.hpp"
+#include "core/signal.hpp"
 
 #ifdef __arm__
 #include "game/bottom_screen.hpp"
@@ -62,6 +64,7 @@ namespace {
 using namespace generated;
 #define CALL(name) reinterpret_cast<name##_t>(name##_addr)
 using Address = std::uintptr_t;
+core::Signal stopping;
 constexpr Address PassportActive = 0x0094A00C, PassportPage = 0x0094A010;
 constexpr Address MenuRequestedId = 0x00949D1F;
 constexpr Address PassportVtable = 0x008E91EC, PopulatePage = 0x0025C244, PassportNeutral = 0x0025BBC0;
@@ -140,10 +143,40 @@ CardImage NativeCard() {
 }
 
 // 選択した文字だけを変え、元の位置・色を同じパネルに返す。陰の文字は色ではなく位置だけ同期する。
-struct TextImage { NwLytTextBox *box = nullptr; float y = 0; std::uint32_t top = 0, bottom = 0; bool color = false; };
+struct RawStamp {
+    Address garden = 0, scene = 0, actor = 0;
+    Address net = 0;
+    unsigned room = 0, onlineSlot = 0;
+    bool operator==(const RawStamp &) const = default;
+    bool Valid() const { return garden && scene && actor && net; }
+};
+RawStamp Stamp() {
+    switch_watch::Sample v;
+    if (!switch_watch::Read(v) || v[switch_watch::NextRoom] != 0xA5 || v[switch_watch::Requested] != 0xFFFF ||
+        !memory::Readable(g_GardenSaveBasePtr_addr, sizeof(Address))) return {};
+    if (!memory::Readable(g_NetGameMgrPtr_addr, sizeof(Address))) return {};
+    const auto net = At<Address>(g_NetGameMgrPtr_addr);
+    // clock::Offline と同じ保存済みの通信フラグ・参加枠を読むだけ。停止中にはゲーム関数を使わない。
+    constexpr unsigned OwnSlot = 78440, Peers = 78444, NetFlag = 0x132AD;
+    if (!Live(net, NetFlag + 1) || At<unsigned char>(net, NetFlag)) return {};
+    const unsigned own = At<unsigned char>(net, OwnSlot), peers = At<unsigned char>(net, Peers) & 0x0F;
+    if (peers && (own >= 4 || (peers & ~(1u << own)))) return {};
+    return {At<Address>(g_GardenSaveBasePtr_addr), v[switch_watch::Scene], v[switch_watch::Actor], net, v[switch_watch::Room], own};
+}
+struct TextImage {
+    NwLytTextBox *box = nullptr;
+    float y = 0;
+    std::uint32_t top = 0, bottom = 0;
+    bool color = false;
+    float paintedY = 0;
+    std::uint32_t paintedTop = 0, paintedBottom = 0;
+    bool painted = false;
+};
 struct Visual {
     Address card = 0;
     Field field = Field::None;
+    NwLytPane *root = nullptr;
+    RawStamp stamp;
     std::array<TextImage, 7> texts{};
 };
 Visual visual;
@@ -176,7 +209,7 @@ void Paint(Address card, const GestureOutput &out) {
         ClearVisual();
         auto *layout = Layout(card);
         if (!layout) return;
-        visual.card = card; visual.field = out.paint;
+        visual.card = card; visual.field = out.paint; visual.root = layout->root; visual.stamp = Stamp();
         for (unsigned i = 0; i < visual.texts.size(); ++i) {
             if (TextField(TextPanes[i]) != out.paint) continue;
             auto *box = FindText(layout, i);
@@ -187,7 +220,7 @@ void Paint(Address card, const GestureOutput &out) {
     if (!layout) { visual = {}; return; }
     const auto ink = Feedback(out.deciding, out.frame);
     for (unsigned i = 0; i < visual.texts.size(); ++i) {
-        const auto &s = visual.texts[i];
+        auto &s = visual.texts[i];
         if (!s.box || FindText(layout, i) != s.box) continue;
         s.box->pane.translate[1] = s.y + ink.y;
         if (s.color) {
@@ -195,6 +228,8 @@ void Paint(Address card, const GestureOutput &out) {
             s.box->bottom_color = (s.bottom & 0xFF000000u) | ink.bottom;
             s.box->dirty |= 1u;
         }
+        s.paintedY = s.box->pane.translate[1]; s.paintedTop = s.box->top_color;
+        s.paintedBottom = s.box->bottom_color; s.painted = true;
     }
     CALL(vc_ACSYSTEM_DATA2)(layout);
 }
@@ -202,12 +237,13 @@ void Paint(Address card, const GestureOutput &out) {
 enum class Stage { Idle, Selected, Closing, Input, Returning, Drain };
 Stage stage = Stage::Idle;
 CardImage saved;
+RawStamp savedStamp;
 Gesture gesture;
 unsigned available = 0, wait = 0;
 bool ready = false, failed = false;
 Address created = 0, sampledCard = 0, sampledOwner = 0;
 void Reset() {
-    ClearVisual(); gesture.Reset(); stage = Stage::Idle; saved = {}; wait = 0; failed = false; created = sampledCard = sampledOwner = 0;
+    ClearVisual(); gesture.Reset(); stage = Stage::Idle; saved = {}; savedStamp = {}; wait = 0; failed = false; created = sampledCard = sampledOwner = 0;
 }
 bool SameTab() {
     const auto tab = NativeTab();
@@ -226,8 +262,9 @@ void Drain() {
 
 // 生成時だけプロフィールを同じページから開く。ゲームの通常の登録・タブ切替は変えない。
 __attribute__((noinline)) int OnPopulate(Address object) {
+    CallbackScope scope;
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
-    const bool own = ready && stage == Stage::Returning && !created && !ActiveCard() && CardType(object) && SameTab() &&
+    const bool own = ready && !stopping.Get() && stage == Stage::Returning && !created && !ActiveCard() && CardType(object) && SameTab() &&
         At<unsigned char>(MenuRequestedId) == PassportMenu && OwnList(object) &&
         (At<unsigned char>(g_MenuOpenState_addr) == 1 || At<unsigned char>(g_MenuOpenState_addr) == 3);
     if (own) At<std::uint32_t>(PassportPage) = ProfilePage;
@@ -250,14 +287,53 @@ constexpr CodeCheck checks[] = {
 }
 bool Wire() {
     if (ready) return true;
+    stopping.Set(false);
     ready = VerifyNative(checks) && batch.Wire() == Result::Ok;
     return ready;
 }
-void Shutdown() { ready = false; batch.Shutdown(); available = 0; gesture.Reset(); stage = Stage::Idle; saved = {}; visual = {}; }
+void RequestShutdown() { stopping.Set(); }
+void Shutdown() {
+    RequestShutdown();
+    if (!ready) return;
+    // 停止中にゲームのUI関数を呼ばない。同じ生存カード・木・最終描画値が一致する文字だけ返す。
+    if (visual.card && visual.stamp.Valid() && visual.stamp == Stamp() && ActiveCard() == visual.card && OwnList(visual.card)) {
+        if (auto *layout = Layout(visual.card, false); layout && layout->root == visual.root) {
+            for (const auto &s : visual.texts) {
+                if (!s.painted || !s.box || !Live(reinterpret_cast<Address>(s.box), sizeof(*s.box))) continue;
+                auto *p = &s.box->pane;
+                bool belongs = false;
+                for (unsigned n = 0; p && n < 32; ++n) {
+                    if (!Live(reinterpret_cast<Address>(p), sizeof(*p))) break;
+                    if (p == visual.root) { belongs = true; break; }
+                    p = p->parent;
+                }
+                if (!belongs || s.box->pane.translate[1] != s.paintedY ||
+                    (s.color && (s.box->top_color != s.paintedTop || s.box->bottom_color != s.paintedBottom))) continue;
+                const auto address = reinterpret_cast<Address>(s.box);
+                MemInfo mem; PageInfo page;
+                if (R_FAILED(svcQueryMemory(&mem, &page, address)) || !(mem.perm & MEMPERM_WRITE) ||
+                    address < mem.base_addr || address - mem.base_addr > mem.size || sizeof(*s.box) > mem.size - (address - mem.base_addr)) continue;
+                s.box->pane.translate[1] = s.y;
+                if (s.color) { s.box->top_color = s.top; s.box->bottom_color = s.bottom; s.box->dirty |= 1u; }
+            }
+        }
+    }
+    // 既に空になった自分のタブだけ、通常のメニューアウト命令を残してゲームに後始末を委ねる。
+    // 他の画面が開いたままなら無理に閉じない。発行済みの純正退場/復帰要求もゲームが扱う。
+    if (stage != Stage::Idle && stage != Stage::Selected && savedStamp.Valid() && savedStamp == Stamp()) {
+        const auto tab = NativeTab();
+        if (tab.tab && tab.tab == saved.tab.tab && tab.manager == saved.tab.manager && !ActiveCard() && !Keyboard() &&
+            !At<Address>(g_MenuScreenListHead_addr) && At<unsigned char>(g_MenuOpenState_addr) == 1 &&
+            !At<unsigned char>(tab.manager, 510) && !(Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested)))
+            At<unsigned char>(g_BsMenuTabCommand_addr) = 3;
+    }
+    ready = false; batch.ShutdownStopped(); available = 0; gesture.Reset(); stage = Stage::Idle;
+    saved = {}; savedStamp = {}; visual = {}; wait = 0; failed = false; created = sampledCard = sampledOwner = 0;
+}
 void SetAvailable(unsigned mask) { available = mask; }
 Field TakeSelection(Address &localPlayer) {
     localPlayer = 0;
-    if (!ready) return Field::None;
+    if (!ready || stopping.Get()) return Field::None;
     if (stage == Stage::Drain) { Drain(); return Field::None; }
     if (stage != Stage::Idle) return Field::None;
     const auto now = NativeCard();
@@ -279,11 +355,11 @@ Field TakeSelection(Address &localPlayer) {
     }
     if (out.sound) sound::Play(sound::Decide);
     if (out.decided == Field::None) return Field::None;
-    saved = now; stage = Stage::Selected; localPlayer = now.id.localPlayer;
+    saved = now; savedStamp = Stamp(); stage = Stage::Selected; localPlayer = now.id.localPlayer;
     return out.decided;
 }
 bool BeginClose() {
-    if (stage != Stage::Selected || !Healthy()) return false;
+    if (stopping.Get() || stage != Stage::Selected || !Healthy()) return false;
     const auto now = NativeCard();
     if (!now.id.Own() || now.id.passport != saved.id.passport || now.id.localPlayer != saved.id.localPlayer) return false;
     RequestBottomScreenClose(); stage = Stage::Closing; wait = 0;
@@ -306,6 +382,7 @@ bool Closed() {
     return false;
 }
 bool BeginReturn() {
+    if (stopping.Get()) return false;
     if (stage == Stage::Returning) return Healthy();
     if (stage != Stage::Input || !Healthy()) return false;
     if (++wait > MaxWait) { failed = true; return false; }
@@ -329,6 +406,7 @@ void Abort() {
 }
 #else
 bool Wire() { return false; }
+void RequestShutdown() {}
 void Shutdown() {}
 void SetAvailable(unsigned) {}
 Field TakeSelection(std::uintptr_t &owner) { owner = 0; return Field::None; }

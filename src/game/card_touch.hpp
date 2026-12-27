@@ -25,7 +25,8 @@ struct Ink { float y; std::uint32_t top, bottom; };
 Ink Feedback(bool deciding, unsigned frame);
 
 bool Wire();
-void Shutdown();
+void RequestShutdown(); // atomicの受付停止だけ。
+void Shutdown(); // 停止済みゲームの最終解除。
 void SetAvailable(unsigned mask);
 // ゲームのスレッドから毎フレーム呼ぶ。決定演出が終わった時だけ値を返す。
 Field TakeSelection(std::uintptr_t &localPlayer);

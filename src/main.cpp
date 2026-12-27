@@ -120,12 +120,13 @@ bool OpenCtrpfMenu() {
     return allow;
 }
 
-// CTRPF の終了の合図（PLG_ABOUT_TO_EXIT）のスレッドで動く。CTRPF が作業の管理と fs を閉じる前に、保存の作業だけを書き切らせる。
+// CTRPF の終了の合図（PLG_ABOUT_TO_EXIT）のスレッドで動く。CTRPF が作業の管理と fs を閉じる前に保存の作業を終え、ソパカはフレームを待たない専用停止経路を通す。
 // features.ShutdownAll は呼ばない: ゲームのフックの Shutdown は Process::Pause（上限の無い WaitFramePaused）を通り、
 // 終了の途中でコマが止まっていると合図の返答まで届かなくなるおそれがある。ShutdownAll は menu.Run() の後だけ。
 // ほかの合図（スリープ・HOME・入れ替え）では何もしない。
 void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
+        gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
         gohan::core::jobs::StopForExit();
         gohan::game::kanji::StopForExit();

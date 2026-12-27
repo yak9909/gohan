@@ -28,5 +28,26 @@ int main() {
     assert(ValidBirthday(2,29) && ValidBirthday(12,31) && ValidBirthday(1,1));
     assert(!ValidBirthday(0,1) && !ValidBirthday(13,1) && !ValidBirthday(2,30) && !ValidBirthday(4,31));
     assert(!AcceptBirthday(0,2,29) && !AcceptBirthday(2,2,29) && AcceptBirthday(1,2,29));
+    // 終了時は同じアドレスでも別世代/消滅済みの画面を操作しない。
+    constexpr ActorToken own{0x1234, 0x812};
+    static_assert(SameActor(own, own));
+    static_assert(!SameActor(own, {own.address, own.process + 0x400}));
+    static_assert(!SameActor(own, {0x5678, own.process}));
+    static_assert(!SameActor(own, {}) && !SameActor({}, {}));
+    static_assert(ProcessSlot(0x18) == 0x18 && ProcessSlot(0x418) == 0x218 && ProcessSlot(0x60D) == 0x20D);
+    assert(BirthdayRequest(true, true, true, 2, 49, 0, 79));
+    assert(!BirthdayRequest(false, true, true, 2, 49, 0, 79));
+    assert(!BirthdayRequest(true, false, true, 2, 49, 0, 79));
+    assert(!BirthdayRequest(true, true, false, 2, 49, 0, 79));
+    assert(!BirthdayRequest(true, true, true, 1, 49, 0, 79));
+    assert(!BirthdayRequest(true, true, true, 3, 49, 0, 79));
+    assert(!BirthdayRequest(true, true, true, 2, 54, 0, 79));
+    assert(!BirthdayRequest(true, true, true, 2, 49, 1, 79));
+    assert(!BirthdayRequest(true, true, true, 2, 49, 0, 80));
+    using gohan::game::card::Field;
+    static_assert(ShutdownMode(Field::Town, 1) == 2 && ShutdownMode(Field::Player, 0) == 2);
+    static_assert(ShutdownMode(Field::Birthday, 49) == 50);
+    static_assert(ShutdownMode(Field::Town, 0) == 0 && ShutdownMode(Field::Birthday, 48) == 48);
+    static_assert(ShutdownMode(Field::Dream, 49) == 49 && ShutdownMode(Field::None, 1) == 1);
     std::puts("card register: ok");
 }

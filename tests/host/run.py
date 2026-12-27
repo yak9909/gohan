@@ -174,6 +174,12 @@ def main() -> int:
     run(['tests/host/test_card_register.cpp', 'src/game/card_register.cpp'], 'test_card_register')
     run(['tests/host/test_card_dream.cpp', 'src/game/card_dream.cpp'], 'test_card_dream')
     run(['tests/host/test_card_edit_native.cpp', 'src/game/card_edit.cpp', 'src/game/card_edit_native.cpp'], 'test_card_edit_native')
+    shutdown_exe = build_exe(['tests/host/test_card_shutdown.cpp', 'src/features/passport/passport.cpp',
+                              'src/core/frame.cpp', 'src/game/card_shutdown.cpp'],
+                             'test_card_shutdown', ('tests/host/card_shutdown_fakes', 'src'))
+    executions.append([str(shutdown_exe)])
+    for scenario in ('exit', 'active-exit', 'stale', 'wire-exit'):
+        executions.append([str(shutdown_exe), scenario])
     run(['tests/host/test_map_editor_rules.cpp', 'src/features/map_editor/rules.cpp'], 'test_map_editor_rules')
     run(['tests/host/test_inventory_options.cpp', 'src/game/inventory_options_rules.cpp'], 'test_inventory_options')
     run(['tests/host/test_chat_commands.cpp'], 'test_chat_commands')

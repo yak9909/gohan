@@ -24,15 +24,17 @@ class Editor {
 public:
     void Step(const EditBackend &);
     void Stop(const EditBackend &);
+    // 終了では各入力の実際のBusyを別に排出するので、ここでは進行記録だけ返す。
+    void Reset();
     EditState State() const { return state_; }
 private:
-    void Reset();
     EditState state_ = EditState::Idle;
     Field field_ = Field::None;
     std::uintptr_t owner_ = 0;
 };
 bool EditWire();
 void EditStep(bool blocked);
+void EditRequestStop(); // どのスレッドからでも新規受付と未確定の結果反映を止める。
 bool EditStop(); // ゲームのスレッドから排出を進め、専用窓が残っていなければ true。
 void EditShutdown();
 } // namespace gohan::game::card
