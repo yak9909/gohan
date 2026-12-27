@@ -5,6 +5,7 @@ import json
 import re
 import tomllib
 from . import hhd_resources, hidden_icons
+from .output import primary
 
 
 def validate(data: bytes) -> None:
@@ -34,7 +35,8 @@ def validate(data: bytes) -> None:
 
 def build(root: Path, output: Path | None = None) -> Path:
     root = root.resolve()
-    output = output or root / 'out'
+    config_root = primary(root) if output is None else root
+    output = output or config_root / 'out'
     source = root / 'spec/hidden_items.tsv'
     data = source.read_bytes()
     validate(data)  # 検査が通るまでは出力に触れない。
@@ -47,12 +49,12 @@ def build(root: Path, output: Path | None = None) -> Path:
         'output': destination.relative_to(output).as_posix(),
         'output_sha256': hashlib.sha256(destination.read_bytes()).hexdigest(),
     }]}
-    local = root / 'gohan.local.toml'
+    local = config_root / 'gohan.local.toml'
     config = tomllib.loads(local.read_text(encoding='utf-8-sig')) if local.exists() else {}
     folder = config.get('hidden_icons', {}).get('png_directory')
     arc = output / 'sdmc/luma/plugins/gohan/common/hidden_item_icons.arc'
     if folder:
-        row = hidden_icons.build(data, root / folder, arc)
+        row = hidden_icons.build(data, config_root / folder, arc)
         row['output'] = arc.relative_to(output).as_posix()
         manifest['files'].append(row)
     else:
@@ -61,7 +63,7 @@ def build(root: Path, output: Path | None = None) -> Path:
     common = output / 'sdmc/luma/plugins/gohan/common'
     folder = config.get('hhd', {}).get('resource_directory')
     if folder:
-        for row in hhd_resources.build(root / folder, common):
+        for row in hhd_resources.build(config_root / folder, common):
             row['output'] = (common / row['output']).relative_to(output).as_posix()
             manifest['files'].append(row)
     else:
