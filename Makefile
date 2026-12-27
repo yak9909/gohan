@@ -14,6 +14,14 @@ $(error BUILD は build または build/ 以下にしてください)
 endif
 PYTHON ?= python
 THREEGXTOOL ?= 3gxtool
+# 配布物は本体に集約する。オブジェクトは別の版と混ぜない。
+override OUT := $(shell $(PYTHON) tools/gohan_tools/output.py)
+ifneq ($(.SHELLSTATUS),0)
+$(error 配布先を確認できません)
+endif
+ifneq ($(words $(OUT)),1)
+$(error 配布先には空白を含まないパスを使ってください)
+endif
 # 設定を切り替えても古いオブジェクトを再利用しない。
 OBJDIR := $(BUILD)/plugin-dev$(DEV)-lto$(LTO)
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -marm
@@ -45,7 +53,7 @@ UI_HEADERS := $(GEN)/ui_values.hpp $(GEN)/ui_parts.hpp $(GEN)/ui_atlas.hpp
 UI_CODEGEN := tools/gohan_tools/codegen/ui.py tools/gohan_tools/codegen/ui_shapes.py
 
 .PHONY: all libctrpf clean FORCE host-test
-all: out/gohan.3gx
+all: $(OUT)/gohan.3gx
 
 libctrpf:
 	@$(MAKE) --no-print-directory -C third_party/libctrpf release
@@ -110,11 +118,11 @@ $(OBJDIR)/%.o: %.s Makefile | libctrpf
 	$(CC) $(CPPFLAGS) $(ARCH) -x assembler-with-cpp -MMD -MP -c $< -o $@
 
 # 共通の出力名なので、設定変更・入力の削除も含めてリンクし直す。
-out/gohan.elf: $(OBJECTS) $(LIBRARY) plugin/3gx.ld Makefile FORCE
-	@mkdir -p out $(BUILD)
+$(OUT)/gohan.elf: $(OBJECTS) $(LIBRARY) plugin/3gx.ld Makefile FORCE
+	@mkdir -p $(OUT) $(BUILD)
 	$(CXX) $(LDFLAGS) $(OBJECTS) $(LIBRARY) -L$(CTRULIB)/lib -lctru -lm -o $@
 
-out/gohan.3gx: out/gohan.elf plugin/gohan.plgInfo tools/size_report.py
+$(OUT)/gohan.3gx: $(OUT)/gohan.elf plugin/gohan.plgInfo tools/size_report.py
 	$(THREEGXTOOL) -s $< plugin/gohan.plgInfo $@
 	$(PYTHON) tools/size_report.py $< --size-tool $(PREFIX)size --last $(BUILD)/size_last.json
 
@@ -123,7 +131,10 @@ host-test:
 
 # 削除は既定の生成先に限定する。
 clean:
-	rm -rf build out
+	rm -rf build
+ifeq ($(OUT),out)
+	rm -rf out
+endif
 
 FORCE:
 include third_party/libctrpf/depfix.mk

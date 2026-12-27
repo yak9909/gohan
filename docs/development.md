@@ -71,7 +71,9 @@ make -j4 DEV=1
 
 devkitPro のシェルで設定済みなら `make` だけで作れます。
 先に同梱 CTRPF をソースからビルドし、`src/` 以下のソースを再帰的にコンパイルします。
-出力は `out/gohan.elf` と `out/gohan.3gx`、リンクマップは `build/gohan.map` です。
+配布物の出力先は本体の `out/` です。リンクした作業ツリーからも同じ場所に `gohan.elf` と `gohan.3gx` を生成します。
+`build-sd` は作業中の仕様と本体の `gohan.local.toml` を使い、同じ出力先に SD 資源を作ります。
+ビルドは一度に一つずつ実行してください。作業ツリーごとに `build/` に置く中間ファイルは混用せず、リンクマップは `build/gohan.map` です。
 `make DEV=1` は `GOHAN_DEV` を定義し、状態表示にも開発版と出します。
 `make LTO=1` は LTO を試す設定です。既定では無効で、実機の動作確認は別途必要です。
 設定ごとのオブジェクトは `build/plugin-dev<DEV>-lto<LTO>/` に分けます。
