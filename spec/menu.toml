@@ -216,6 +216,17 @@ range = [0, 0xFFFF]
 step = 1
 
 [[item.item.item]]
+id = "items.drop_flags"
+label = "ドロップフラグ"
+desc = "置くアイテムのフラグを指定します。8000 は埋まった状態、0 はフラグなし、10000 は指定なし（今までどおり）です。スポイトで取ったフラグも入ります。"
+control = "number"
+source = "setting"
+format = "hex"
+default = 0x10000
+range = [0, 0x10000]
+step = 1
+
+[[item.item.item]]
 id = "items.drop_run"
 label = "ドロップする"
 desc = "ホットキーを押している間、「ドロップアイテム」を足元の空いた所に置きます。押し続けると、続けて置きます。屋外で使えます。先にホットキーを決めてください。"
@@ -395,6 +406,15 @@ desc = "天気を変更します。"
 control = "select"
 source = "game"
 options = ["ゲームに任せる", "晴れ", "晴れ（雲あり）", "くもり", "小雨", "雨", "小雪", "雪"]
+
+[[item.item]]
+id = "town.fruit"
+label = "村の特産品"
+desc = "自分の村の特産品を変更します。通信中やセーブ中には変更しません。"
+control = "select"
+source = "game"
+lockable = false
+options = ["リンゴ", "オレンジ", "ナシ", "モモ", "さくらんぼ"]
 
 [[item.item]]
 id = "town.look_up"

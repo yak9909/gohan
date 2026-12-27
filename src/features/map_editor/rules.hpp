@@ -84,7 +84,7 @@ inline constexpr unsigned CategoryWeed = 9, CategoryRock = 10, CategoryWilted = 
 // アイテムの値（上位の旗ごと）から。category と flower はゲームの分類関数の結果。
 Chip Classify(std::uint32_t value, unsigned category, bool flower);
 bool IsEmpty(std::uint32_t value);
-// スポイトで取る値（埋めた印と上位の旗を落とす）。
+// スポイトで取るアイテム番号。上位の旗は別の設定に入れる。
 std::uint16_t PickValue(std::uint32_t value);
 
 // 上画面の印: 盤面のうち、中心から 5×5 の輪郭と中心を除いたマス（村の外は除く）。書いた数を返す（最大 View × View）。

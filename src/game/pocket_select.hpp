@@ -11,7 +11,7 @@ bool Start(Mode mode);
 Mode Now();
 // 印を付けた枠（One）とその品。無ければ負・0。
 int Slot();
-std::uint16_t Item();
+std::uint32_t Item(); // ID と品の旗（包装の枠の旗とは別）
 void Stop(); // 印を消して、普段の操作へ戻す
 // 毎フレーム。画面が閉じ始めた・替わった時に、自分でやめる。
 void Step();

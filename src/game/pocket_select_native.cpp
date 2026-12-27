@@ -25,10 +25,11 @@ void *Control(Screen *s) { return &s->drag_icon_control; }
 void *Window(Screen *s) { return s->item_drag_window; }
 std::uint8_t &Grab(Screen *s) { return static_cast<std::uint8_t *>(Control(s))[GrabAllowed]; }
 bool Waiting(const Screen *s) { return s && s->state_calc_fn == BsMenuItem_WaitInput_Calc_addr && !s->state_calc_adj; }
-std::uint16_t ItemAt(unsigned slot) {
+std::uint32_t ItemAt(unsigned slot) {
     const auto at = reinterpret_cast<Address>(reinterpret_cast<AcnlPlayerInventoryFinanceF010 *(*)()>(Save_GetCurrentPlayer_addr)());
     if (slot >= Marks::Slots || !memory::IsHeapPointer(at)) return EmptyItem;
-    return reinterpret_cast<const AcnlPlayerInventoryFinanceF010 *>(at)->pocket[slot].id & 0x7FFF;
+    const auto &item = reinterpret_cast<const AcnlPlayerInventoryFinanceF010 *>(at)->pocket[slot];
+    return (std::uint32_t(item.flags) << 16) | item.id;
 }
 // 印を付けた枠は、ゲームの選ぶ画面と同じく押せなくなる。
 void Show(unsigned slot, bool on) {
@@ -52,10 +53,10 @@ bool Start(Mode mode) {
 }
 Mode Now() { return marks.Now(); }
 int Slot() { return marks.Now() == Mode::One ? marks.First() : -1; }
-std::uint16_t Item() {
+std::uint32_t Item() {
     const int slot = Slot();
     const auto item = slot < 0 ? EmptyItem : ItemAt(unsigned(slot));
-    return item == EmptyItem ? 0 : item;
+    return SelectedWord(std::uint16_t(item), std::uint16_t(item >> 16));
 }
 void Stop() {
     if (screen && ActivePocketScreen() == screen) {
@@ -76,7 +77,7 @@ int Wait(Screen *s) {
     if (reinterpret_cast<int (*)(void *)>(JustPressed)(control)) {
         const int slot = reinterpret_cast<int (*)(void *)>(PressedIndex)(control);
         const auto before = marks.Mask();
-        if (marks.Press(slot, slot < 0 || slot >= int(Marks::Slots) || ItemAt(unsigned(slot)) == EmptyItem)) {
+        if (marks.Press(slot, slot < 0 || slot >= int(Marks::Slots) || Empty(ItemAt(unsigned(slot))))) {
             const auto changed = unsigned(before ^ marks.Mask());
             for (unsigned i = 0; i < Marks::Slots; ++i) if ((changed >> i & 1) && !marks.Has(i)) Show(i, false);
         }

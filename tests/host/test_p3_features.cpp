@@ -97,6 +97,35 @@ int main() {
         assert(engine.SetFixed(drop, false, 1) && menu::WriteSetting(drop, 0x2000));
         while (menu::TakeNotice(extra)) {}
     }
+    // フラグの指定なしと明示0は別。スポイトとメニューの値変更は同じ設定経路を通る。
+    {
+        const auto flag = id(menu::MenuId::ItemsDropFlags);
+        static menu::s32 applied = 0x10000;
+        constexpr auto binding = GOHAN_ITEM(menu::MenuId::ItemsDropFlags, menu::SettingValue{.applied = [](menu::s32 value) { applied = value; }});
+        assert(engine.Bind(binding));
+        assert(engine.Def(flag).def == 0x10000 && engine.Def(flag).min == 0 && engine.Def(flag).max == 0x10000);
+        assert(menu::ReadSetting(flag, setting) && setting == 0x10000);
+        assert(engine.SetValue(flag, 0x8000));
+        engine.Discard(flag);
+        assert(menu::ReadSetting(flag, setting) && setting == 0x10000 && applied == 0x10000);
+        assert(engine.SetValue(flag, 0) && engine.Commit(flag, 1) && applied == 0);
+        assert(menu::WriteSetting(flag, 0x8000) && applied == 0x8000);
+        assert(!menu::WriteSetting(flag, 0x10001) && applied == 0x8000);
+        assert(menu::ReadSetting(drop, setting) && setting == 0x2000);
+        assert(engine.SetFixed(flag, true, 1));
+        assert(menu::WriteSetting(flag, 0xFFFF) && applied == 0xFFFF);
+        menu::persist::Saved saved;
+        engine.Capture(saved);
+        menu::Engine restored(menu::kMenuItems, menu::kMenuItemCount);
+        assert(restored.Bind(binding));
+        applied = 0x10000;
+        restored.Restore(saved);
+        assert(restored.ReadSetting(flag, setting) && setting == 0xFFFF && applied == 0xFFFF);
+        assert(engine.SetFixed(flag, false, 1));
+        assert(menu::WriteSetting(flag, 0x10000) && applied == 0x10000);
+        menu::Notice extra;
+        while (menu::TakeNotice(extra)) {}
+    }
     assert(!menu::ReadSetting(pocket, setting));
     for (int next : {1, 2, 0}) {
         if (next == 1) {

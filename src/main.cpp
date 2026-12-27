@@ -5,6 +5,7 @@
 #include "features/inventory_options/inventory_options.hpp"
 #include "features/pocket_trash/pocket_trash.hpp"
 #include "features/chat/chat_commands.hpp"
+#include "features/passport/passport.hpp"
 #include "features/drop_item/drop_item.hpp"
 #include "core/trace.hpp"
 #include "game/crash_screen.hpp"
@@ -18,6 +19,7 @@
 #include "features/player/player.hpp"
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
+#include "features/town/fruit.hpp"
 #include "features/radial/radial.hpp"
 #include "features/public_works/public_works.hpp"
 #include "features/map_editor/map_editor.hpp"
@@ -164,11 +166,13 @@ int main() {
     features.Add(gohan::features::room_decorate::Feature());
     features.Add(gohan::features::room_interior::Feature());
     features.Add(gohan::features::chat::Feature());
+    features.Add(gohan::features::passport::Feature());
     features.Add(gohan::features::kanji::Feature());
     features.Add(gohan::features::drop_item::Feature());
     features.Add(gohan::features::player::Feature());
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
+    features.Add(gohan::features::town::fruit::Feature());
     features.Add(gohan::features::public_works::Feature());
     features.Add(gohan::features::map_editor::Feature());
     features.Add(gohan::features::gameplay::Feature());
@@ -181,7 +185,7 @@ int main() {
     features.Add(gohan::features::player_switch::Feature());
     features.Add(gohan::features::pretendo::Feature());
     for (auto bindings : {gohan::features::player::Bindings(), gohan::features::field::Bindings(),
-                          gohan::features::town::Bindings(), gohan::features::gameplay::Bindings(),
+                          gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),
                           gohan::features::drop_method::Bindings(), gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),

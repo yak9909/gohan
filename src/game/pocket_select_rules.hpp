@@ -3,6 +3,10 @@
 
 // 持ち物の画面で、枠に印を付けて選ぶ時の判断。ゲームに触らず、PC で試験する。
 namespace gohan::game::pocket_select {
+constexpr bool Empty(std::uint32_t word) { return (word & 0x7FFF) == 0x7FFE; }
+constexpr std::uint32_t SelectedWord(std::uint16_t id, std::uint16_t flags) {
+    return Empty(id) ? 0u : std::uint32_t(id & 0x7FFF) | (std::uint32_t(flags) << 16);
+}
 enum class Mode : std::uint8_t { Off, One }; // One: 別の枠を押すと印が移る
 class Marks {
   public:

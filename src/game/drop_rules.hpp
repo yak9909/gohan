@@ -1,4 +1,5 @@
 #pragma once
+#include "game/drop.hpp"
 #include "game/look_packets.hpp"
 #include "game/villager_plan.hpp"
 #include <cstdint>
@@ -57,6 +58,14 @@ constexpr bool CanStart(std::uint8_t state) {
 // 空（0x7FFE）を置く時は、演出だけを出して、マスを空にする。置く物の絵を作る種別は、空だとゲームが止まるので、gohan が代わりに終わらせる。
 // 相手のゲームは守れないので、その種別は知らせず、元の物を消した事だけを伝える。
 constexpr bool IsEmpty(const ItemWord &item) { return (item.id & 0x7FFF) == ItemWord{}.id; }
+constexpr ItemWord ApplyFlags(ItemWord item, int flags) {
+    if (FlagsSpecified(flags) && !IsEmpty(item)) item.flags = std::uint16_t(flags);
+    return item;
+}
+// ゲームの品の変換が済んだ後で、元の品を示すポインタに対応する頼みだけを扱う。
+constexpr bool OverrideRequest(bool ready, bool inside, bool same_source, int kind, int flags) {
+    return ready && !inside && same_source && FlagsSpecified(flags) && (kind == 0x0A || kind == 0x0C || kind == 0x10);
+}
 constexpr bool ShowsItem(Method method) {
     switch (method) {
     case Method::Pick: case Method::Foot: case Method::Dig: case Method::Chop: case Method::Shake: return false;
@@ -150,6 +159,7 @@ struct Job {
     Anim anim = Anim::None;
     std::uint8_t room = 0;
     Cell tree{-1, -1};                         // 「木から落とす」の木を出すマス。prepare が決める
+    bool explicit_flags = false; // 頼んだ時点の指定。後で設定が変わっても品に付けた旗を保つ
     Cell Target() const { return method == Method::FromTree ? tree : cell; } // 確定させるマス
 };
 

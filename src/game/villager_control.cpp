@@ -1,6 +1,7 @@
 #include "game/villager_control.hpp"
 #ifdef GOHAN_DEV
 #include "game/clock.hpp"
+#include "game/drop_rules.hpp"
 #include "game/field_items.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
@@ -218,7 +219,7 @@ Rest rests[MaxUnits];
 // 預かった「このマスへ置く」。誰が受け持っているかは、住民の側の仕事を見る。
 struct Plan {
     std::int8_t x, y; // 村のマスは 0〜127
-    std::uint16_t item;
+    std::uint32_t item;
     std::uint8_t tries = 0, wait = 0;
     bool placed = false; // 置いた。演出が済んでマスに物が入るのを待つ
     Cell cell() const { return {x, y}; }
@@ -1272,7 +1273,7 @@ Plan *PlanAt(Cell cell) {
     for (unsigned i = 0; i < plan_count; ++i) if (plans[i].cell() == cell) return &plans[i];
     return nullptr;
 }
-void AddPlan(Cell cell, std::uint16_t item) {
+void AddPlan(Cell cell, std::uint32_t item) {
     plans[plan_count++] = {std::int8_t(cell.x), std::int8_t(cell.y), item};
     PlanWord(cell) |= 1u << (cell.x & 31);
 }
@@ -1314,7 +1315,7 @@ bool GivePlan(Unit &u, const Plan *best = nullptr) {
     if (!plan_count || u.count || u.homing || (target == Target::Near && AnyPlanner())) return false;
     if (!best && !NearPlans(ToCell(&At<const float>(u.actor, ActorPosition)), &best, 1)) return false;
     Job job;
-    job.item = job.show = {best->item, 0};
+    job.item = job.show = UnpackItem(best->item);
     job.kind = PlaceGrow;
     job.want = best->cell();
     job.planned = true;
@@ -1326,9 +1327,9 @@ void PlaceNow(Plan &plan) {
     // 途中でやめた時に残った穴や苗は、置き換える。ほかの人が置いた物は残す。
     const auto *left = ItemAt(plan.cell());
     const auto id = left ? left->id & 0x7FFF : 0;
-    const auto growth = grow_wired ? GrowthFor({plan.item, 0}) : Growth{};
+    const auto growth = grow_wired ? GrowthFor(UnpackItem(plan.item)) : Growth{};
     if (left && (id == HoleItem || (growth.known && id == growth.first.id))) field_items::Put(plan.x, plan.y, plan.item);
-    else field_items::Place(plan.x, plan.y, plan.item);
+    else if (left && (id == ItemWord{}.id)) field_items::Put(plan.x, plan.y, plan.item);
     RemovePlan(plan);
 }
 void SettlePlan(const Job &job, bool placed) {
@@ -1478,6 +1479,7 @@ bool TakeDrop(unsigned slot, bool placing = false) {
         job.kind = PlacePlant;
         job.item = planted;
     }
+    job.item = drop::ApplyFlags(job.item, drop::Flags());
     if (grow_wired && !wrapped) job.growth = GrowthFor(job.item);
     // プレイヤーなら落としたマス。空いていなければ足元から探す。
     int x = 0, y = 0;
@@ -1614,9 +1616,9 @@ Result DropForPlayer(bool on) {
     return Result::Ok;
 }
 bool DroppingForPlayer() { return drop_on; }
-bool PlaceFor(int x, int y, std::uint16_t item) {
+bool PlaceFor(int x, int y, std::uint32_t item) {
     constexpr std::uint16_t MyDesign = 0x9D; // 模様の番号が要るので、住民には置けない
-    if (!drop_on || item == MyDesign || !OnMap({x, y}) || PlanAt({x, y}) || plan_count == MaxPlans || !Outdoors()) return false;
+    if (!drop_on || (item & 0x7FFF) == MyDesign || !OnMap({x, y}) || PlanAt({x, y}) || plan_count == MaxPlans || !Outdoors()) return false;
     if (Candidate any[1]; !plan_count && !Collect(any, 1)) return false;
     AddPlan({x, y}, item);
     return true;

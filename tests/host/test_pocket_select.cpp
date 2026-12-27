@@ -6,6 +6,9 @@
 using namespace gohan::game::pocket_select;
 
 int main() {
+    static_assert(SelectedWord(0xA001, 0x8000) == 0x80002001u);
+    static_assert(SelectedWord(0x2001, 0xFFFF) == 0xFFFF2001u);
+    static_assert(SelectedWord(0xFFFE, 0x8000) == 0);
     Marks m;
     assert(!m.Press(3, false) && m.Mask() == 0); // 選んでいない間は何もしない
     // 1 つ: 印が移る。同じ枠を押しても消えない

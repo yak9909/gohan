@@ -292,13 +292,13 @@ void LiftKeepsUncarried() {
 }
 void ArmedCopyWithA() {
     Fake w; Touch t;
-    w.At(VX + 2, VY + 2) = 0x50;
+    w.At(VX + 2, VY + 2) = 0x80002001u; // 複製でも埋没の旗ごと運ぶ
     SelectCenter(t, w);
     t.RunListAction(0, VX, VY, w); // 複製: 浮かべて待つ
     assert(t.Carrying() == Touch::Carry::CopyArmed && w.sounds.back() == sound::PickUp);
     t.Center(Mode::Select, VX + 1, VY + 1, 3, true, true, w); // 盤面を動かしてから A: その分ずらして置く
     assert(t.Carrying() == Touch::Carry::None && w.sounds.back() == sound::Put);
-    assert(w.At(VX + 2, VY + 2) == 0x50 && w.At(VX + 3, VY + 3) == 0x50); // 元は残る
+    assert(w.At(VX + 2, VY + 2) == 0x80002001u && w.At(VX + 3, VY + 3) == 0x80002001u); // 元は残る
 }
 void ArmedMoveByTouch() {
     Fake w; Touch t;
