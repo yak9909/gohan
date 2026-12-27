@@ -35,6 +35,7 @@
 #include "features/ground_place/ground_place.hpp"
 #include "features/drop_method/drop_method.hpp"
 #include "features/player_switch/player_switch.hpp"
+#include "features/pretendo/pretendo.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "features/day_change/day_change.hpp"
 #include "game/input_hook.hpp"
@@ -178,6 +179,7 @@ int main() {
     features.Add(gohan::features::shizue_skip::Feature());
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
+    features.Add(gohan::features::pretendo::Feature());
     for (auto bindings : {gohan::features::player::Bindings(), gohan::features::field::Bindings(),
                           gohan::features::town::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
@@ -189,7 +191,7 @@ int main() {
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings()}) {
+                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV
