@@ -12,11 +12,11 @@ using villager::PlaceNotice;
 using look_sync::StatePacket;
 
 // 並びは spec/menu.toml の選択肢と同じ。Game は「ふつう」（何も変えない）。
-enum class Method : std::uint8_t { Game, Fall, Bury, Plant, Paste, Pick, Foot, Rock, Dig, Chop, Shake, Count };
+enum class Method : std::uint8_t { Game, Fall, Bury, Plant, Paste, Pick, Foot, Rock, Dig, Chop, Shake, FromTree, Count };
 enum class Anim : std::uint8_t { None, Match, Pick, Pull, ScoopHit, ScoopDig, ScoopGet, AxeHit, AxeBounce, Foot, Shake, Escape, Count };
 enum class Online : std::uint8_t { Effect, Swap, Count };
 
-constexpr std::uint16_t Tree = 0x0026;
+constexpr std::uint16_t Tree = 0x0026, LadenTree = 0x0071; // ふつうの木 / 物が落ちてくる木
 struct MethodInfo {
     std::uint8_t kind; // マスの記録の種別（DropID）
     bool self;         // 記録ができると、演出が勝手に始まって終わる。確定させてはいけない
@@ -37,6 +37,7 @@ constexpr MethodInfo Methods[] = {
     {0x13, false, 0, false, Anim::ScoopDig},        // 穴を掘る
     {0x0E, false, FlagFelled, true, Anim::AxeHit},  // 木を切る: 倒れた後に残る物が、置く物
     {0x09, false, 0, true, Anim::Shake},            // 木をゆする: 揺れ終わると、置く物に替わる
+    {0x21, false, 0, false, Anim::Shake},           // 木から落とす: 置くマスの記録は、落ちてきた品が着くと終わる。確定させるのは、横に出す木の記録
 };
 static_assert(sizeof(Methods) / sizeof(Methods[0]) == unsigned(Method::Count));
 constexpr const MethodInfo &InfoOf(Method method) { return Methods[unsigned(method)]; }
@@ -58,6 +59,16 @@ constexpr bool CanStart(std::uint8_t state) {
 constexpr bool Allowed(Method method, Cell cell) {
     villager::HitCell hits{};
     return method != Method::Chop || villager::FindHits(cell, hits);
+}
+
+// 「木から落とす」の、木の側の記録。手でゆする種別にする（オノの種別は、木の打数の表まで書き替える）。
+constexpr std::uint8_t KindShake = 0x09, FlagDropsItem = 2 << 2;
+constexpr int Reach = 3; // 木から落ちる先は、縦横 3 マスまで
+// 木から見た、落ちる先。0 は「落ちない」。
+constexpr std::uint8_t FallTo(Cell tree, Cell target) {
+    const int dx = target.x - tree.x, dy = target.y - tree.y;
+    if (dx < -Reach || dx > Reach || dy < -Reach || dy > Reach || (!dx && !dy)) return 0;
+    return std::uint8_t((dx + 4) | (dy + 4) << 4);
 }
 
 struct AnimData {
@@ -112,17 +123,25 @@ constexpr PlaceNotice MakeNotice(Method method, ItemWord from, ItemWord to, Item
             std::uint8_t(cell.x), std::uint8_t(cell.y), 0};
 }
 
+constexpr PlaceNotice MakeTreeNotice(ItemWord under, ItemWord show, std::uint8_t flags, std::uint8_t fall, unsigned player, std::uint8_t room, Cell tree) {
+    return {{LadenTree, 0}, under, show, std::uint8_t(KindShake << 2 | (player & 3)), std::uint8_t(villager::StageApply << 2), flags, {fall, 0, 0}, room,
+            std::uint8_t(tree.x), std::uint8_t(tree.y), 0};
+}
+
 struct Job {
     Cell cell;
     ItemWord item;
     Method method = Method::Game;
     Anim anim = Anim::None;
     std::uint8_t room = 0;
+    Cell tree{-1, -1};                         // 「木から落とす」の木を出すマス。prepare が決める
+    Cell Target() const { return method == Method::FromTree ? tree : cell; } // 確定させるマス
 };
 
 // ゲームの側。
 struct Port {
     unsigned (*room_left)();                   // マスの記録の空き
+    bool (*prepare)(Job &);                    // 木を出すマスを決める。今は出せなければ false
     bool (*busy)(Cell);                        // そのマスの記録か鍵がある
     bool (*begin)(const Job &);                // 自分と相手の側に記録を作る
     void (*confirm)(Cell);                     // 自分の側の記録を確定させる
@@ -147,12 +166,14 @@ class Runner {
     static constexpr unsigned Queue = 512, PerFrame = 4, SharedPerFrame = 2;
     static constexpr unsigned Spare = 8;       // マスの記録を、ゲームのために空けておく数
     static constexpr unsigned AfterConfirm = 6; // アニメの確定が過ぎてから、自分で終わる演出を始めるまで
-    static constexpr unsigned ShowTime = 20, TimeLimit = 300, BackLimit = 120, AfterDirt = 4;
+    static constexpr unsigned ShowTime = 20, TimeLimit = 300, BackLimit = 120, AfterDirt = 4, StuckLimit = 300;
     explicit Runner(const Port &port) : port_(port) {}
 
     bool Animating() const { return anim_ != Anim::None; }
     // 今すぐ行う。行えなければ false（何もしていない）。
-    bool Now(const Job &job) {
+    bool Now(const Job &asked) {
+        Job job = asked;
+        if (!port_.prepare(job)) return false;
         if (port_.room_left() <= Spare || port_.busy(job.cell) || Taken(job.cell)) return false;
         const auto &info = InfoOf(job.method);
         Anim anim = Resolve(job.method, job.anim);
@@ -169,9 +190,9 @@ class Runner {
                 const bool started = port_.start(anim, job);
                 if (started) { Release(); Run(anim); }
                 if (info.self) return port_.begin(job);
-                port_.confirm(job.cell);
+                port_.confirm(job.Target());
                 // 自分のいるマスなら、相手の側はこのアニメを抜ける時に確定させる。
-                if (port_.shared() && !(started && Same(port_.own(), job.cell))) port_.tell(job.cell);
+                if (port_.shared() && !(started && Same(port_.own(), job.Target()))) port_.tell(job.Target());
                 return true;
             }
             if (info.self) { // 先に記録を作ると、アニメが飛んでいる途中の品を消してしまう
@@ -179,13 +200,13 @@ class Runner {
             } else {
                 if (!port_.begin(job)) return false;
                 if (port_.start(anim, job)) { Release(); Run(anim); }
-                else { port_.confirm(job.cell); if (port_.shared()) port_.tell(job.cell); }
+                else { port_.confirm(job.Target()); if (port_.shared()) port_.tell(job.Target()); }
                 return true;
             }
         }
         if (!info.self && port_.shared() && port_.online() == Online::Swap) { port_.swap(job); return true; }
         if (!port_.begin(job)) return false;
-        if (!info.self) { port_.confirm(job.cell); if (port_.shared()) port_.tell(job.cell); }
+        if (!info.self) { port_.confirm(job.Target()); if (port_.shared()) port_.tell(job.Target()); }
         return true;
     }
     // 前の品のために、今は使えないマス。
@@ -220,7 +241,12 @@ class Runner {
         const unsigned limit = port_.shared() ? SharedPerFrame : PerFrame;
         for (unsigned i = 0; i < limit && count_; ++i) {
             if (port_.busy(queue_[first_].cell)) { port_.put(Pop()); continue; }
-            if (!Now(queue_[first_])) break;
+            if (!Now(queue_[first_])) {
+                // 木を出す所がいつまでも空かない時などは、演出なしで入れて先へ進む。
+                if (++stuck_ > StuckLimit) { port_.put(Pop()); stuck_ = 0; }
+                break;
+            }
+            stuck_ = 0;
             Pop();
         }
     }
@@ -269,7 +295,7 @@ class Runner {
     const Port &port_;
     Job queue_[Queue]{};
     Job waiting_{};
-    unsigned first_ = 0, count_ = 0, frames_ = 0, confirmed_ = 0, back_frames_ = 0;
+    unsigned first_ = 0, count_ = 0, frames_ = 0, confirmed_ = 0, back_frames_ = 0, stuck_ = 0;
     Anim anim_ = Anim::None;
     bool has_waiting_ = false, menu_ = false;
 };

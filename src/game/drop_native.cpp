@@ -65,6 +65,36 @@ void WatchBury(Cell cell) {
     for (auto &one : buried) if (!one.wait) { one = {cell, 30}; return; }
 }
 
+Cell Own() {
+    unsigned x, y;
+    return player::WorldGrid(x, y) ? Cell{int(x), int(y)} : Cell{-1, -1};
+}
+// 「木から落とす」: 木は足元に出す。足元が置くマスの時は、となりの空いたマスに出す。
+bool Prepare(Job &job) {
+    if (job.method != Method::FromTree) return true;
+    const auto own = Own();
+    for (int i = 0; i < villager::CellsWithin(1); ++i) {
+        const auto tree = villager::Nearby(own, i);
+        std::uint32_t now = ItemWord{}.id;
+        if (!FallTo(tree, job.cell) || Busy(tree) || (job.room == 0 && !field_items::Read(tree.x, tree.y, now))) continue;
+        if (i && (now & 0x7FFF) != ItemWord{}.id) continue;
+        job.tree = tree;
+        return true;
+    }
+    return false;
+}
+// 木の側の記録。終わると、そのマスに元からあった物を書き戻す。確定させると、木が揺れて、show が置くマスへ落ちる。
+void BeginTree(const Job &job, const ItemWord &show, int room) {
+    alignas(4) ItemWord under;
+    if (std::uint32_t now; job.room == 0 && field_items::Read(job.tree.x, job.tree.y, now)) under = ToItem(now);
+    const std::uint8_t flags = FlagDropsItem | (job.cell.x > job.tree.x ? FlagSide : 0);
+    alignas(4) const PlaceNotice notice = MakeTreeNotice(under, show, flags, FallTo(job.tree, job.cell), Self(), std::uint8_t(room), job.tree);
+    if (Shared()) reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
+    else reinterpret_cast<int (*)(int, int, int, int, int)>(Lock)(KindShake, job.tree.x, job.tree.y, room, 1);
+    reinterpret_cast<int (*)(int, int, const ItemWord *, const ItemWord *, const ItemWord *, int, int, int, int, const void *)>(ApplyRecord)(
+        KindShake, int(Self()), &notice.from, &notice.to, &notice.show, job.tree.x, job.tree.y, room, flags, notice.unused);
+}
+
 // 記録は、ホストに頼まずに、自分の側と相手の側へ同じ物を作る。頼むと、マスに木が無いのに木を切る、などが断られる。
 // 相手へは、この後の状態の知らせと同じ道で送るので、順番は入れ替わらない。
 bool Begin(const Job &job) {
@@ -83,6 +113,7 @@ bool Begin(const Job &job) {
     const auto actor = Actor();
     const std::uint8_t flags = info.flags | (info.flags && actor && At<const std::int16_t>(actor, ActorAngle) > 0 ? FlagSide : 0);
     const int room = Room();
+    if (job.method == Method::FromTree) BeginTree(job, show, room);
     if (Shared()) {
         alignas(4) const PlaceNotice notice = MakeNotice(job.method, from, to, show, flags, Self(), std::uint8_t(room), job.cell);
         reinterpret_cast<int (*)(int, unsigned, const void *, unsigned)>(SendPacket)(PacketPlace, Everyone, &notice, sizeof(notice));
@@ -108,15 +139,11 @@ void Detach() {
     auto &current = At<StatePacket>(actor, ActorPacket);
     current.x = current.z = 0;
 }
-Cell Own() {
-    unsigned x, y;
-    return player::WorldGrid(x, y) ? Cell{int(x), int(y)} : Cell{-1, -1};
-}
 bool Start(Anim which, const Job &job) {
     const auto actor = Actor();
     auto *save = player::LocalSave();
     if (!actor || !save) return false;
-    AnimData data{job.cell, InfoOf(job.method).kind, 0, 0, {}};
+    AnimData data{job.Target(), InfoOf(job.method).kind, 0, 0, {}};
     std::memcpy(&data.held, reinterpret_cast<const std::uint8_t *>(save) + SaveHeldTool, sizeof(data.held));
     Detach(); // 「穴から出る」のやり直しなら、前のアニメを抜ける時に、自分のいるマスを確定させない
     std::int16_t at[2];
@@ -161,7 +188,7 @@ void Put(const Job &job) {
 }
 bool PocketsOpen() { return reinterpret_cast<int (*)(unsigned, int)>(MenuKind)(KindPockets, 0) != 0; }
 const Port port{
-    RecordsLeft, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
+    RecordsLeft, Prepare, Busy, Begin, ConfirmAt, Start, Tell, Swap, Put,
     [] { const auto actor = Actor(); return actor ? At<const std::uint8_t>(actor, ActorState) : std::uint8_t(0); },
     [] { const auto actor = Actor(); return actor && (At<const std::uint8_t>(actor, ActorFlags) & 1); },
     [] { if (const auto actor = Actor()) reinterpret_cast<int (*)(std::uintptr_t, int)>(BackToIdle)(actor, 0); },
@@ -256,6 +283,7 @@ bool AtFeet(std::uint16_t item) {
 }
 bool Place(int x, int y, std::uint16_t item) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
+    if (method == Method::FromTree && !FallTo(Own(), {x, y})) return false; // 遠いマス・足元には落とせない
     std::uint32_t value;
     if (Planned(x, y, value)) return true;
     return runner.Add({{x, y}, {item, 0}, method, anim, std::uint8_t(Room())});
