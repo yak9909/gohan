@@ -45,12 +45,18 @@ void Shutdown() {
 void Method(menu::s32 value) { game::drop::SetMethod(value); }
 void Anim(menu::s32 value) { game::drop::SetAnim(value); }
 void Online(menu::s32 value) { game::drop::SetOnline(value); }
+#ifdef GOHAN_DEV
+menu::Result Unlimited(bool on) { game::drop::SetUnlimited(on); return menu::Result::Ok; }
+#endif
 const core::Feature feature{"drop_method", Wire, Shutdown, core::ShutdownStage::GameHooks};
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::ItemsDropRun, menu::Hold{.step = Drop}),
     GOHAN_ITEM(menu::MenuId::ItemsDropMethod, menu::SettingValue{.applied = Method}),
     GOHAN_ITEM(menu::MenuId::ItemsDropAnim, menu::SettingValue{.applied = Anim}),
     GOHAN_ITEM(menu::MenuId::ItemsDropOnline, menu::SettingValue{.applied = Online}),
+#ifdef GOHAN_DEV
+    GOHAN_ITEM(menu::MenuId::DevDropUnlimited, menu::Patch{.set = Unlimited, .is_active = game::drop::Unlimited}),
+#endif
 };
 } // namespace
 const core::Feature &Feature() { return feature; }

@@ -1,5 +1,6 @@
 #include "game/crash_screen.hpp"
 #include "core/crash_report.hpp"
+#include "game/memory_image.hpp"
 #include "game/generated/api.hpp"
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
@@ -56,6 +57,84 @@ bool Save(std::size_t size) {
     FSUSER_CloseArchive(card);
     return ok;
 }
+#ifdef GOHAN_DEV
+// 開発版: メモリを丸ごと残す。デバッガーで止めた時と同じ所を、後から PC で見られる。最新の 1 回分だけを上書きする。
+namespace image = memory_image;
+constexpr const char *ImageFile = "/luma/plugins/gohan/common/crash/memory.bin";
+constexpr std::uint32_t Chunk = 0x100000;
+image::Part parts[image::MaxParts];
+char bounce[16 * 1024]; // そのまま渡せない領域は、ここへ写してから書く
+enum class Kept : std::uint8_t { No, Yes, NoSpace, Failed };
+Kept kept = Kept::No;
+
+bool Put(Handle handle, std::uint64_t offset, const void *data, std::uint32_t size) {
+    u32 written = 0;
+    return R_SUCCEEDED(FSFILE_Write(handle, &written, offset, data, size, 0)) && written == size;
+}
+bool PutPart(Handle handle, const image::Part &part) {
+    for (std::uint32_t done = 0; done < part.size;) {
+        const std::uint32_t size = part.size - done < Chunk ? part.size - done : Chunk;
+        const auto *from = reinterpret_cast<const char *>(part.address + done);
+        if (!Put(handle, part.offset + done, from, size)) {
+            for (std::uint32_t at = 0; at < size; at += sizeof(bounce)) {
+                const std::uint32_t some = size - at < sizeof(bounce) ? size - at : sizeof(bounce);
+                std::memcpy(bounce, from + at, some);
+                if (!Put(handle, part.offset + done + at, bounce, some)) return false;
+            }
+        }
+        done += size;
+    }
+    return true;
+}
+Kept KeepMemory(std::uint32_t &total) {
+    const unsigned count = image::Collect(memory, parts, total);
+    FS_Archive card;
+    if (!count || R_FAILED(FSUSER_OpenArchive(&card, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")))) return Kept::Failed;
+    Kept result = Kept::Failed;
+    FSUSER_DeleteFile(card, fsMakePath(PATH_ASCII, ImageFile)); // 前の回の物。先に消して、空きに数える
+    u64 space = 0;
+    Handle handle = 0;
+    if (R_SUCCEEDED(FSUSER_GetFreeBytes(&space, card)) && space < std::uint64_t(total) + Chunk) result = Kept::NoSpace;
+    else if (R_SUCCEEDED(FSUSER_OpenFile(&handle, card, fsMakePath(PATH_ASCII, ImageFile), FS_OPEN_WRITE | FS_OPEN_CREATE, 0))) {
+        image::Header header{};
+        header.version = 1;
+        header.count = count;
+        header.total = total;
+        std::snprintf(header.record, sizeof(header.record), "%s", std::strrchr(file, '/') + 1);
+        bool ok = R_SUCCEEDED(FSFILE_SetSize(handle, total)) && Put(handle, 0, &header, sizeof(header)) &&
+                  Put(handle, sizeof(header), parts, count * sizeof(parts[0]));
+        for (unsigned i = 0; ok && i < count; ++i) ok = PutPart(handle, parts[i]);
+        std::memcpy(header.magic, image::Magic, sizeof(header.magic));
+        ok = ok && Put(handle, 0, &header, sizeof(header)) && R_SUCCEEDED(FSFILE_Flush(handle));
+        FSFILE_Close(handle);
+        if (ok) result = Kept::Yes;
+        else FSUSER_DeleteFile(card, fsMakePath(PATH_ASCII, ImageFile));
+    }
+    FSUSER_CloseArchive(card);
+    return result;
+}
+void DrawKeeping() {
+    const Color back(24, 26, 34);
+    for (int i = 0; i < 2; ++i) { // 表と裏の両方
+        const Screen &top = OSD::GetTopScreen(), &bottom = OSD::GetBottomScreen();
+        top.DrawRect(0, 0, 400, 240, back);
+        top.DrawSysfont("ゲームが止まりました", 16, 14, Color(255, 110, 110));
+        top.DrawSysfont("メモリをSDカードに保存しています", 16, 60);
+        top.DrawSysfont("終わるまで電源を切らないでください", 16, 80);
+        bottom.DrawRect(0, 0, 320, 240, back);
+        OSD::SwapBuffers();
+    }
+}
+void KeepMemoryToo(core::TextWriter &out) {
+    DrawKeeping();
+    const std::uint64_t from = osGetTime();
+    std::uint32_t total = 0;
+    kept = KeepMemory(total);
+    static constexpr const char *Results[] = {"no", "ok", "no-space", "failed"};
+    out.Append("memory ").Append(Results[unsigned(kept)]).Append(" ").Unsigned(total).Append(" ").Unsigned(std::uint32_t(osGetTime() - from)).Append("\nend\n");
+    saved = Save(out.Size()) || saved;
+}
+#endif
 void Begin(const ERRF_ExceptionInfo &info, const CpuRegisters &regs) {
     fault.kind = info.type <= ERRF_EXCEPTION_VFP ? crash::Kind(info.type) : crash::Kind::Unknown;
     fault.status = info.fsr;
@@ -76,9 +155,13 @@ void Begin(const ERRF_ExceptionInfo &info, const CpuRegisters &regs) {
     core::TextWriter out(text, sizeof(text));
     crash::Write(out, fault, memory, plugin, date, *reinterpret_cast<const std::uint8_t *>(generated::g_CurrentRoomId_addr));
     saved = Save(out.Size());
-    if (!more) return;
-    more(out);
-    saved = Save(out.Size()) || saved;
+    if (more) {
+        more(out);
+        saved = Save(out.Size()) || saved;
+    }
+#ifdef GOHAN_DEV
+    KeepMemoryToo(out);
+#endif
 }
 const char *What() {
     switch (fault.kind) {
@@ -115,6 +198,10 @@ void Draw() {
         top.Draw(std::strrchr(file, '/') + 1, 16, 136, soft, back);
         top.DrawSysfont("次にFTPでつなぐと、PCが受け取ります", 16, 150, soft);
     }
+#ifdef GOHAN_DEV
+    static constexpr const char *Memory[] = {"", "メモリも保存しました", "SDカードの空きが足りず、メモリは保存できませんでした", "メモリは保存できませんでした"};
+    top.DrawSysfont(Memory[unsigned(kept)], 16, 172, kept == Kept::Yes ? soft : red);
+#endif
     top.DrawSysfont("B: HOMEへ    X: 本体を再起動    Y: Lumaの画面", 16, 206);
 
     bottom.DrawRect(0, 0, 320, 240, back);

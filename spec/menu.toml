@@ -714,6 +714,14 @@ dev = true
 
 # SD の gohan/common/models/ にある bcres を、持つ道具・かぶり物・アクセサリーのモデルとして渡す。
 [[item.item]]
+id = "dev.drop_unlimited"
+label = "ドロップを待たせない"
+desc = "マップエディターで広く塗る時に、前の演出が消えるのを待たずに続けます。ゲームが止まる原因を調べる時だけ使ってください。"
+control = "toggle"
+behavior = "state"
+dev = true
+
+[[item.item]]
 id = "dev.item"
 label = "アイテムのモデル"
 desc = "手に持つ物・かぶり物・アクセサリーのモデルを、SDカードのモデルに替えます。"

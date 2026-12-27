@@ -11,6 +11,8 @@ void Step(); // 毎フレーム
 void SetMethod(int value);
 void SetAnim(int value);
 void SetOnline(int value);
+void SetUnlimited(bool on); // 開発用: 置き場の空きを見ずに、続けて行う（止まる原因を調べる時だけ）
+bool Unlimited();
 // ゲームの「落とす」で足元へ置く。次を受け付けられない間・置ける所が無い時は false。
 bool AtFeet(std::uint16_t item);
 // マップエディター: 方法が「ふつう」の時・屋外でない時は false（呼び手がいつもどおり置く）。
