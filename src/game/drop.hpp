@@ -18,5 +18,5 @@ bool AtFeet(std::uint16_t item);
 // マップエディター: 方法が「ふつう」の時・屋外でない時は false（呼び手がいつもどおり置く）。
 bool Place(int x, int y, std::uint16_t item);
 bool Planned(int x, int y, std::uint32_t &value); // 頼んだが、まだマスに入っていない品
-void Forget(int x, int y);                        // マスを直に書き替える・消す前に呼ぶ。待っている物を取り消し、動いている途中の物はすぐ終わらせる
+bool Forget(int x, int y);                        // マスを直に書き替える・消す前に呼ぶ。待っている物を取り消し、動いている途中の物はすぐ終わらせる（終わらせたら true）
 } // namespace gohan::game::drop

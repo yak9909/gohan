@@ -6,6 +6,7 @@
 #include "game/drop.hpp"
 #include "game/field_camera.hpp"
 #include "game/field_items.hpp"
+#include "game/field_share.hpp"
 #include "game/game_sound.hpp"
 #include "game/generated/api.hpp"
 #include "game/item_names.hpp"
@@ -121,10 +122,19 @@ class EditorWorld final : public World {
             if (!no_item_told) { no_item_told = true; Notify("配置するアイテムをメニューかスポイトで選んでください", true); }
             return;
         }
-        if (!PlaceByVillager(x, y, id) && !game::drop::Place(x, y, id)) items::Place(x, y, id);
+        if (PlaceByVillager(x, y, id) || game::drop::Place(x, y, id)) return;
+        if (items::Place(x, y, id)) game::field_share::Placed(x, y, id);
     }
-    void Erase(int x, int y) override { Unplan(x, y); game::drop::Forget(x, y); items::Erase(x, y); }
-    void Put(int x, int y, std::uint32_t value) override { game::drop::Forget(x, y); items::Put(x, y, value); }
+    void Erase(int x, int y) override {
+        Unplan(x, y);
+        const bool moving = game::drop::Forget(x, y);
+        std::uint32_t value;
+        if (items::Read(x, y, value) && items::Erase(x, y)) game::field_share::Erased(x, y, value, moving);
+    }
+    void Put(int x, int y, std::uint32_t value) override {
+        game::drop::Forget(x, y);
+        if (items::Put(x, y, value)) game::field_share::Placed(x, y, value);
+    }
     // スポイト: そのマスの物を配置するアイテムにして、配置モードへ。
     void Pick(int x, int y) override {
         std::uint32_t value;

@@ -144,10 +144,11 @@ struct Budget {
     unsigned particles = 0; // 粒の空き（全部で 512）
     unsigned things = 0;   // マスの物の空き（全部で 550）
     unsigned commands = 0; // 上画面の命令の空き（バイト。1 面 614,400）
+    unsigned trees = 0;    // 揺れる・倒れる木の空き（全部で 20）。足りないと木が出ず、マスの記録だけが残る
 };
 // 半分は、歩く時の土ぼこりや、ほかの人の動きのために残す。
 constexpr bool Enough(const Budget &room) {
-    return room.emitters >= 64 && room.particles >= 256 && room.things >= 100 && room.commands >= 0x96000 / 3;
+    return room.emitters >= 64 && room.particles >= 256 && room.things >= 100 && room.commands >= 0x96000 / 3 && room.trees >= 6;
 }
 
 // ゲームの側。
