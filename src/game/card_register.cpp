@@ -57,13 +57,17 @@ constexpr Address NameOpen = 0x001FE35C, NameClose = 0x001FE3B4;
 constexpr Address NameInit = 0x001FE4F0, NameFinish = 0x001FE7D4, NameWait = 0x001FE7AC;
 constexpr Address NameBufferPtr = 0x0098D068, NameBufferCapacity = 0x0098D06C, NameBuffer = 0x0098D070;
 constexpr Address TextSeed = 0x00958100, TextReady = 0x009580E1, TextResult = 0x00AD0278;
+constexpr Address TextSeedOffset = 0x00AD0260, TextManagerPtr = 0x00958114;
+constexpr Address TextManagerVtable = 0x008FDAB4, SetText = 0x00522638, SetCursor = 0x00522020;
 constexpr Address TextButtonCount = 0x00AD0144, TextLimit = 0x00AD0160;
 constexpr Address TextLabels = 0x00986508, ResetTextLabels = 0x006D1A84;
 constexpr Address DateOpen = 0x006D2304, DateInit = 0x0028B360, DateFinish = 0x0028C46C;
+constexpr Address DateLoad = 0x0028C0CC, DateYearLabel = 0x0028A4C8, DateMonthLabel = 0x0028AABC;
+constexpr Address DateDayLabel = 0x0028A1AC, DateWeekLabel = 0x0028AB7C;
 constexpr Address MakeDate = 0x002FD5E8, AttachBoth = 0x0022C2EC;
 constexpr Address ButtonLabels = 0x00268DA4, ButtonResults = 0x00268CA0, DateBgBusy = 0x0076592C;
 constexpr Address Destroy = 0x0051F4C0;
-constexpr unsigned DateMode = 1596, DateOriginal = 1564, DateMonth = 1580, DateDay = 1584;
+constexpr unsigned DateMode = 1596, DateOriginal = 1564, DateYear = 1576, DateMonth = 1580, DateDay = 1584;
 
 struct Session {
     Field field = Field::None;
@@ -77,13 +81,16 @@ struct Session {
     std::uint8_t month = 0, day = 0;
     std::array<unsigned, 3> labels{};
     Address seed = 0;
+    int seedOffset = -1;
+    Birthday initialDate{0, 0};
     unsigned buttons = 0;
-    bool configured = false;
+    bool configured = false, dateDisplayed = false;
     bool initialized = false, consumed = false, closing = false, abort = false, failed = false;
 };
 Session session;
 core::Signal stopping;
 bool namesReady = false, datesReady = false, openingName = false;
+NameObserver nameStarted = nullptr, nameFinishing = nullptr, nameFinished = nullptr;
 template<class T> T &At(Address p, unsigned off = 0) { return *reinterpret_cast<T *>(p + off); }
 template<class T> bool Load(Address p, T &v) {
     if (!memory::Readable(p, sizeof(T))) return false;
@@ -248,6 +255,8 @@ __attribute__((noinline)) std::uint64_t InitName(Address self) {
     CallbackScope scope;
     auto &hook = HookContext::GetCurrent();
     const auto result = hook.OriginalFunction<std::uint64_t>(self);
+    if (nameStarted && self && memory::Readable(self, 36) && At<Address>(self) == NameVtable &&
+        At<unsigned>(self, 8) == 10) nameStarted(self);
     if (openingName && NameField() && !session.object && self && memory::Readable(self, 36) &&
         At<Address>(self) == NameVtable && At<unsigned>(self, 8) == NameMode()) RememberName(self);
     if (!MatchName(self)) return result;
@@ -255,23 +264,20 @@ __attribute__((noinline)) std::uint64_t InitName(Address self) {
     if (!session.actor.address) session.actor = ReadActor(self, NameVtable, NameProfile);
     if (!session.keyboard.address && At<Address>(self, 32))
         session.keyboard = ReadActor(At<Address>(self, 32), KeyboardVtable, KeyboardProfile);
-    if (stopping.Get()) { session.abort = true; return result; }
+    if (stopping.Get() || !EditingEnabled()) { session.abort = true; return result; }
     if (!OwnStill() || !NativeNameBuffer() || !At<Address>(self, 32)) {
         MarkFailure(); return result;
     }
     const auto &seed = session.field == Field::Town ? session.town.name : session.player.name;
-    // 初期化元も結果先もゲームの固定バッファ。9字欄と17字枠の境界を混同しない。
-    Name initial{};
     const unsigned limit = At<std::uint16_t>(TextLimit);
-    if (limit >= initial.size() || !limit) { MarkFailure(); return result; }
-    for (unsigned i = 0; i < limit && seed[i]; ++i) initial[i] = seed[i];
-    std::memset(reinterpret_cast<void *>(NameBuffer), 0, 34);
-    std::memcpy(reinterpret_cast<void *>(NameBuffer), initial.data(), sizeof(initial));
+    if (!limit || limit >= seed.size()) { MarkFailure(); return result; }
+    const Name initial = InitialName(seed, limit);
     session.seed = At<Address>(TextSeed);
+    session.seedOffset = At<int>(TextSeedOffset);
+    if (!SeedNativeName(initial.data(), limit)) { MarkFailure(); return result; }
     session.buttons = At<unsigned>(TextButtonCount);
     for (unsigned i = 0; i < session.labels.size(); ++i) session.labels[i] = At<unsigned>(TextLabels, 4 * i);
     session.configured = true;
-    At<Address>(TextSeed) = NameBuffer;
     // 登録時の文字種・タイトルのまま、同じキーボードの取消/決定の2ボタン構成を選ぶ。
     reinterpret_cast<void *(*)()>(ResetTextLabels)();
     At<unsigned>(TextLabels) = 76;
@@ -282,7 +288,7 @@ __attribute__((noinline)) std::uint64_t InitName(Address self) {
 }
 
 bool CommitName() {
-    if (stopping.Get() || !OwnStill() || !NativeNameBuffer()) return false;
+    if (stopping.Get() || !EditingEnabled() || !OwnStill() || !NativeNameBuffer()) return false;
     Name input{}, accepted{};
     if (!Load(NameBuffer, input) || !AcceptedName(At<unsigned>(TextResult), input, At<std::uint16_t>(TextLimit), accepted))
         return false;
@@ -290,7 +296,7 @@ bool CommitName() {
     if (!Load(session.owner + PlayerId, playerNow) || playerNow != session.player) return false;
     if (session.field == Field::Player) {
         if (!Writable(session.owner + PlayerId + 2, sizeof(Name)) ||
-            !UpdateName(playerNow, session.player, accepted) || !OwnStill() || stopping.Get()) return false;
+            !UpdateName(playerNow, session.player, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
         std::memcpy(reinterpret_cast<void *>(session.owner + PlayerId + 2), playerNow.name.data(), sizeof(Name));
         return true;
     }
@@ -298,7 +304,7 @@ bool CommitName() {
     if (!Load(session.garden + GardenTownId, townNow) || !Load(session.owner + PlayerTownId, residentNow) ||
         !Writable(session.garden + GardenTownId + 2, sizeof(Name)) ||
         !Writable(session.owner + PlayerTownId + 2, sizeof(Name)) ||
-        !UpdateTown(townNow, residentNow, session.town, session.residentTown, accepted) || !OwnStill() || stopping.Get()) return false;
+        !UpdateTown(townNow, residentNow, session.town, session.residentTown, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
     // 通常登録と同じ2つの欄だけ。住人の識別子・村ID・接尾辞の言語値、他の住人の記録は変更しない。
     std::memcpy(reinterpret_cast<void *>(session.garden + GardenTownId + 2), townNow.name.data(), sizeof(Name));
     std::memcpy(reinterpret_cast<void *>(session.owner + PlayerTownId + 2), residentNow.name.data(), sizeof(Name));
@@ -307,9 +313,16 @@ bool CommitName() {
 __attribute__((noinline)) int FinishName(Address self) {
     CallbackScope scope;
     auto &hook = HookContext::GetCurrent();
-    if (!MatchName(self) || !At<std::uint8_t>(TextReady)) return hook.OriginalFunction<int>(self);
+    if (!MatchName(self) || !At<std::uint8_t>(TextReady)) {
+        const bool observe = self && memory::Readable(self, 36) && At<Address>(self) == NameVtable &&
+            At<unsigned>(self, 8) == 10 && At<std::uint8_t>(TextReady) && nameFinishing && nameFinished;
+        if (observe) nameFinishing(self);
+        const int result = hook.OriginalFunction<int>(self);
+        if (observe) nameFinished(self);
+        return result;
+    }
     // 元のmode0/1は結果を問わず保存してしまう。mode2では保存せず純正子の終了を通る。
-    if (stopping.Get()) session.abort = true;
+    if (stopping.Get() || !EditingEnabled()) session.abort = true;
     if (!session.consumed) {
         const auto result = At<unsigned>(TextResult);
         if (!session.abort && result == 2 && (!session.initialized || !CommitName())) MarkFailure();
@@ -330,17 +343,38 @@ __attribute__((noinline)) void InitDate(Address self, unsigned a2, unsigned a3, 
         !memory::Readable(self, 11852) || At<Address>(self) != DateVtable || At<unsigned>(self, DateMode) != 49 ||
         At<std::uint8_t>(self, 36) != 49) return;
     RememberDate(self);
-    if (stopping.Get()) { session.abort = true; return; }
-    if (!DateListed(self) || !OwnStill() || !ValidBirthday(session.month, session.day)) { MarkFailure(); return; }
+    if (stopping.Get() || !EditingEnabled()) { session.abort = true; return; }
+    if (!DateListed(self) || !OwnStill()) { MarkFailure(); return; }
+    session.initialDate = InitialBirthday({session.month, session.day},
+        {At<std::uint8_t>(self, DateOriginal + 4), At<std::uint8_t>(self, DateOriginal + 5)});
     // モード49の本体ユーザー生日を、住人の現在値で置き換える。直後の純正処理がラベルを作る。
     reinterpret_cast<int (*)(Address, int, int, int, int, int, int, int)>(MakeDate)(
-        self + DateOriginal, 2012, session.month, session.day, 0, 0, 0, 0);
+        self + DateOriginal, 2012, session.initialDate.month, session.initialDate.day, 0, 0, 0, 0);
     // 同じ日付UIの46→47の段で使われる左右の純正ボタンへの再接続。
     reinterpret_cast<void (*)(Address)>(AttachBoth)(self + 10720);
     reinterpret_cast<int (*)(Address, int, int, const char *)>(ButtonLabels)(self + 11640, 76, 79, "SYS_2D_UI");
     reinterpret_cast<int (*)(Address, int, int, int)>(ButtonResults)(self + 11640, 0, 1, 0);
     At<std::uint16_t>(self, 11848) = 11;
     session.initialized = true;
+}
+// 純正ロードの末尾では日付カウンタとラベルが確定する。
+// その後、捕捉済の自己actorだけを同じ純正更新関数で同期させる。
+__attribute__((noinline)) int LoadDate(Address self) {
+    CallbackScope scope;
+    auto &hook = HookContext::GetCurrent();
+    const int result = hook.OriginalFunction<int>(self);
+    if (!MatchDate(self) || !session.initialized || session.dateDisplayed || session.abort || stopping.Get() || !EditingEnabled() || !OwnStill())
+        return result;
+    if (!SameActor(session.actor, ReadActor(self, DateVtable, DateProfile)) || !DateListed(self)) return result;
+    At<unsigned>(self, DateYear) = 2012;
+    At<unsigned>(self, DateMonth) = session.initialDate.month;
+    At<unsigned>(self, DateDay) = session.initialDate.day;
+    reinterpret_cast<int (*)(Address)>(DateYearLabel)(self);
+    reinterpret_cast<int (*)(Address)>(DateMonthLabel)(self);
+    reinterpret_cast<int (*)(Address)>(DateDayLabel)(self);
+    reinterpret_cast<int (*)(Address)>(DateWeekLabel)(self);
+    session.dateDisplayed = true;
+    return result;
 }
 __attribute__((noinline)) int FinishDate(Address self) {
     CallbackScope scope;
@@ -353,7 +387,7 @@ __attribute__((noinline)) int FinishDate(Address self) {
     if (!ready) return hook.OriginalFunction<int>(self);
     const unsigned result = At<std::uint8_t>(g_MenuInputResult_addr);
     NamedId current{};
-    if (stopping.Get()) session.abort = true;
+    if (stopping.Get() || !EditingEnabled()) session.abort = true;
     const bool apply = !session.abort && !session.consumed && session.initialized && OwnStill() &&
         AcceptBirthday(result, At<unsigned>(self, DateMonth), At<unsigned>(self, DateDay)) &&
         Load(session.owner + PlayerId, current) && current == session.player &&
@@ -361,8 +395,8 @@ __attribute__((noinline)) int FinishDate(Address self) {
         At<std::uint8_t>(session.owner, Birth + 1) == session.day;
     session.consumed = true;
     session.closing = true;
-    if (apply && !stopping.Get()) return hook.OriginalFunction<int>(self); // 純正の月日正規化・保存・破棄
-    if (stopping.Get()) session.abort = true;
+    if (apply && !stopping.Get() && EditingEnabled()) return hook.OriginalFunction<int>(self); // 純正の月日正規化・保存・破棄
+    if (stopping.Get() || !EditingEnabled()) session.abort = true;
     if (result == 1 && !session.abort) MarkFailure();
     // 取消・所有者不一致では、49の無条件保存を経由させず、純正のアニメ解除等を実行してから破棄する。
     At<unsigned>(self, DateMode) = 50;
@@ -377,6 +411,7 @@ const HookSpec nameHooks[] = {
 };
 const HookSpec dateHooks[] = {
     {{DateInit, 32, 0xD2A978E9}, Addr(InitDate), HookKind::Mitm},
+    {{DateLoad, 32, 0xF4FC160A}, Addr(LoadDate), HookKind::Mitm},
     {{DateFinish, 32, 0xC51D57E4}, Addr(FinishDate), HookKind::Mitm},
 };
 HookBatch nameBatch(NativeHookBackend(), nameHooks), dateBatch(NativeHookBackend(), dateHooks);
@@ -387,12 +422,15 @@ constexpr CodeCheck common[] = {
 };
 constexpr CodeCheck nameChecks[] = {
     {NameOpen, 32, 0xF2F0D229}, {NameClose, 32, 0xE239ADB6}, {ResetTextLabels, 32, 0x5CC478EF},
-    {NameWait, 32, 0x3FFF4270},
+    {NameWait, 32, 0x3FFF4270}, {0x00522D68, 32, 0x1F48C5E2}, {0x00509594, 32, 0xECAF181B},
+    {SetText, 32, 0x5B0CA056}, {SetCursor, 32, 0x3E2A49B0},
 };
 constexpr CodeCheck dateChecks[] = {
     {DateOpen, 32, 0x086C47FD}, {MakeDate, 32, 0x4D3FD495}, {AttachBoth, 32, 0x4799DFDD},
     {ButtonLabels, 32, 0x2D79A8AC}, {ButtonResults, 32, 0x22066718}, {0x006D10A8, 32, 0x2125EF78},
     {UiAnim_IsFinished_addr, 32, 0x3C4C1D65}, {DateBgBusy, 32, 0x6EE28ED3},
+    {DateYearLabel, 32, 0x2ED352C4}, {DateMonthLabel, 32, 0xABA87176},
+    {DateDayLabel, 32, 0xB1CBB2C9}, {DateWeekLabel, 32, 0xEBC5016D},
 };
 void RestoreNameSettings() {
     Address name = 0, keyboard = 0, list = 0;
@@ -402,7 +440,11 @@ void RestoreNameSettings() {
         (!name || (name == session.object && SameActor(session.actor, ReadActor(name, NameVtable, NameProfile)))) &&
         !SameActor(session.keyboard, ReadActor(session.keyboard.address, KeyboardVtable, KeyboardProfile))) {
         // 自分が設定した値がまだ残る時だけ戻す。他の入力画面の設定を上書きしない。
-        if (Writable(TextSeed, sizeof(Address)) && At<Address>(TextSeed) == NameBuffer) At<Address>(TextSeed) = session.seed;
+        if (Writable(TextSeed, sizeof(Address)) && At<Address>(TextSeed) == NameBuffer) {
+            At<Address>(TextSeed) = session.seed;
+            if (Writable(TextSeedOffset, sizeof(int)) && At<int>(TextSeedOffset) == 0)
+                At<int>(TextSeedOffset) = session.seedOffset;
+        }
         if (Writable(TextButtonCount, sizeof(unsigned)) && At<unsigned>(TextButtonCount) == 1)
             At<unsigned>(TextButtonCount) = session.buttons;
         if (Writable(TextLabels, 3 * sizeof(unsigned)) && At<unsigned>(TextLabels) == 76 && At<unsigned>(TextLabels, 4) == 79)
@@ -466,6 +508,33 @@ void StopNativeSession() {
 }
 } // namespace
 
+bool SeedNativeName(const std::uint16_t *text, unsigned length) {
+    if (!text || length >= 17 || !NativeNameBuffer() || length > At<std::uint16_t>(TextLimit) ||
+        !Writable(TextSeed, sizeof(Address)) || !Writable(TextSeedOffset, sizeof(int))) return false;
+    std::array<std::uint16_t, 17> seed{};
+    unsigned count = 0;
+    for (; count < length && text[count]; ++count) seed[count] = text[count];
+    std::memcpy(reinterpret_cast<void *>(NameBuffer), seed.data(), sizeof(seed));
+    At<Address>(TextSeed) = NameBuffer;
+    // 子のTextManager生成が先行しても、「初期値なし」へ戻らないよう明示する。
+    At<int>(TextSeedOffset) = 0;
+    // 子の生成中に初期文字列がすでに適用された時は、同じTextManagerにも反映する。
+    // 未適用時はラインレイアウトがまだ未初期化なので、純正の後段処理に任せる。
+    Address manager = 0;
+    if (Load(TextManagerPtr, manager) && memory::IsHeapPointer(manager) && Writable(manager, 160) &&
+        At<Address>(manager) == TextManagerVtable && At<Address>(manager, 16) == NameBuffer &&
+        At<unsigned>(manager, 12) == At<std::uint16_t>(TextLimit) &&
+        (At<std::uint8_t>(manager, 150) || At<std::uint8_t>(manager, 152))) {
+        reinterpret_cast<int (*)(Address, const std::uint16_t *, int)>(SetText)(manager, seed.data(), count);
+        reinterpret_cast<int (*)(Address, int, int, int)>(SetCursor)(manager, count, 1, 1);
+    }
+    return true;
+}
+bool SetNameObserver(NameObserver started, NameObserver finishing, NameObserver finished) {
+    if ((started || finishing || finished) && (!namesReady || stopping.Get() || !started || !finishing || !finished)) return false;
+    nameStarted = started; nameFinishing = finishing; nameFinished = finished;
+    return true;
+}
 bool Wire() {
     if (namesReady || datesReady) return !stopping.Get();
     stopping.Set(false);
@@ -479,6 +548,7 @@ void Shutdown() {
     RequestShutdown();
     StopNativeSession();
     // Busyか否かに関わらずnative側へ引き渡して解除する。二重呼出しも安全。
+    nameStarted = nameFinishing = nameFinished = nullptr;
     nameBatch.ShutdownStopped(); dateBatch.ShutdownStopped();
     namesReady = datesReady = false;
 }
@@ -487,7 +557,7 @@ bool Supports(Field field) {
 }
 bool Busy() { return session.field != Field::None; }
 bool Begin(Field field, Address localPlayer) {
-    if (stopping.Get() || !Supports(field) || Busy() || !MenuIdle() || At<Address>(NameObject)) return false;
+    if (stopping.Get() || !EditingEnabled() || !Supports(field) || Busy() || !MenuIdle() || At<Address>(NameObject)) return false;
     const Address garden = At<Address>(g_GardenSaveBasePtr_addr);
     if (!Own(localPlayer, garden)) return false;
     Session next{};
@@ -496,15 +566,15 @@ bool Begin(Field field, Address localPlayer) {
     if (field == Field::Town && (!Load(localPlayer + PlayerTownId, next.residentTown) ||
         !Load(garden + GardenTownId, next.town) || next.town.id != next.residentTown.id)) return false;
     if (field == Field::Birthday && (!Load(localPlayer + Birth, next.month) ||
-        !Load(localPlayer + Birth + 1, next.day) || !ValidBirthday(next.month, next.day))) return false;
+        !Load(localPlayer + Birth + 1, next.day))) return false;
     if (field != Field::Birthday && !NativeNameBuffer()) return false;
-    if (stopping.Get()) return false;
+    if (stopping.Get() || !EditingEnabled()) return false;
     if (field == Field::Birthday) {
         ActorToken existing;
         if (!FindDateActor(existing) || existing.address || !Load(RequestedTitle, next.oldTitle) ||
             !Load(g_MenuInputResult_addr, next.oldMenuResult)) return false;
     }
-    if (stopping.Get()) return false;
+    if (stopping.Get() || !EditingEnabled()) return false;
     session = next;
     if (field == Field::Birthday) {
         if (reinterpret_cast<int (*)(int, int)>(DateOpen)(49, 79)) {
@@ -530,7 +600,7 @@ bool Begin(Field field, Address localPlayer) {
 }
 PollResult Step() {
     if (!Busy()) return PollResult::Failed;
-    if (stopping.Get()) session.abort = true;
+    if (stopping.Get() || !EditingEnabled()) session.abort = true;
     if (!OwnStill() && !session.closing) MarkFailure();
     CancelOwned();
     if (NameField()) {
@@ -565,6 +635,8 @@ PollResult Step() {
 }
 void Abort() { if (Busy()) { session.abort = true; CancelOwned(); } }
 #else
+bool SeedNativeName(const std::uint16_t *, unsigned) { return false; }
+bool SetNameObserver(NameObserver, NameObserver, NameObserver) { return false; }
 bool Wire() { return false; }
 void RequestShutdown() {}
 void Shutdown() {}

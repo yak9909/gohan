@@ -13,6 +13,13 @@ int main() {
     assert(!AcceptedName(2, Name{}, 6, accepted));
     assert(!AcceptedName(2, {1, 2, 3, 4, 5, 6, 7, 8, 9}, 8, accepted));
     assert(!AcceptedName(2, {1, 2, 3, 4, 5, 6, 7, 0, 0}, 6, accepted));
+    // 初期値の終端、未設定、幅上限、変更後の再編集で最新文字列を採用する。
+    assert(InitialName(input, 6) == (Name{input[0], input[1]}));
+    assert(InitialName(Name{}, 6) == Name{});
+    assert(InitialName({1,2,3,4,5,6,7,8,9}, 6) == (Name{1,2,3,4,5,6}));
+    assert(InitialName({1,2,3,4,5,6,7,8,9}, 17) == (Name{1,2,3,4,5,6,7,8}));
+    assert(InitialName(old, 0) == Name{});
+    assert(InitialName(accepted, 6) == accepted);
     const NamedId resident{0x9821, old, 0, 0x81};
     NamedId a = resident;
     assert(UpdateName(a, resident, accepted) && a.name == accepted && a.id == resident.id &&
@@ -27,6 +34,10 @@ int main() {
     assert(!UpdateTown(t,tr,t,tr,old) && t==snapshot);
     assert(ValidBirthday(2,29) && ValidBirthday(12,31) && ValidBirthday(1,1));
     assert(!ValidBirthday(0,1) && !ValidBirthday(13,1) && !ValidBirthday(2,30) && !ValidBirthday(4,31));
+    static_assert(InitialBirthday({2,29}, {1,1}) == Birthday{2,29});
+    static_assert(InitialBirthday({0,0}, {7,12}) == Birthday{7,12});
+    static_assert(InitialBirthday({13,31}, {0,0}) == Birthday{1,1});
+    static_assert(InitialBirthday({12,31}, {7,12}) == Birthday{12,31});
     assert(!AcceptBirthday(0,2,29) && !AcceptBirthday(2,2,29) && AcceptBirthday(1,2,29));
     // 終了時は同じアドレスでも別世代/消滅済みの画面を操作しない。
     constexpr ActorToken own{0x1234, 0x812};

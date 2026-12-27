@@ -37,6 +37,31 @@ int main() {
     assert(!gesture.Step(Field::Town, false, true, all).sound);
     gesture.Step(Field::Town, true, false, all);
     assert(!gesture.Step(Field::Town, false, true, Mask(Field::Player)).sound);
+    // 純正コメントと同じ命令7→全タブ非表示→6→再表示。
+    using C = TabCalc; using P = TabPhase;
+    assert(ReadTabPhase(C::Select, 11, 0x4DF, 0, false, false) == P::Shown);
+    assert(ReadTabPhase(C::Select, 7, 0x4DF, 0, false, false) == P::Hiding);
+    assert(ReadTabPhase(C::AllOut, 11, 0x4DF, 0x84DF, false, true) == P::Hiding);
+    assert(ReadTabPhase(C::Select, 11, 0, 0, false, false) == P::Hidden);
+    assert(ReadTabPhase(C::Select, 6, 0, 0, false, false) == P::Showing);
+    assert(ReadTabPhase(C::TopIn, 11, 0, 0x84DF, true, false) == P::Showing);
+    assert(ReadTabPhase(C::Select, 11, 0x4DF, 0, false, false) == P::Shown);
+    // 純正の移動を待つ。別の命令や別の状態を自分のタブとして扱わない。
+    assert(ReadTabPhase(C::Select, 3, 0, 0, false, false) == P::Invalid);
+    assert(ReadTabPhase(C::Other, 11, 0, 0, false, false) == P::Invalid);
+    assert(ReadTabPhase(C::Select, 11, 0, 0x8000, false, false) == P::Invalid);
+    assert(ReadTabPhase(C::Select, 11, 0x0DF, 0, false, false) == P::Invalid);
+    assert(OwnsTabPhase(P::Shown, false, false));
+    assert(!OwnsTabPhase(P::Hiding, false, false));
+    assert(!OwnsTabPhase(P::Hidden, false, false));
+    assert(OwnsTabPhase(P::Hiding, true, false));
+    assert(OwnsTabPhase(P::Hidden, true, false));
+    assert(!OwnsTabPhase(P::Shown, true, false));
+    assert(!OwnsTabPhase(P::Showing, true, false));
+    assert(OwnsTabPhase(P::Showing, true, true));
+    assert(OwnsTabPhase(P::Shown, true, true));
+    assert(!OwnsTabPhase(P::Hidden, true, true));
+    assert(!OwnsTabPhase(P::Invalid, true, true));
     const auto touch = Feedback(false, 0);
     assert(touch.y == -1.0f && touch.top == 0x0088FFu && touch.bottom == 0x0033FFu);
     const auto first = Feedback(true, 1);

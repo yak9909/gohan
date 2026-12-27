@@ -1,32 +1,12 @@
 #pragma once
+#include <array>
 #include <cstdint>
 
 namespace gohan::game::card::dream {
-inline constexpr std::uint64_t Maximum = 999999999999ULL;
+inline constexpr unsigned Kind = 10, DigitCount = 12;
+inline constexpr std::uint64_t Maximum = 0xFFFFFFFFFFFFULL;
 enum class PollResult { Pending, Finished, Failed };
-// 終了時の読み取り値。カードが開く前の要求、本人の単独画面、終了通知は区別する。
-struct ShutdownImage {
-    bool sameContext = false, empty = false, ownScreen = false;
-    unsigned state = 0, menu = 0, arg = 0;
-    int title = 0;
-};
-constexpr bool CancelQueued(bool childAttached, const ShutdownImage &s) {
-    return !childAttached && s.sameContext && s.empty && s.state == 2 && s.menu == 54 && !s.arg && s.title == -1;
-}
-constexpr bool OwnResult(const ShutdownImage &s) {
-    return s.sameContext && s.state == 1 && s.menu == 54 && !s.arg && s.title == -1 && (s.empty || s.ownScreen);
-}
-constexpr bool RestorePublished(bool finished, const ShutdownImage &s, std::uint64_t shared, unsigned result,
-                                std::uint64_t expected, unsigned expectedResult) {
-    return finished && OwnResult(s) && shared == expected && result == expectedResult;
-}
-constexpr bool CancelOwnOut(bool finished, const ShutdownImage &s, bool outPhase, unsigned result) {
-    return !finished && OwnResult(s) && s.ownScreen && outPhase && result <= 1;
-}
-constexpr bool RestoreOutNumber(unsigned result, std::uint64_t shared, std::uint64_t chosen,
-                                unsigned published, unsigned beforeResult) {
-    return result == 1 && chosen <= Maximum && shared == chosen && published == beforeResult;
-}
+using InputText = std::array<std::uint16_t, DigitCount + 1>;
 struct SavedAddress {
     std::uint64_t raw = 0;
     std::uint8_t flags = 0, legacy = 0;
@@ -34,8 +14,38 @@ struct SavedAddress {
 };
 struct InitialNumber { std::uint64_t value = 0; unsigned digits = 0; };
 constexpr InitialNumber Initial(std::uint64_t number, bool valid) {
-    return valid && number <= Maximum ? InitialNumber{number, 12} : InitialNumber{};
+    return valid && number <= Maximum ? InitialNumber{number, DigitCount} : InitialNumber{};
 }
+constexpr InputText Encode(InitialNumber seed) {
+    InputText text{};
+    if (seed.digits != DigitCount || seed.value > Maximum) return text;
+    for (unsigned i = 0; i < DigitCount; ++i) {
+        const unsigned nibble = (seed.value >> (4 * (DigitCount - i - 1))) & 15u;
+        text[i] = nibble < 10 ? '0' + nibble : 'A' + nibble - 10;
+    }
+    return text;
+}
+// ハイフンは純正UIの飾り。入力バッファは12文字の16進数だけ。
+constexpr bool Decode(const InputText &text, std::uint64_t &number) {
+    if (text[DigitCount]) return false;
+    std::uint64_t sum = 0;
+    for (unsigned i = 0; i < DigitCount; ++i) {
+        const unsigned c = text[i];
+        unsigned nibble = 0;
+        if (c >= '0' && c <= '9') nibble = c - '0';
+        else if (c >= 'A' && c <= 'F') nibble = c - 'A' + 10;
+        else if (c >= 'a' && c <= 'f') nibble = c - 'a' + 10;
+        else return false;
+        sum = (sum << 4) | nibble;
+    }
+    number = sum;
+    return true;
+}
+constexpr bool OwnNotification(bool context, bool noOtherInput, std::uint64_t shared, unsigned result,
+                               std::uint64_t expected, unsigned expectedResult) {
+    return context && noOtherInput && shared == expected && result == expectedResult;
+}
+constexpr bool MayNeutralize(bool sameActor, unsigned mode) { return sameActor && mode == Kind; }
 class InputSession {
   public:
     bool Begin(std::uintptr_t owner, SavedAddress saved, InitialNumber initial) {
@@ -44,13 +54,13 @@ class InputSession {
         return true;
     }
     bool Attach(std::uintptr_t child) {
-        if (!Busy() || !child || child_) return false;
+        if (!Busy() || !child || (child_ && child != child_)) return false;
         child_ = child;
         return true;
     }
-    bool End(std::uintptr_t child, unsigned result, std::uint64_t value) {
+    bool End(std::uintptr_t child, unsigned result, std::uint64_t value, bool matched = true) {
         if (!Busy() || !child || child != child_ || finished_) return false;
-        finished_ = true; valid_ = result <= 1 && (result == 0 || value <= Maximum);
+        finished_ = true; valid_ = result == 0 || (result == 1 && matched && value <= Maximum);
         if (valid_ && result == 1 && !aborted_) { commit_ = true; number_ = value; }
         return true;
     }
@@ -74,15 +84,16 @@ class InputSession {
     std::uint64_t number_ = 0;
     bool aborted_ = false, finished_ = false, valid_ = false, commit_ = false;
 };
-// Wire は起動時。画面の要求・更新・取消はゲームのスレッドから呼ぶ。
 bool Wire();
-// 停止要求は別スレッドからも可。保存の受付を止めるだけで、ゲームの画面は変更しない。
 void RequestShutdown();
-// 呼び手がゲームの実行とこの機能のコールバックを止めた後に呼ぶ。待機せず全フックを外す。
 void Shutdown();
 bool CanBegin(std::uintptr_t localPlayer);
 bool Begin(std::uintptr_t localPlayer);
 PollResult Step();
 void Abort();
 bool Busy();
+// フレーム上の本人カードだけ通常の描画関数を用いて更新・復元する。
+void RefreshDisplay();
+bool RestoreDisplay();
 } // namespace gohan::game::card::dream
+

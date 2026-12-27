@@ -3,6 +3,7 @@
 #include "game/card_dream.hpp"
 #include "game/card_touch.hpp"
 #include "game/card_shutdown.hpp"
+#include "game/card_lifecycle.hpp"
 #include "core/signal.hpp"
 #ifdef __arm__
 #include "game/memory.hpp"
@@ -15,31 +16,31 @@ namespace {
 Editor editor;
 core::Signal stopping;
 bool Stopping() { return stopping.Get(); }
-bool registerReady = false, dreamReady = false, touchReady = false, blocked = false;
+bool registerReady = false, dreamReady = false, touchReady = false, blocked = false, draining = false;
 constexpr unsigned Bit(Field field) { return 1u << static_cast<unsigned>(field); }
 bool RoutesBusy() { return (registerReady && registration::Busy()) || (dreamReady && dream::Busy()); }
 // 画面を受け渡す途中でもセーブ先が同じ本人か毎回照合する。
 bool SameOwner(std::uintptr_t owner) {
-    return !Stopping() && !blocked && owner && clock::Offline() &&
+    return !Stopping() && EditingEnabled() && !blocked && owner && clock::Offline() &&
            reinterpret_cast<std::uintptr_t>(player::LocalSave()) == owner &&
            (editor.State() == EditState::Idle || touch::Healthy());
 }
 Field Select(std::uintptr_t &owner) {
-    if (Stopping() || blocked || RoutesBusy()) return Field::None;
+    if (Stopping() || !EditingEnabled() || blocked || RoutesBusy()) return Field::None;
     return touch::TakeSelection(owner);
 }
 bool Available(Field field, std::uintptr_t owner) {
-    if (Stopping() || RoutesBusy()) return false;
+    if (Stopping() || !EditingEnabled() || RoutesBusy()) return false;
     if (field == Field::Dream) return dreamReady && dream::CanBegin(owner);
     return registerReady && registration::Supports(field);
 }
-bool Close() { return !Stopping() && touch::BeginClose(); }
+bool Close() { return !Stopping() && EditingEnabled() && touch::BeginClose(); }
 EditPoll Closed() {
     if (touch::Closed()) return EditPoll::Finished;
     return touch::Healthy() ? EditPoll::Pending : EditPoll::Failed;
 }
 bool OpenInput(Field field, std::uintptr_t owner) {
-    return !Stopping() && (field == Field::Dream ? dream::Begin(owner) : registration::Begin(field, owner));
+    return !Stopping() && EditingEnabled() && (field == Field::Dream ? dream::Begin(owner) : registration::Begin(field, owner));
 }
 template<class T> EditPoll Convert(T result) {
     switch (result) {
@@ -53,7 +54,7 @@ EditPoll Poll(Field field) {
     return field == Field::Dream ? Convert(dream::Step()) : Convert(registration::Step());
 }
 EditPoll OpenCard() {
-    if (Stopping()) return EditPoll::Failed;
+    if (Stopping() || !EditingEnabled()) return EditPoll::Failed;
     if (RoutesBusy()) return EditPoll::Pending;
     if (touch::BeginReturn()) return EditPoll::Finished;
     return touch::Healthy() ? EditPoll::Pending : EditPoll::Failed;
@@ -73,6 +74,8 @@ void DrainInputs() {
 }
 } // namespace
 bool EditWire() {
+    editingRequested.Set(false); editingActive.Set(false); editingCancel.Set(false); editingStopped.Set(false);
+    draining = false;
     stopping.Set(false);
     editor.Reset();
     registerReady = registration::Wire();
@@ -87,16 +90,46 @@ bool EditWire() {
     touch::SetAvailable(mask);
     return true;
 }
+bool EditSetEnabled(bool enabled) {
+    if (enabled && Stopping()) return false;
+    if (!enabled) editingCancel.Set(); // 一瞬のOFFも次のフレームに伝える。
+    editingRequested.Set(enabled);
+    return true;
+}
+bool EditEnabledRequested() { return !Stopping() && editingRequested.Get(); }
 void EditStep(bool inputBlocked) {
     if (!touchReady || Stopping()) return;
     blocked = inputBlocked;
+    if (editingCancel.Get() || !editingRequested.Get()) {
+        // 初期OFFでは所有した演出も画面もないので何もしない。
+        if (editingActive.Take()) draining = true;
+        editingCancel.Take(); // 受付を止めてからラッチを消す。
+    }
+    if (draining) {
+        // 永久停止と違いフックは維持。実際に所有された入力とタブを通常の取消で返す。
+        editor.Reset();
+        if (registerReady && registration::Busy()) registration::Abort();
+        if (dreamReady && dream::Busy()) dream::Abort();
+        DrainInputs();
+        touch::Abort();
+        const bool displayRestored = !dreamReady || dream::RestoreDisplay();
+        draining = RoutesBusy() || touch::Busy() || !displayRestored;
+        if (draining) return;
+    }
+    if (!editingRequested.Get() || editingCancel.Get() || Stopping()) return;
+    editingActive.Set();
+    if (!EditingEnabled()) return;
     if (blocked && editor.State() == EditState::Idle) touch::Abort();
     // 取消で所有者を失った場合も、開始した子の後始末だけは継続する。
     if (editor.State() != EditState::Input) DrainInputs();
+    if (dreamReady && !blocked && editor.State() == EditState::Idle && !RoutesBusy()) dream::RefreshDisplay();
     editor.Step(backend);
 }
 void EditRequestStop() {
     if (!stopping.RaiseOnce()) return;
+    editingStopped.Set();
+    EditSetEnabled(false);
+    editingActive.Set(false);
     registration::RequestShutdown();
     dream::RequestShutdown();
     touch::RequestShutdown();
@@ -108,8 +141,9 @@ bool EditStop() {
     if (registerReady && registration::Busy()) registration::Abort();
     if (dreamReady && dream::Busy()) dream::Abort();
     if (touchReady) touch::Abort();
+    const bool displayRestored = !dreamReady || dream::RestoreDisplay();
     DrainInputs();
-    return !RoutesBusy() && (!touchReady || !touch::Busy());
+    return !RoutesBusy() && (!touchReady || !touch::Busy()) && displayRestored;
 }
 void EditShutdown() {
     EditRequestStop();
@@ -122,6 +156,6 @@ void EditShutdown() {
     if (registerReady) registration::Shutdown();
     if (touchReady) touch::Shutdown();
     touchReady = dreamReady = registerReady = false;
-    blocked = false;
+    blocked = draining = false;
 }
 } // namespace gohan::game::card

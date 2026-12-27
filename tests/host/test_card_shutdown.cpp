@@ -14,13 +14,14 @@
 using namespace gohan;
 namespace {
 bool routeReady = true, installed = false, stopping = false, frames = false, paused = false;
+bool requested = false;
 bool refuseDrain = false, forced = false, callbackObserved = false, exitOnWire = false;
 unsigned wires = 0, requests = 0, stops = 0, steps = 0, drainSteps = 0, waits = 0, pauseCalls = 0;
 unsigned drainAfter = 3, finishes = 0, locks = 0, unlocks = 0, lockWaits = 0, clearAfter = 0, finishCalls = 0;
 void Reset() {
     assert(!installed);
     core::frame::Global().Reset();
-    routeReady = true; installed = stopping = frames = paused = refuseDrain = forced = false;
+    routeReady = true; installed = stopping = frames = paused = refuseDrain = forced = requested = false;
     wires = requests = stops = steps = drainSteps = waits = pauseCalls = 0;
     drainAfter = 3; finishes = locks = unlocks = lockWaits = clearAfter = finishCalls = 0; callbackObserved = exitOnWire = false;
 }
@@ -63,11 +64,16 @@ bool FinishStopped(void (*finish)()) {
     return FinishStoppedWith(stopBackend, finish);
 }
 bool EditWire() {
-    ++wires; installed = routeReady; stopping = false;
+    ++wires; installed = routeReady; stopping = requested = false;
     if (exitOnWire) features::passport::StopForExit();
     return routeReady;
 }
-void EditRequestStop() { if (stopping) return; stopping = true; ++requests; }
+bool EditSetEnabled(bool enabled) {
+    if (stopping) return false;
+    requested = enabled; return true;
+}
+bool EditEnabledRequested() { return requested && !stopping; }
+void EditRequestStop() { if (stopping) return; stopping = true; requested = false; ++requests; }
 void EditStep(bool) { assert(installed && !stopping); ++steps; }
 bool EditStop() { assert(installed && stopping); ++drainSteps; return !refuseDrain && drainSteps >= drainAfter; }
 void EditShutdown() {
@@ -106,6 +112,23 @@ void StopBoundary() {
     Reset(); paused = true; callbackObserved = true;
     assert(!FinishStoppedWith(stopBackend, FinishOnce));
     assert(paused && !locks && !unlocks && !lockWaits && finishCalls == 1);
+}
+void ToggleEntry() {
+    Reset();
+    const auto &feature = features::passport::Feature();
+    const auto bindings = features::passport::Bindings();
+    assert(bindings.size() == 1);
+    const auto &patch = bindings[0].patch;
+    assert(bindings[0].behavior == menu::Behavior::State);
+    assert(patch.set(true) == menu::Result::NotReady && !patch.is_active());
+    assert(feature.Wire() && !patch.is_active());
+    assert(patch.set(true) == menu::Result::Ok && patch.is_active());
+    assert(patch.set(false) == menu::Result::Ok && !patch.is_active());
+    assert(!stopping && requests == 0);
+    assert(patch.set(true) == menu::Result::Ok && patch.is_active());
+    feature.Shutdown();
+    assert(!patch.is_active() && patch.set(true) == menu::Result::NotReady && !requested);
+    AssertRemoved();
 }
 void Run(bool dispatchFrames, bool noDrain) {
     Reset(); frames = dispatchFrames; refuseDrain = noDrain;
@@ -182,6 +205,7 @@ int main(int argc, char **argv) {
         else return 2;
     } else {
         StopBoundary();
+        ToggleEntry();
         Run(true, false); // 普通のフレーム排出。
         Run(false, false); // 入力のままフレームが一度も進まない。
         Run(true, true); // フレームありだが終了条件を満たさない窓。

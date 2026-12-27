@@ -24,6 +24,20 @@ struct Ink { float y; std::uint32_t top, bottom; };
 // ゲームの文字選択窓の押下・決定の位置と色を、対象の文字の元の位置に対して使う。
 Ink Feedback(bool deciding, unsigned frame);
 
+// 純正コメント入力と同じタブ命令の待機・可視状態を区別する。
+enum class TabCalc { Select, AllOut, TopIn, Other };
+enum class TabPhase { Shown, Hiding, Hidden, Showing, Invalid };
+TabPhase ReadTabPhase(TabCalc calc, unsigned command, unsigned shown, unsigned moving,
+                      bool entering, bool leaving);
+// 発行した命令の進捗だけを所有し、ゲーム自身の別のタブ遷移を追いかけない。
+constexpr bool OwnsTabPhase(TabPhase phase, bool hideIssued, bool showIssued) {
+    switch (phase) {
+    case TabPhase::Shown: return !hideIssued || showIssued;
+    case TabPhase::Hiding: case TabPhase::Hidden: return hideIssued && !showIssued;
+    case TabPhase::Showing: return showIssued;
+    default: return false;
+    }
+}
 bool Wire();
 void RequestShutdown(); // atomicの受付停止だけ。
 void Shutdown(); // 停止済みゲームの最終解除。
@@ -37,6 +51,6 @@ bool Closed();
 // 専用入力が終了した後、空になるまで再試行できる。
 bool BeginReturn();
 bool Returned();
-// 開く前は捕捉・演出だけ取り消す。退場後は自分の空いたタブだけ普通に閉じる。
+// 開く前は捕捉・演出だけ取り消す。退場後は所有中のカード/タブの復帰を進める。
 void Abort();
 } // namespace gohan::game::card::touch

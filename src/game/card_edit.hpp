@@ -33,6 +33,8 @@ private:
     std::uintptr_t owner_ = 0;
 };
 bool EditWire();
+bool EditSetEnabled(bool enabled); // メニューから希望を公開。OFFは未確定保存も直ちに止める。
+bool EditEnabledRequested(); // 排出中の再ONもメニューに反映する。
 void EditStep(bool blocked);
 void EditRequestStop(); // どのスレッドからでも新規受付と未確定の結果反映を止める。
 bool EditStop(); // ゲームのスレッドから排出を進め、専用窓が残っていなければ true。

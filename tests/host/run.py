@@ -178,7 +178,7 @@ def main() -> int:
     run(['tests/host/test_card_edit_native.cpp', 'src/game/card_edit.cpp', 'src/game/card_edit_native.cpp'], 'test_card_edit_native')
     shutdown_exe = build_exe(['tests/host/test_card_shutdown.cpp', 'src/features/passport/passport.cpp',
                               'src/core/frame.cpp', 'src/game/card_shutdown.cpp'],
-                             'test_card_shutdown', ('tests/host/card_shutdown_fakes', 'src'))
+                             'test_card_shutdown', ('tests/host/card_shutdown_fakes', 'src', 'build/gen'))
     executions.append([str(shutdown_exe)])
     for scenario in ('exit', 'active-exit', 'stale', 'wire-exit'):
         executions.append([str(shutdown_exe), scenario])

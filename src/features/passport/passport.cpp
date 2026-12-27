@@ -7,6 +7,7 @@
 #include "game/bottom_screen.hpp"
 #include "ui/lease/bottom_screen_lease.hpp"
 #include "ui/native_panel_input.hpp"
+#include "menu_ids.hpp"
 #include <CTRPluginFramework.hpp>
 
 
@@ -79,9 +80,18 @@ void Shutdown() {
     for (unsigned n = 0; n < 300 && !drained.Get() && !exiting.Get() && wired.Get(); ++n) game::BottomScreenWait(17);
     Finalize();
 }
+menu::Result SetEnabled(bool enabled) {
+    if (!wired.Get() || stopping.Get() || exiting.Get()) return menu::Result::NotReady;
+    return game::card::EditSetEnabled(enabled) ? menu::Result::Ok : menu::Result::NotReady;
+}
+bool IsEnabled() { return wired.Get() && !stopping.Get() && game::card::EditEnabledRequested(); }
+const menu::Bound bindings[] = {
+    GOHAN_ITEM(menu::MenuId::PlayerPassportEdit, menu::Patch{.set = SetEnabled, .is_active = IsEnabled}),
+};
 const core::Feature feature{"passport.edit", Wire, Shutdown, core::ShutdownStage::GameHooks};
 } // namespace
 const core::Feature &Feature() { return feature; }
+std::span<const menu::Bound> Bindings() { return bindings; }
 void StopForExit() {
     exiting.Set();
     // 終了通知で wrapper を外す前に、ゲームフレームを待たずにソパカの終了境界を通す。

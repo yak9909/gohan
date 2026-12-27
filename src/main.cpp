@@ -185,7 +185,7 @@ int main() {
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
     features.Add(gohan::features::pretendo::Feature());
-    for (auto bindings : {gohan::features::player::Bindings(), gohan::features::field::Bindings(),
+    for (auto bindings : {gohan::features::player::Bindings(), gohan::features::passport::Bindings(), gohan::features::field::Bindings(),
                           gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),

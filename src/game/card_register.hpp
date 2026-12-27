@@ -13,6 +13,12 @@ struct NamedId {
     bool operator==(const NamedId &) const = default;
 };
 static_assert(sizeof(NamedId) == 22);
+// 純正の文字数上限と保存欄の終端に従い、余剰の古い文字を初期値に含めない。
+constexpr Name InitialName(const Name &source, unsigned limit) {
+    Name seed{};
+    for (unsigned i = 0; i < limit && i + 1 < seed.size() && source[i]; ++i) seed[i] = source[i];
+    return seed;
+}
 bool AcceptedName(unsigned result, const Name &input, unsigned limit, Name &out);
 bool UpdateName(NamedId &current, const NamedId &original, const Name &accepted);
 bool UpdateTown(NamedId &town, NamedId &residentTown, const NamedId &originalTown,
@@ -20,6 +26,14 @@ bool UpdateTown(NamedId &town, NamedId &residentTown, const NamedId &originalTow
 constexpr bool ValidBirthday(unsigned month, unsigned day) {
     constexpr unsigned days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+}
+struct Birthday {
+    unsigned month, day;
+    constexpr bool operator==(const Birthday &) const = default;
+};
+constexpr Birthday InitialBirthday(Birthday current, Birthday nativeDefault) {
+    if (ValidBirthday(current.month, current.day)) return current;
+    return ValidBirthday(nativeDefault.month, nativeDefault.day) ? nativeDefault : Birthday{1, 1};
 }
 constexpr bool AcceptBirthday(unsigned result, unsigned month, unsigned day) {
     return result == 1 && ValidBirthday(month, day);
@@ -47,6 +61,11 @@ constexpr unsigned ShutdownMode(Field field, unsigned mode) {
     return field == Field::Birthday && mode == 49 ? 50 : mode;
 }
 enum class PollResult { Pending, Finished, Failed };
+// 名前入力の mode10 は夢入力とフックを共有。所有判定は observer 側でも行う。
+using NameObserver = void (*)(std::uintptr_t);
+bool SetNameObserver(NameObserver started, NameObserver finishing, NameObserver finished);
+// 純正の出力枠を初期値として設定。値はコピーし、呼出元へのポインタは残さない。
+bool SeedNativeName(const std::uint16_t *text, unsigned length);
 bool Wire();
 // ゲーム外スレッドから通知する。画面やsessionを変更しない。
 void RequestShutdown();

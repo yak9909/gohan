@@ -12,7 +12,8 @@ int main() {
     static_assert(TextField("S_nmb_00") == Field::Dream);
     static_assert(TextField("T_rgstrtion_00") == Field::None);
     static_assert(Route(Field::Town).mode == 1 && Route(Field::Player).mode == 0);
-    static_assert(Route(Field::Birthday).mode == 49 && Route(Field::Dream).mode == 54);
+    static_assert(Route(Field::Birthday).mode == 49 && Route(Field::Dream).mode == 10);
+    static_assert(Route(Field::Dream).kind == InputKind::Name);
     const Identity own{1, 2, 2, true, true, true};
     Identity other = own; other.displayedPlayer = 3;
     Identity online = own; online.offline = false;

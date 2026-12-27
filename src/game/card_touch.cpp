@@ -59,6 +59,22 @@ Ink Feedback(bool deciding, unsigned frame) {
         Rgb(Curve(0,10,frame),Curve(230,80,frame),120)};
 }
 
+TabPhase ReadTabPhase(TabCalc calc, unsigned command, unsigned shown, unsigned moving,
+                      bool entering, bool leaving) {
+    constexpr unsigned buttons = 0x7FF, closeButton = 0x400, animating = 0x8000;
+    if (calc == TabCalc::Other) return TabPhase::Invalid;
+    if (command == 7 && calc == TabCalc::Select && !entering && !leaving && !(moving & animating))
+        return TabPhase::Hiding;
+    if (command == 6 && calc == TabCalc::Select && !entering && !leaving && !(moving & animating))
+        return TabPhase::Showing;
+    if (command != 11) return TabPhase::Invalid;
+    if (calc == TabCalc::AllOut && !entering) return TabPhase::Hiding;
+    if (calc == TabCalc::TopIn && !leaving) return TabPhase::Showing;
+    if (calc != TabCalc::Select || entering || leaving || (moving & animating)) return TabPhase::Invalid;
+    if (!(shown & buttons)) return TabPhase::Hidden;
+    if (shown & closeButton) return TabPhase::Shown;
+    return TabPhase::Invalid;
+}
 #ifdef __arm__
 namespace {
 using namespace generated;
@@ -71,6 +87,8 @@ constexpr Address PassportVtable = 0x008E91EC, PopulatePage = 0x0025C244, Passpo
 constexpr unsigned PassportBytes = 41824, ProfilePanel = 2084, ProfileLayout = 3260;
 constexpr unsigned PassportMenu = 3, PassportProfile = 549, ProfilePage = 2, PassportTab = 3;
 constexpr unsigned TabBytes = 6582, ManagerBytes = 521, MaxWait = 240;
+constexpr Address TabAllOut = 0x006D6A98, TabTopIn = 0x006D61E8, TabConsume = 0x006D3F04;
+constexpr unsigned TabHide = 7, TabShow = 6;
 constexpr unsigned MenuFieldHidden = MenuFlags_MapOutDone;
 constexpr std::uint32_t SoundTouch = 0x01000398;
 constexpr const char *TextPanes[] = {"T_vill_00", "T_plyr_00", "T_brth_00", "T_dream_00", "S_dream_00", "T_nmb_00", "S_nmb_00"};
@@ -83,18 +101,26 @@ bool EmptyMenu() { return CALL(Menu_IsIdleAndEmpty)(); }
 bool Keyboard() { return At<Address>(g_BsSkb_addr) != 0; }
 
 struct TabImage { Address manager = 0, tab = 0; };
-TabImage NativeTab() {
+TabImage ReadOwnedTab() {
     const auto mgr = At<Address>(g_BsMenuMgr_addr);
     if (!Live(mgr, ManagerBytes)) return {};
     const auto tab = At<Address>(mgr, 480);
     if (!Live(tab, TabBytes) || At<Address>(mgr, 484) || At<Address>(mgr, 488) || At<Address>(mgr, 492)) return {};
-    if (At<unsigned char>(g_BsMenuTabCommand_addr) != 11 || At<unsigned char>(g_BsMenuMapCommand_addr) != 2 ||
-        At<unsigned char>(g_BsMenuSubscreenCommand_addr) != 2 || At<Address>(tab, 32) != BsMenuTab_TabSelectUpdate_addr ||
-        At<Address>(tab, 36) || At<unsigned char>(tab, 6427) != PassportTab ||
-        At<unsigned char>(tab, 6419) || At<unsigned char>(tab, 6420) ||
-        !(At<std::uint16_t>(tab, 6578) & 0x400) || (At<std::uint16_t>(tab, 6580) & 0x8000) ||
-        !(Flags() & MenuFieldHidden)) return {};
+    if (At<unsigned char>(g_BsMenuMapCommand_addr) != 2 || At<unsigned char>(g_BsMenuSubscreenCommand_addr) != 2 ||
+        At<Address>(tab, 36) || At<unsigned char>(tab, 6427) != PassportTab || !(Flags() & MenuFieldHidden)) return {};
     return {mgr, tab};
+}
+TabPhase PhaseOf(TabImage tab) {
+    if (!tab.tab) return TabPhase::Invalid;
+    const auto calc = At<Address>(tab.tab, 32);
+    const auto kind = calc == BsMenuTab_TabSelectUpdate_addr ? TabCalc::Select :
+        calc == TabAllOut ? TabCalc::AllOut : calc == TabTopIn ? TabCalc::TopIn : TabCalc::Other;
+    return ReadTabPhase(kind, At<unsigned char>(g_BsMenuTabCommand_addr), At<std::uint16_t>(tab.tab, 6578),
+        At<std::uint16_t>(tab.tab, 6580), At<unsigned char>(tab.tab, 6419), At<unsigned char>(tab.tab, 6420));
+}
+TabImage NativeTab() {
+    const auto tab = ReadOwnedTab();
+    return PhaseOf(tab) == TabPhase::Shown ? tab : TabImage{};
 }
 Address NativeOwner(unsigned &room) {
     if (!clock::Offline()) return 0;
@@ -191,7 +217,8 @@ NwLytTextBox *FindText(SsysMaLayoutNode *layout, unsigned i) {
 }
 void ClearVisual() {
     if (!visual.card) return;
-    if (ActiveCard() == visual.card) if (auto *layout = Layout(visual.card, false)) {
+    if (visual.stamp.Valid() && visual.stamp == Stamp() && ActiveCard() == visual.card)
+    if (auto *layout = Layout(visual.card, false); layout && layout->root == visual.root) {
         for (unsigned i = 0; i < visual.texts.size(); ++i) {
             const auto &s = visual.texts[i];
             if (s.box && FindText(layout, i) == s.box) {
@@ -234,29 +261,69 @@ void Paint(Address card, const GestureOutput &out) {
     CALL(vc_ACSYSTEM_DATA2)(layout);
 }
 
-enum class Stage { Idle, Selected, Closing, Input, Returning, Drain };
+enum class Stage { Idle, Selected, Closing, Input, Returning };
 Stage stage = Stage::Idle;
 CardImage saved;
 RawStamp savedStamp;
 Gesture gesture;
 unsigned available = 0, wait = 0;
-bool ready = false, failed = false;
+bool ready = false, failed = false, hideIssued = false, showIssued = false, draining = false;
 Address created = 0, sampledCard = 0, sampledOwner = 0;
 void Reset() {
-    ClearVisual(); gesture.Reset(); stage = Stage::Idle; saved = {}; savedStamp = {}; wait = 0; failed = false; created = sampledCard = sampledOwner = 0;
+    ClearVisual(); gesture.Reset(); stage = Stage::Idle; saved = {}; savedStamp = {}; wait = 0;
+    failed = hideIssued = showIssued = draining = false; created = sampledCard = sampledOwner = 0;
 }
 bool SameTab() {
-    const auto tab = NativeTab();
+    const auto tab = ReadOwnedTab();
     unsigned room = 0;
-    return saved.id.localPlayer && tab.tab && tab.tab == saved.tab.tab && tab.manager == saved.tab.manager &&
-        NativeOwner(room) == saved.id.localPlayer && room == saved.room;
+    if (!saved.id.localPlayer || !tab.tab || tab.tab != saved.tab.tab || tab.manager != saved.tab.manager ||
+        !savedStamp.Valid() || !(savedStamp == Stamp()) || NativeOwner(room) != saved.id.localPlayer || room != saved.room)
+        return false;
+    return OwnsTabPhase(PhaseOf(tab), hideIssued, showIssued);
+}
+bool EmptyForCard() {
+    return !ActiveCard() && EmptyMenu() && !Keyboard() && !At<unsigned char>(saved.tab.manager, 510) &&
+        !(Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested));
+}
+bool RestoreTabs() {
+    const auto phase = PhaseOf(saved.tab);
+    if (phase == TabPhase::Shown) return true;
+    if (phase == TabPhase::Hidden && !showIssued && created && ActiveCard() == created && CardType(created) && OwnList(created)) {
+        // 純正コメントは本人カードのページ生成に成功してから上のタブを出す。
+        At<unsigned char>(g_BsMenuTabCommand_addr) = TabShow;
+        showIssued = true;
+    }
+    return false;
+}
+bool RequestReturn() {
+    const auto phase = PhaseOf(saved.tab);
+    if ((phase != TabPhase::Hidden && phase != TabPhase::Shown) || !EmptyForCard()) return false;
+    if (!reinterpret_cast<Menu_RequestOpen_t>(Menu_RequestOpen_addr)(PassportMenu, 1)) return false;
+    stage = Stage::Returning; wait = 0; return true;
+}
+bool ProfileReturned() {
+    if (!RestoreTabs()) return false;
+    const auto now = NativeCard();
+    return now.id.Own() && now.id.localPlayer == saved.id.localPlayer && now.id.passport == created;
 }
 void Drain() {
-    if (!SameTab() || ++wait > MaxWait) { Reset(); return; }
-    if (NativeCard().id.Own()) { Reset(); return; } // 戻れるなら表示中のカードを閉じ直さない。
-    if (EmptyMenu() && !Keyboard() && !ActiveCard()) {
-        CloseBottomMenu();
-        Reset();
+    if (!SameTab()) { Reset(); return; }
+    if (stage == Stage::Returning) {
+        if (ProfileReturned()) { Reset(); return; }
+    } else if (NativeCard().id.Own()) {
+        // 閉じる命令がまだ消費されていない時はNativeCardが成立しない。
+        Reset(); return;
+    } else if (!stopping.Get() && RequestReturn()) {
+        return;
+    }
+    if (stopping.Get() || ++wait > MaxWait) {
+        // 終了・復帰失敗時は、同じ所有タブの空画面だけ純正メニュー退場を残す。
+        // 入退場中/子が残る間は他の入力を破壊しない。
+        const auto phase = PhaseOf(saved.tab);
+        if (EmptyForCard() && (phase == TabPhase::Shown || phase == TabPhase::Hidden)) {
+            CloseBottomMenu(); Reset(); return;
+        }
+        if (!stopping.Get()) Reset();
     }
 }
 
@@ -281,7 +348,8 @@ constexpr CodeCheck checks[] = {
     {SsysMaLayoutNode_FindTextBox_addr,16,0x6CF885AFu}, {Save_GetCurrentPlayer_addr,16,0x18D2DFA5u},
     {vc_PLAYER_2_PPOFFSET_addr,16,0x58DEC2FDu}, {Save_GetPlayerByOnlineSlot_addr,16,0x5CFF65D6u},
     {Game_PlaySound_addr,16,0x37E262A3u}, {BsHandCursor_Hide_addr,16,0x95A3C9FFu},
-    {BsMenuTab_TabSelectUpdate_addr,16,0x94CA1479u}, {vc_ACSYSTEM_DATA2_addr,16,0x1212F378u}
+    {BsMenuTab_TabSelectUpdate_addr,16,0x94CA1479u}, {vc_ACSYSTEM_DATA2_addr,16,0x1212F378u},
+    {TabAllOut,16,0x67DC609Eu}, {TabTopIn,16,0xD0577AB0u}, {TabConsume,16,0x8C635390u}
 };
 #undef CALL
 }
@@ -321,21 +389,31 @@ void Shutdown() {
     // 既に空になった自分のタブだけ、通常のメニューアウト命令を残してゲームに後始末を委ねる。
     // 他の画面が開いたままなら無理に閉じない。発行済みの純正退場/復帰要求もゲームが扱う。
     if (stage != Stage::Idle && stage != Stage::Selected && savedStamp.Valid() && savedStamp == Stamp()) {
-        const auto tab = NativeTab();
-        if (tab.tab && tab.tab == saved.tab.tab && tab.manager == saved.tab.manager && !ActiveCard() && !Keyboard() &&
-            !At<Address>(g_MenuScreenListHead_addr) && At<unsigned char>(g_MenuOpenState_addr) == 1 &&
-            !At<unsigned char>(tab.manager, 510) && !(Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested)))
-            At<unsigned char>(g_BsMenuTabCommand_addr) = 3;
+        const auto tab = ReadOwnedTab();
+        const auto phase = PhaseOf(tab);
+        const bool pendingHide = tab.tab && phase == TabPhase::Hiding && hideIssued &&
+            At<Address>(tab.tab, 32) == BsMenuTab_TabSelectUpdate_addr && At<unsigned char>(g_BsMenuTabCommand_addr) == TabHide;
+        if (tab.tab && tab.tab == saved.tab.tab && tab.manager == saved.tab.manager &&
+            (phase == TabPhase::Hidden || phase == TabPhase::Shown || pendingHide) && !Keyboard() &&
+            At<unsigned char>(g_MenuOpenState_addr) == 1 && !At<unsigned char>(tab.manager, 510)) {
+            if (!ActiveCard() && !At<Address>(g_MenuScreenListHead_addr) &&
+                !(Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested)))
+                At<unsigned char>(g_BsMenuTabCommand_addr) = 3;
+            else if (phase == TabPhase::Hidden && created && ActiveCard() == created && CardType(created) && OwnList(created))
+                At<unsigned char>(g_BsMenuTabCommand_addr) = TabShow;
+        }
     }
     ready = false; batch.ShutdownStopped(); available = 0; gesture.Reset(); stage = Stage::Idle;
-    saved = {}; savedStamp = {}; visual = {}; wait = 0; failed = false; created = sampledCard = sampledOwner = 0;
+    saved = {}; savedStamp = {}; visual = {}; wait = 0;
+    failed = hideIssued = showIssued = draining = false; created = sampledCard = sampledOwner = 0;
 }
 void SetAvailable(unsigned mask) { available = mask; }
 Field TakeSelection(Address &localPlayer) {
     localPlayer = 0;
     if (!ready || stopping.Get()) return Field::None;
-    if (stage == Stage::Drain) { Drain(); return Field::None; }
+    if (draining) { Drain(); return Field::None; }
     if (stage != Stage::Idle) return Field::None;
+    if (!EditingEnabled()) { ClearVisual(); gesture.Reset(); return Field::None; }
     const auto now = NativeCard();
     if (!now.id.Own()) { Reset(); return Field::None; }
     if (sampledCard != now.id.passport || sampledOwner != now.id.localPlayer) {
@@ -359,9 +437,15 @@ Field TakeSelection(Address &localPlayer) {
     return out.decided;
 }
 bool BeginClose() {
-    if (stopping.Get() || stage != Stage::Selected || !Healthy()) return false;
+    if (stopping.Get() || !EditingEnabled() || stage != Stage::Selected || !Healthy()) return false;
     const auto now = NativeCard();
     if (!now.id.Own() || now.id.passport != saved.id.passport || now.id.localPlayer != saved.id.localPlayer) return false;
+    // 純正メニュー退場と同じく、所有しているタブの手カーソルだけ解除する。
+    if (At<unsigned char>(now.tab.manager, 64) == 1) {
+        const auto cursor = At<Address>(now.tab.manager, 500);
+        if (Live(cursor, 1235)) reinterpret_cast<BsHandCursor_Hide_t>(BsHandCursor_Hide_addr)(reinterpret_cast<void *>(cursor));
+        At<unsigned char>(now.tab.manager, 64) = 0;
+    }
     RequestBottomScreenClose(); stage = Stage::Closing; wait = 0;
     return true;
 }
@@ -369,39 +453,39 @@ bool Busy() { return stage != Stage::Idle; }
 bool Healthy() {
     if (!ready || failed) return false;
     if (stage == Stage::Idle) return true;
-    if (stage == Stage::Drain || !SameTab()) { failed = true; return false; }
+    if (draining || !SameTab()) { failed = true; return false; }
     return true;
 }
 bool Closed() {
     if (stage == Stage::Input) return Healthy();
     if (stage != Stage::Closing || !Healthy()) return false;
     if (++wait > MaxWait) { failed = true; return false; }
-    if (!ActiveCard() && EmptyMenu() && !Keyboard() && !(Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested))) {
-        stage = Stage::Input; wait = 0; return true;
+    if (!EmptyForCard()) return false;
+    if (!hideIssued && PhaseOf(saved.tab) == TabPhase::Shown) {
+        // 純正コメントの親画面が退場した時と同じ全タブ退場命令。
+        At<unsigned char>(g_BsMenuTabCommand_addr) = TabHide;
+        hideIssued = true;
     }
-    return false;
+    if (PhaseOf(saved.tab) != TabPhase::Hidden) return false;
+    stage = Stage::Input; wait = 0; return true;
 }
 bool BeginReturn() {
     if (stopping.Get()) return false;
     if (stage == Stage::Returning) return Healthy();
     if (stage != Stage::Input || !Healthy()) return false;
     if (++wait > MaxWait) { failed = true; return false; }
-    if (ActiveCard() || !EmptyMenu() || Keyboard() || At<unsigned char>(saved.tab.manager, 510) ||
-        (Flags() & (MenuFlags_EnterStarted | MenuFlags_EnterDone | MenuFlags_CloseRequested))) return false;
-    if (!reinterpret_cast<Menu_RequestOpen_t>(Menu_RequestOpen_addr)(PassportMenu, 1)) return false;
-    stage = Stage::Returning; wait = 0; return true;
+    return RequestReturn();
 }
 bool Returned() {
     if (stage != Stage::Returning || !Healthy()) return false;
     if (++wait > MaxWait) { failed = true; return false; }
-    const auto now = NativeCard();
-    if (!now.id.Own() || now.id.localPlayer != saved.id.localPlayer || now.id.passport != created) return false;
+    if (!ProfileReturned()) return false;
     Reset(); return true;
 }
 void Abort() {
     ClearVisual(); gesture.Reset();
     if (stage == Stage::Idle || stage == Stage::Selected) { Reset(); return; }
-    if (stage != Stage::Drain) { stage = Stage::Drain; wait = 0; }
+    if (!draining) { draining = true; wait = 0; }
     Drain();
 }
 #else

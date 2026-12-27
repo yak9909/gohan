@@ -3,6 +3,8 @@
 #ifdef __arm__
 #include "game/bottom_screen.hpp"
 #include "game/card_lifecycle.hpp"
+#include "game/card_register.hpp"
+#include "game/script_text.hpp"
 #include "core/signal.hpp"
 #include "game/clock.hpp"
 #include "game/generated/api.hpp"
@@ -19,25 +21,28 @@ namespace gohan::game::card::dream {
 namespace {
 using namespace generated;
 using Address = std::uintptr_t;
-// ソパカの夢番地表示、夢見の館の12桁数字入力とその後始末。
-constexpr Address NumberInit = 0x002C9258, NumberFinish = 0x002C9200, NumberNeutral = 0x002C8D24;
-constexpr Address NumberOut = 0x002C8C94, NumberOutWait = 0x002C8CC8, NumberDone = 0x002C8BDC;
-constexpr Address ChangeState = 0x0081873C, TenkeyClose = 0x006F49F0;
-constexpr Address Request = 0x006D2304, NumberVtable = 0x008EC854;
+// 夢見の館の16進入力 (531 parent / 574 child) を本人カードで再利用。
+constexpr Address NameOpen = 0x001FE35C, NameClose = 0x001FE3B4;
+constexpr Address NameObject = 0x0094A134, NameVtable = 0x008E7564, KeyboardVtable = 0x008F1D28;
+constexpr Address NameFinish = 0x001FE7D4, NameWait = 0x001FE7AC, NoDestroyCallback = 0x00520074;
+constexpr Address NameBuffer = 0x0098D070, NameBufferPtr = 0x0098D068, NameCapacity = 0x0098D06C;
+constexpr Address TextSeed = 0x00958100, TextOffset = 0x00AD0260, TextKind = 0x009580E3, TextLimit = 0x00AD0160;
 constexpr Address DreamDisplay = 0x006AE9E8, OwnPassport = 0x0094A00C, PassportVtable = 0x008E91EC;
+constexpr Address KeyboardTitle = 0x00506EBC, EmitTitle = 0x005D600C, ShowTitle = 0x005D6074;
 constexpr Address GetDream = 0x0076FABC, HasDream = 0x0076FAF8, SetDream = 0x006EEF04;
-constexpr Address SharedNumber = 0x00949DA8, RequestedMenu = 0x00949D1F, RequestedArg = 0x00949D20;
-constexpr Address RequestedTitle = 0x00949D6C;
+constexpr Address SharedNumber = 0x00949DA8;
 constexpr Address SaveThread = 0x00956360, SaveIoOffset = 0x0094B498, SaveIoSize = 0x0094B49C;
-constexpr unsigned Kind = 54, DreamOffset = 0x56F0, NetFlag = 0x132AD;
-constexpr unsigned NumberBytes = 0x3149, NumberMode = 36, ResultByte = 0x3148;
-constexpr unsigned NumberValue = 0x470, NumberCount = 0x478, NumberEntered = 0x1909;
-constexpr unsigned BackPane = 80 + 1032, PassportContent = 2048, PassportLayout = 1212;
+constexpr unsigned DreamOffset = 0x56F0, NetFlag = 0x132AD, NameProfile = 531, KeyboardProfile = 574;
+constexpr unsigned PassportProfile = 549, PassportContent = 2048, PassportLayout = 1212, DreamAnim = 1824;
+constexpr unsigned TitleLayout = 1384, TitleText = 1784;
 static_assert(DreamOffset + 10 <= sizeof(AcnlPlayerSave));
-bool ready = false;
+bool ready = false, opening = false, initialized = false, closing = false, failed = false;
 core::Signal stopping;
 InputSession session;
-// 要求を出した時のゲームの生値。停止時にはゲームの関数を呼ばず一致を調べる。
+using registration::ActorToken;
+using registration::SameActor;
+using registration::ProcessSlot;
+ActorToken parentToken, keyboardToken;
 struct Context {
     Address manager = 0, garden = 0, net = 0;
     std::uint32_t scene = 0, actor = 0, save = 0, resident = 0;
@@ -45,10 +50,11 @@ struct Context {
     bool operator==(const Context &) const = default;
 };
 Context beforeContext;
-std::uint64_t oldShared = 0, finalShared = 0;
-std::uint8_t oldResult = 0, finalResult = 0;
-bool initialized = false, abortedOut = false;
-
+std::uint64_t oldShared = 0, expectedShared = 0, parsed = 0;
+std::uint8_t oldResult = 0, expectedResult = 0;
+Address oldSeed = 0;
+std::int32_t oldOffset = 0;
+bool seeded = false, finishObserved = false, notification = false, validText = false, titleDrawn = false;
 template<class T> bool Load(Address address, T &out) {
     if (!memory::Readable(address, sizeof(out))) return false;
     std::memcpy(&out, reinterpret_cast<const void *>(address), sizeof(out));
@@ -127,243 +133,403 @@ std::uint64_t Decoded(Address owner) {
     return reinterpret_cast<std::uint64_t (*)(Address)>(GetDream)(owner + DreamOffset);
 }
 bool Apply(Address owner, std::uint64_t value, const SavedAddress &before) {
-    if (stopping.Get() || value > Maximum || !Own(owner) || !SameContext()) return false;
+    if (stopping.Get() || !EditingEnabled() || value > Maximum || !Own(owner) || !SameContext()) return false;
     SavedAddress now;
     if (!ReadSaved(owner, now) || now != before) return false;
     if (Has(owner) && Decoded(owner) == value) return true; // 値が同じなら旧方式の欄も維持。
     // 旧方式の上位欄を持つ品で生の値だけ一致すると、純正設定関数は旧欄を消さない。
     if (now.raw == value && now.legacy) return false;
     // 純正の設定ルーチンは有効bitを立て、異なる番号だけを書き、旧方式の付加欄を消す。
-    if (stopping.Get()) return false;
+    if (stopping.Get() || !EditingEnabled()) return false;
     reinterpret_cast<void (*)(Address, unsigned, std::uint64_t, unsigned)>(SetDream)(owner + DreamOffset, 0, value, 1);
     SavedAddress after;
     return ReadSaved(owner, after) && after.raw == value && after.flags == (now.flags | 1u) &&
         (after.legacy == (now.raw == value ? now.legacy : 0));
 }
-bool Idle() { return reinterpret_cast<bool (*)()>(Menu_IsIdleAndEmpty_addr)(); }
-bool Number(Address child) {
-    Address table = 0;
-    std::uint8_t mode = 0;
-    return memory::IsHeapPointer(child) && memory::Readable(child, NumberBytes) &&
-        Load(child, table) && table == NumberVtable && Load(child + NumberMode, mode) && mode == Kind;
+ActorToken Actor(Address self, Address vtable, unsigned profile) {
+    Address table = 0, mgr = 0, listed = 0;
+    std::uint32_t process = 0;
+    std::uint16_t kind = 0;
+    if (!self || !memory::IsHeapPointer(self) || !LoadDirect(self, table) || table != vtable ||
+        !LoadDirect(self + 4, process) || !LoadDirect(self + 12, kind) || kind != profile ||
+        !LoadDirect(g_BaseMgr_addr, mgr) || !memory::IsHeapPointer(mgr) ||
+        !LoadDirect(mgr + ProcessSlot(process) * 20, listed) || listed != self) return {};
+    return {self, process};
 }
-bool OnlyScreen(Address child, Address head) {
-    Address table = 0, actor = 0, next = 0;
-    std::uint8_t mode = 0;
-    return memory::IsHeapPointer(child) && head == child + 20 &&
-        LoadDirect(child, table) && table == NumberVtable && LoadDirect(child + NumberMode, mode) && mode == Kind &&
-        LoadDirect(head + offsetof(AcnlMenuScreenNodeF006, actor), actor) && actor == child &&
-        LoadDirect(head + offsetof(AcnlMenuScreenNodeF006, next), next) && !next;
+bool LiveParent(Address self) {
+    unsigned mode = 0;
+    return session.Child() == self && SameActor(parentToken, Actor(self, NameVtable, NameProfile)) &&
+        LoadDirect(self + 8, mode) && mode == Kind;
 }
-bool ReadMenu(ShutdownImage &out) {
-    Address head = 0;
-    std::uint8_t state = 0, menu = 0, arg = 0;
-    int title = 0;
-    if (!LoadDirect(g_MenuScreenListHead_addr, head) || !LoadDirect(g_MenuOpenState_addr, state) ||
-        !LoadDirect(RequestedMenu, menu) || !LoadDirect(RequestedArg, arg) || !LoadDirect(RequestedTitle, title)) return false;
-    out = {SameContext(), !head, OnlyScreen(session.Child(), head), state, menu, arg, title};
+bool ActiveParent(Address self) {
+    Address active = 0;
+    return LiveParent(self) && LoadDirect(NameObject, active) && active == self;
+}
+bool NativeBuffer() {
+    Address ptr = 0; unsigned capacity = 0;
+    return LoadDirect(NameBufferPtr, ptr) && ptr == NameBuffer && LoadDirect(NameCapacity, capacity) &&
+        capacity == 17 && Writable(NameBuffer, 34);
+}
+bool MenuIdle() {
+    Address keyboard = 0;
+    return LoadDirect(g_BsSkb_addr, keyboard) && !keyboard &&
+        reinterpret_cast<bool (*)()>(Menu_IsIdleAndEmpty_addr)();
+}
+bool Remember(Address self) {
+    const auto token = Actor(self, NameVtable, NameProfile);
+    unsigned mode = 0;
+    if (!token.address || !LoadDirect(self + 8, mode) || mode != Kind ||
+        (parentToken.address && !SameActor(parentToken, token)) || !session.Attach(self)) return false;
+    parentToken = token;
+    Address keyboard = 0;
+    if (LoadDirect(self + 32, keyboard) && keyboard) {
+        const auto child = Actor(keyboard, KeyboardVtable, KeyboardProfile);
+        if (!child.address || (keyboardToken.address && !SameActor(keyboardToken, child))) return false;
+        keyboardToken = child;
+    }
     return true;
 }
-bool CancelPending() {
-    ShutdownImage image;
-    if (!ReadMenu(image) || !CancelQueued(session.Child() != 0, image) ||
-        !Writable(g_MenuOpenState_addr, 1)) return false;
-    // 一致した未生成要求だけを純正の生成失敗と同じ待機状態に戻す。
-    // 停止前に生成処理がstate2を読み込んでいた場合も、題名を別の値にすり替えない。
-    Store(g_MenuOpenState_addr, std::uint8_t(1));
-    return true;
+bool ChildMatch(Address parent, Address &keyboard) {
+    return LiveParent(parent) && LoadDirect(parent + 32, keyboard) && keyboard &&
+        SameActor(keyboardToken, Actor(keyboard, KeyboardVtable, KeyboardProfile));
 }
-bool CancelOut() {
-    ShutdownImage image;
-    const auto child = session.Child();
-    Address calc = 0, adjust = 0;
+bool NoOtherInput() {
+    Address active = 0, keyboard = 0, list = 0;
+    std::uint8_t state = 0;
+    return LoadDirect(NameObject, active) && (!active || ActiveParent(active)) &&
+        LoadDirect(g_BsSkb_addr, keyboard) &&
+        (!keyboard || SameActor(keyboardToken, Actor(keyboard, KeyboardVtable, KeyboardProfile))) &&
+        LoadDirect(g_MenuOpenState_addr, state) && state == 1 &&
+        LoadDirect(g_MenuScreenListHead_addr, list) && !list;
+}
+void Fail() { session.Abort(); failed = true; }
+void NameStarted(Address self) {
+    Address active = 0;
+    if (!session.Busy() || initialized ||
+        (!opening && (!LoadDirect(NameObject, active) || active != self ||
+         (parentToken.address && !LiveParent(self))))) return;
+    if (!Remember(self)) { Fail(); return; }
+    if (session.Aborted()) return;
+    if (!SameContext() || !Own(session.Owner()) || stopping.Get() || !EditingEnabled()) {
+        session.Abort(); return;
+    }
+    std::uint16_t limit = 0;
+    std::uint8_t kind = 0;
+    if (!NativeBuffer() || !keyboardToken.address || !LoadDirect(TextLimit, limit) || limit != DigitCount ||
+        !LoadDirect(TextKind, kind) || kind != 17 ||
+        !LoadDirect(TextSeed, oldSeed) || !LoadDirect(TextOffset, oldOffset)) { Fail(); return; }
+    const auto text = Encode(session.Seed());
+    seeded = registration::SeedNativeName(text.data(), session.Seed().digits);
+    initialized = seeded;
+    if (!initialized) Fail();
+}
+void NameFinishing(Address self) {
+    if (!ActiveParent(self) || !NoOtherInput() || finishObserved) return;
+    Address keyboard = 0;
+    if (!ChildMatch(self, keyboard)) { Fail(); return; }
+    if (stopping.Get() || !EditingEnabled() || !SameContext() || !Own(session.Owner())) session.Abort();
+    if (!LoadDirect(g_MenuInputResult_addr, expectedResult)) { Fail(); return; }
+    finishObserved = true;
+    InputText input{};
+    validText = NativeBuffer() && LoadDirect(NameBuffer, input) && Decode(input, parsed);
+    // 取消・不正値は純正の共有値変換に入れない。純正の退場は通す。
+    if (expectedResult == 1 && (!initialized || session.Aborted() || !validText)) {
+        if (!Writable(g_MenuInputResult_addr, 1)) { Fail(); return; }
+        Store(g_MenuInputResult_addr, std::uint8_t(0));
+        if (!session.Aborted()) Fail();
+    }
+}
+void NameFinished(Address self) {
+    if (!ActiveParent(self) || !finishObserved || session.Finished() || !NoOtherInput()) return;
+    if (!LoadDirect(SharedNumber, expectedShared) || !LoadDirect(g_MenuInputResult_addr, expectedResult)) {
+        Fail(); return;
+    }
+    notification = true;
+    const bool match = validText && expectedShared == parsed;
+    if (stopping.Get() || !EditingEnabled() || !SameContext() || !Own(session.Owner())) session.Abort();
+    if (!session.End(self, expectedResult, expectedShared, match) || !session.Valid()) Fail();
+}
+void RestoreSettings() {
+    if (!SameContext() || !NoOtherInput()) return;
+    std::uint64_t shared = 0;
     std::uint8_t result = 0;
-    if (!ReadMenu(image) || !image.ownScreen || !LoadDirect(child + 52, calc) || !LoadDirect(child + 56, adjust) || adjust ||
-        !LoadDirect(child + ResultByte, result) || !Writable(child + ResultByte, 1) ||
-        !CancelOwnOut(session.Finished(), image, calc == NumberOut || calc == NumberOutWait || calc == NumberDone, result)) return false;
-    // 退場の途中なら取消の結果だけを使う。既に決定で書いた共有値も、同じ値でまだ通知前の時だけ返す。
-    std::uint64_t number = 0, shared = 0;
-    std::uint8_t published = 0;
-    if (LoadDirect(child + NumberValue, number) && LoadDirect(SharedNumber, shared) &&
-        LoadDirect(g_MenuInputResult_addr, published) && RestoreOutNumber(result, shared, number, published, oldResult) &&
-        Writable(SharedNumber, 8)) Store(SharedNumber, oldShared);
-    Store(child + ResultByte, std::uint8_t(0));
-    return true;
-}
-void RestoreNotification() {
-    ShutdownImage image;
-    std::uint64_t current = 0;
-    std::uint8_t result = 0;
-    if (ReadMenu(image) && LoadDirect(SharedNumber, current) && LoadDirect(g_MenuInputResult_addr, result) &&
-        RestorePublished(session.Finished(), image, current, result, finalShared, finalResult) &&
+    if (notification && LoadDirect(SharedNumber, shared) && LoadDirect(g_MenuInputResult_addr, result) &&
+        OwnNotification(true, true, shared, result, expectedShared, expectedResult) &&
         Writable(SharedNumber, 8) && Writable(g_MenuInputResult_addr, 1)) {
         Store(SharedNumber, oldShared);
         Store(g_MenuInputResult_addr, oldResult);
     }
+    Address keyboard = 0, seed = 0;
+    std::int32_t offset = 0;
+    if (seeded && LoadDirect(g_BsSkb_addr, keyboard) && !keyboard &&
+        LoadDirect(TextSeed, seed) && seed == NameBuffer &&
+        LoadDirect(TextOffset, offset) && offset == 0 && Writable(TextSeed, 4) && Writable(TextOffset, 4)) {
+        Store(TextSeed, oldSeed);
+        Store(TextOffset, oldOffset);
+    }
 }
 void ClearSession() {
-    session.Clear();
+    session.Clear(); parentToken = {}; keyboardToken = {};
     beforeContext = {};
-    oldShared = finalShared = 0;
-    oldResult = finalResult = 0;
-    initialized = abortedOut = false;
+    oldShared = expectedShared = parsed = 0; oldResult = expectedResult = 0;
+    oldSeed = 0; oldOffset = 0;
+    opening = initialized = closing = failed = seeded = finishObserved = notification = validText = titleDrawn = false;
 }
-bool Seed(Address child, InitialNumber seed) {
-    if (!seed.digits) return true;
-    Address pane = 0;
-    std::uint8_t flags = 0;
-    if (!Load(child + BackPane, pane) || !memory::IsHeapPointer(pane) ||
-        !Load(pane + offsetof(NwLytPane, flags), flags) ||
-        !Writable(pane + offsetof(NwLytPane, flags), 1) || !Writable(child + NumberValue, 9) ||
-        !Writable(child + NumberEntered, 1)) return false;
-    // 純正 TenkeyPad と同じ状態にする。数字表示は次の通常更新に任せる。
-    Store(child + NumberValue, seed.value);
-    Store(child + NumberCount, std::uint8_t(seed.digits));
-    Store(child + NumberEntered, std::uint8_t(1));
-    Store(pane + offsetof(NwLytPane, flags), std::uint8_t(flags | 1u));
+void TryCancel() {
+    const auto parent = session.Child();
+    if (!ActiveParent(parent) || closing) return;
+    if (!Remember(parent)) return;
+    Address keyboard = 0, active = 0, calc = 0;
+    if (ChildMatch(parent, keyboard) && LoadDirect(g_BsSkb_addr, active) && active == keyboard) {
+        CloseBottomKeyboard();
+    } else if (LoadDirect(parent + 32, keyboard) && !keyboard &&
+        LoadDirect(parent + 20, calc) && calc == NameFinish) {
+        reinterpret_cast<int (*)()>(NameClose)();
+        closing = true;
+    }
+}
+bool MarkDestroy(ActorToken saved, Address vtable, unsigned profile) {
+    Address callback = 0;
+    std::uint8_t phase = 0;
+    if (!SameActor(saved, Actor(saved.address, vtable, profile)) ||
+        !LoadDirect(vtable + 56, callback) || callback != NoDestroyCallback ||
+        !LoadDirect(saved.address + 14, phase)) return false;
+    if (phase == 2) return true;
+    if (!Writable(saved.address + 15, 1)) return false;
+    Store(saved.address + 15, std::uint8_t(1));
     return true;
 }
-__attribute__((noinline)) int OnInit(Address child) {
+void StopNativeSession() {
+    if (!session.Busy()) return;
+    session.Abort();
+    RestoreSettings();
+    const auto parent = session.Child();
+    if (ActiveParent(parent)) Remember(parent);
+    unsigned mode = 0;
+    if (LoadDirect(parent + 8, mode) &&
+        MayNeutralize(SameActor(parentToken, Actor(parent, NameVtable, NameProfile)), mode) &&
+        Writable(parent + 8, 4)) Store(parent + 8, unsigned(2));
+    Address active = 0, keyboard = 0, calc = 0;
+    unsigned adjustment = 0;
+    if (LoadDirect(NameObject, active) && (!active || active == parent)) {
+        if (LoadDirect(g_BsSkb_addr, keyboard) && (!keyboard || keyboard == keyboardToken.address))
+            MarkDestroy(keyboardToken, KeyboardVtable, KeyboardProfile);
+        MarkDestroy(parentToken, NameVtable, NameProfile);
+    } else if (SameActor(parentToken, Actor(parent, NameVtable, NameProfile)) &&
+        LoadDirect(parent + 20, calc) && calc == NameFinish &&
+        LoadDirect(parent + 24, adjustment) && !adjustment && Writable(parent + 20, 8)) {
+        Store(parent + 20, NameWait);
+    }
+}
+struct Word { const void *const *table; const char16_t *text; };
+const char16_t *WordText(const Word *word) { return word->text; }
+void DrawTitle(Address layout) {
+    Address keyboard = 0, live = 0;
+    std::uint8_t kind = 0;
+    if (ready && initialized && !titleDrawn && !stopping.Get() && EditingEnabled() && !session.Aborted() &&
+        ActiveParent(session.Child()) && ChildMatch(session.Child(), keyboard) &&
+        LoadDirect(keyboard + TitleLayout, live) && live == layout &&
+        LoadDirect(TextKind, kind) && kind == 17 && SameContext() &&
+        memory::Readable(layout + TitleText, 256)) {
+        const auto marked = ScriptText(u"{夢番地|ゆめばんち}を　{変更|へんこう}します");
+        const void *const table[] = {nullptr, nullptr, nullptr, reinterpret_cast<const void *>(WordText)};
+        const Word word{table, marked.c_str()};
+        reinterpret_cast<void (*)(Address, const Word *)>(EmitTitle)(layout + TitleText, &word);
+        reinterpret_cast<void (*)(Address)>(ShowTitle)(layout + TitleText);
+        titleDrawn = true;
+    }
+}
+__attribute__((noinline)) Address OnTitle(Address layout) {
     CallbackScope scope;
     auto &ctx = CTRPluginFramework::HookContext::GetCurrent();
-    const auto result = ctx.OriginalFunction<int>(child);
-    ShutdownImage image;
-    Address head = 0;
-    if (!session.Busy() || session.Child() || !Number(child) || !ReadMenu(image) ||
-        !image.sameContext || image.menu != Kind || image.arg || image.title != -1 ||
-        (image.state != 1 && image.state != 3) || !LoadDirect(g_MenuScreenListHead_addr, head) ||
-        !OnlyScreen(child, head) || !session.Attach(child)) return result;
-    initialized = !stopping.Get() && Own(session.Owner()) && Seed(child, session.Seed());
-    if (!initialized) session.Abort();
+    const auto result = ctx.OriginalFunction<Address>(layout);
+    DrawTitle(layout);
     return result;
 }
-__attribute__((noinline)) int OnFinish(Address child) {
-    CallbackScope scope;
-    auto &ctx = CTRPluginFramework::HookContext::GetCurrent();
-    if (stopping.Get()) session.Abort();
-    ShutdownImage image;
-    const bool ours = session.Busy() && session.Child() == child && Number(child) &&
-        ReadMenu(image) && image.sameContext && image.ownScreen;
-    if (ours && session.Aborted()) CancelOut();
-    std::uint8_t result = 0;
-    const bool captured = ours && Load(child + ResultByte, result);
-    const auto native = ctx.OriginalFunction<int>(child);
-    if (captured && Load(SharedNumber, finalShared) && Load(g_MenuInputResult_addr, finalResult)) {
-        if (stopping.Get() || result != finalResult) session.Abort();
-        session.End(child, result, finalShared);
-    }
-    return native;
+struct DisplayState {
+    ActorToken actor{};
+    Address owner = 0, content = 0, transform = 0;
+    unsigned published = 0;
+    float frame = 0;
+    bool modified = false, animated = false, refreshed = false;
+};
+DisplayState display;
+bool DisplayAlive() {
+    Address active = 0;
+    return display.actor.address && LoadDirect(OwnPassport, active) && active == display.actor.address &&
+        SameActor(display.actor, Actor(active, PassportVtable, PassportProfile)) &&
+        display.content == active + PassportContent && Own(display.owner);
+}
+void RestoreAnimation() {
+    if (!display.modified || !display.animated) return;
+    const Address animAddress = display.content + DreamAnim;
+    alignas(8) UiAnim prior;
+    if (!LoadDirect(animAddress, prior) || reinterpret_cast<Address>(prior.transform) != display.transform || prior.bound) return;
+    auto *layout = reinterpret_cast<SsysMaLayoutNode *>(display.content + PassportLayout);
+    auto *anim = reinterpret_cast<UiAnim *>(animAddress);
+    auto *group = reinterpret_cast<SsysMaLayoutNode_FindGroup_t>(SsysMaLayoutNode_FindGroup_addr)(layout, "G_nmb_00");
+    if (!group) return;
+    reinterpret_cast<vc_ACSYSTEM_DATA1_t>(vc_ACSYSTEM_DATA1_addr)(layout, anim, group, false);
+    reinterpret_cast<UiAnim_SetFrame_t>(UiAnim_SetFrame_addr)(anim, display.frame);
+    reinterpret_cast<vc_ACSYSTEM_DATA2_t>(vc_ACSYSTEM_DATA2_addr)(layout);
+    reinterpret_cast<vc_DATA3_t>(vc_DATA3_addr)(layout, anim, group, false);
 }
 __attribute__((noinline)) void *OnDisplay(Address content, Address field, unsigned published) {
     CallbackScope scope;
     auto &ctx = CTRPluginFramework::HookContext::GetCurrent();
-    Address active = 0, table = 0;
+    Address active = 0;
     const Address passport = content >= PassportContent ? content - PassportContent : 0;
     const Address owner = field >= DreamOffset ? field - DreamOffset : 0;
-    // 最初のプロフィール描画は本人カードの大域ポインタを置く前にも行われる。
-    const bool ours = !stopping.Get() && memory::IsHeapPointer(passport) && Load(OwnPassport, active) &&
-        (!active || active == passport) && Load(passport, table) && table == PassportVtable &&
-        Own(owner);
-    auto *result = ctx.OriginalFunction<void *>(content, field, ours ? 1u : published);
-    if (ours && !Has(owner) && memory::Readable(content + PassportLayout, sizeof(SsysMaLayoutNode))) {
+    const auto token = Actor(passport, PassportVtable, PassportProfile);
+    const bool ours = !stopping.Get() && token.address && LoadDirect(OwnPassport, active) &&
+        (!active || active == passport) && Own(owner);
+    const bool repeat = ours && SameActor(display.actor, token) && display.owner == owner;
+    if (repeat && display.modified) RestoreAnimation();
+    auto *result = ctx.OriginalFunction<void *>(content, field, published);
+    if (!ours) return result;
+    display = {token, owner, content, 0, published, 0, false, false, EditingEnabled()};
+    if (!EditingEnabled()) return result;
+    if (Has(owner)) {
+        if (published) return result;
+        alignas(8) UiAnim saved;
+        if (!LoadDirect(content + DreamAnim, saved) || !saved.transform || saved.bound) return result;
+        display.transform = reinterpret_cast<Address>(saved.transform); display.frame = saved.cur_time;
+        display.animated = true;
+        result = ctx.OriginalFunction<void *>(content, field, 1u);
+        display.modified = true;
+    } else if (memory::Readable(content + PassportLayout, sizeof(SsysMaLayoutNode))) {
         auto *pane = reinterpret_cast<SsysMaLayoutNode_FindPane_t>(SsysMaLayoutNode_FindPane_addr)(
             reinterpret_cast<SsysMaLayoutNode *>(content + PassportLayout), "N_dream_00");
         const auto address = reinterpret_cast<Address>(pane) + offsetof(NwLytPane, flags);
         std::uint8_t flags = 0;
-        if (pane && Load(address, flags) && Writable(address, 1)) Store(address, std::uint8_t(flags | 1));
+        if (pane && Load(address, flags) && Writable(address, 1)) {
+            Store(address, std::uint8_t(flags | 1)); display.modified = true;
+        }
     }
     return result;
 }
 const HookSpec Hooks[] = {
-    {{NumberInit, 32, 0x413D2EDC}, reinterpret_cast<Address>(OnInit), HookKind::Mitm},
-    {{NumberFinish, 32, 0x7C85921D}, reinterpret_cast<Address>(OnFinish), HookKind::Mitm},
+    {{KeyboardTitle, 32, 0x4D48CD1F}, reinterpret_cast<Address>(OnTitle), HookKind::Mitm},
     {{DreamDisplay, 32, 0xA33CF377}, reinterpret_cast<Address>(OnDisplay), HookKind::Mitm},
 };
 HookBatch batch(NativeHookBackend(), Hooks);
 constexpr CodeCheck Checks[] = {
     {SetDream, 32, 0xCCDB76AC}, {GetDream, 32, 0x31D453CB}, {HasDream, 32, 0x17469C48},
-    {Request, 24, 0x9A56BE4C}, {ChangeState, 32, 0xDBF4EE4A}, {TenkeyClose, 16, 0xB89DBFD0},
-    {NumberOut, 32, 0xF45D3842}, {NumberNeutral, 32, 0x83AD7DEB},
-    {NumberOutWait, 32, 0x71CE792B}, {NumberDone, 4, 0xEA0B21DE},
-    {Menu_RequestOpen_addr, 32, 0xC172B928}, {Menu_IsIdleAndEmpty_addr, 16, 0x318D59B4},
+    {NameOpen, 32, 0xF2F0D229}, {NameClose, 32, 0xE239ADB6}, {NameWait, 32, 0x3FFF4270},
+    {EmitTitle, 32, 0x7E0BE37B}, {ShowTitle, 32, 0x17AD4E06},
+    {Menu_IsIdleAndEmpty_addr, 16, 0x318D59B4},
     {Save_GetCurrentPlayer_addr, 24, 0xEA15A663}, {vc_PLAYER_2_PPOFFSET_addr, 16, 0x58DEC2FD},
+    {UiAnim_SetFrame_addr, 16, 0x3AE6C126}, {SsysMaLayoutNode_FindGroup_addr, 16, 0x9ECC6B1A},
+    {vc_ACSYSTEM_DATA1_addr, 16, 0x2D0E18BA}, {vc_ACSYSTEM_DATA2_addr, 16, 0x1212F378},
+    {vc_DATA3_addr, 16, 0xB6AB54D5}, {SsysMaLayoutNode_FindPane_addr, 16, 0x3BB06F64},
+    {NoDestroyCallback, 4, 0xEA0B21DE}, {0x0051F4D8, 32, 0x33B3AE87},
+    {0x005200E0, 32, 0x514D4814}, {0x0051FA90, 32, 0xE814A216},
 };
-void TryCancel() {
-    if (CancelPending() || CancelOut()) return;
-    const auto child = session.Child();
-    ShutdownImage image;
-    Address calc = 0, adjust = 0;
-    if (abortedOut || !child || !ReadMenu(image) || !OwnResult(image) || !image.ownScreen || !Number(child) ||
-        !Load(child + 52, calc) || calc != NumberNeutral || !Load(child + 56, adjust) || adjust ||
-        !Writable(child + ResultByte, 1)) return;
-    // 決定/取消の純正枝が行う Tenkey の停止と、同じ退場状態への移行。
-    Store(child + ResultByte, std::uint8_t(0));
-    reinterpret_cast<void (*)(Address)>(TenkeyClose)(child + 80);
-    reinterpret_cast<void (*)(Address, Address, int)>(ChangeState)(child + 40, NumberOut, 0);
-    abortedOut = true;
 }
-}
-
 bool Wire() {
     if (ready) return true;
     stopping.Set(false);
-    ready = VerifyNative(Checks) && batch.Wire() == Result::Ok;
-    return ready;
+    if (!VerifyNative(Checks) || !registration::SetNameObserver(NameStarted, NameFinishing, NameFinished)) return false;
+    if (batch.Wire() != Result::Ok) {
+        registration::SetNameObserver(nullptr, nullptr, nullptr); return false;
+    }
+    ready = true;
+    return true;
 }
 bool Busy() { return session.Busy(); }
 void RequestShutdown() { stopping.Set(); }
 void Shutdown() {
     RequestShutdown();
-    if (Busy()) {
-        session.Abort();
-        // 最終停止では純正の画面関数を呼ばない。所有を確認できたデータだけ後始末し、
-        // フレームが進まなくても保存への接続とフックを残さない。
-        CancelPending();
-        CancelOut();
-        RestoreNotification();
-    }
-    ClearSession();
+    StopNativeSession();
+    ClearSession(); display = {};
     ready = false;
+    registration::SetNameObserver(nullptr, nullptr, nullptr);
     batch.ShutdownStopped();
 }
 bool CanBegin(Address owner) {
-    return !stopping.Get() && !Busy() && Own(owner) && Writable(SharedNumber, 8) && Writable(g_MenuInputResult_addr, 1);
+    return ready && !stopping.Get() && EditingEnabled() && !Busy() && Own(owner) &&
+        !registration::Busy() && NativeBuffer() && Writable(SharedNumber, 8) && Writable(g_MenuInputResult_addr, 1);
 }
 bool Begin(Address owner) {
-    if (!CanBegin(owner) || !Idle()) return false;
+    Address active = 0;
+    if (!CanBegin(owner) || !MenuIdle() || !LoadDirect(NameObject, active) || active) return false;
     std::uint32_t flags = 0;
     SavedAddress saved;
     Context context;
     if (!Load(vc_MENU_FLAGS_addr, flags) || !(flags & 4u) || !ReadSaved(owner, saved) || !ReadContext(context) ||
         !Load(SharedNumber, oldShared) || !Load(g_MenuInputResult_addr, oldResult)) return false;
     const auto initial = Initial(Decoded(owner), Has(owner));
-    if (stopping.Get() || !session.Begin(owner, saved, initial)) return false;
+    if (stopping.Get() || !EditingEnabled() ||
+        !session.Begin(owner, saved, initial)) return false;
     beforeContext = context;
-    initialized = abortedOut = false;
-    if (reinterpret_cast<int (*)(int, int)>(Request)(Kind, -1)) return true;
+    opening = true;
+    const bool opened = reinterpret_cast<int (*)(unsigned)>(NameOpen)(Kind) != 0;
+    opening = false;
+    if (LoadDirect(NameObject, active) && active && Remember(active)) return true;
+    if (session.Child()) { Fail(); return true; }
+    if (opened) { Fail(); return true; }
     ClearSession();
     return false;
 }
 void Abort() {
-    session.Abort();
-    if (Busy()) TryCancel();
+    if (!Busy()) return;
+    session.Abort(); TryCancel();
 }
 PollResult Step() {
     if (!Busy()) return PollResult::Failed;
-    if (stopping.Get() || !Own(session.Owner())) session.Abort();
+    if (stopping.Get() || !EditingEnabled() || !Own(session.Owner()) || !SameContext()) session.Abort();
     if (session.Aborted()) TryCancel();
-    if (!Idle()) return PollResult::Pending;
+    Address active = 0;
+    if (!LoadDirect(NameObject, active)) return PollResult::Pending;
+    if (active == session.Child() && ActiveParent(active)) {
+        // 初期化フックより先にレイアウトが作られた場合も、公開済みの所有子に一度だけ表示。
+        Address keyboard = 0, live = 0, layout = 0;
+        if (!titleDrawn && ChildMatch(active, keyboard) && LoadDirect(g_BsSkb_addr, live) && live == keyboard &&
+            LoadDirect(keyboard + TitleLayout, layout) && layout) DrawTitle(layout);
+        std::uint8_t done = 0;
+        if (LoadDirect(active + 28, done) && done) {
+            if (!session.Finished() && !session.Aborted()) Fail();
+            reinterpret_cast<int (*)()>(NameClose)();
+            closing = true;
+        }
+        return PollResult::Pending;
+    }
+    if (active || !MenuIdle()) return PollResult::Pending;
     const auto owner = session.Owner();
     SavedAddress saved;
-    const bool finished = !stopping.Get() && initialized && session.Valid() && !session.Aborted() &&
-        Own(owner) && SameContext() && ReadSaved(owner, saved);
+    const bool finished = !failed && !stopping.Get() && EditingEnabled() && initialized &&
+        session.Valid() && !session.Aborted() && Own(owner) && SameContext() && ReadSaved(owner, saved);
     bool success = finished;
-    if (finished && finalResult == 1)
+    if (finished && expectedResult == 1)
         success = session.Commit(owner, saved, stopping.Get()) && Apply(owner, session.Number(), saved);
-    // 共有値は同じ本人・要求・自分の通知のままの場合にだけ組で戻す。
-    RestoreNotification();
+    RestoreSettings();
     ClearSession();
     return success ? PollResult::Finished : PollResult::Failed;
+}
+void RefreshDisplay() {
+    if (ready && !stopping.Get() && EditingEnabled() && !display.refreshed && DisplayAlive()) {
+        reinterpret_cast<void *(*)(Address, Address, unsigned)>(DreamDisplay)(
+            display.content, display.owner + DreamOffset, display.published);
+    }
+}
+bool RestoreDisplay() {
+    if (!EditingEnabled() || stopping.Get()) display.refreshed = false;
+    if (!ready || !display.modified) return true;
+    Address active = 0;
+    if (!SameActor(display.actor, Actor(display.actor.address, PassportVtable, PassportProfile))) {
+        display = {}; return true;
+    }
+    if (!LoadDirect(OwnPassport, active)) return false;
+    const auto current = reinterpret_cast<Address>(player::LocalSave());
+    if ((active && active != display.actor.address) || (current && current != display.owner)) {
+        display = {}; return true;
+    }
+    if ((EditingEnabled() && !stopping.Get()) || !DisplayAlive()) return false;
+    RestoreAnimation();
+    display.modified = false;
+    reinterpret_cast<void *(*)(Address, Address, unsigned)>(DreamDisplay)(
+        display.content, display.owner + DreamOffset, display.published);
+    return true;
 }
 } // namespace gohan::game::card::dream
 #else
@@ -376,5 +542,8 @@ bool Begin(std::uintptr_t) { return false; }
 PollResult Step() { return PollResult::Failed; }
 void Abort() {}
 bool Busy() { return false; }
+void RefreshDisplay() {}
+bool RestoreDisplay() { return true; }
 } // namespace gohan::game::card::dream
 #endif
+

@@ -15,7 +15,7 @@ constexpr InputRoute Route(Field field) {
         case Field::Town: return {InputKind::Name, 1};
         case Field::Player: return {InputKind::Name, 0};
         case Field::Birthday: return {InputKind::Date, 49};
-        case Field::Dream: return {InputKind::Number, 54};
+        case Field::Dream: return {InputKind::Name, 10};
         default: return {InputKind::Name, 11};
     }
 }

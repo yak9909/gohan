@@ -1,65 +1,68 @@
 #include "game/card_dream.hpp"
+#include "game/script_text.hpp"
 #include <cassert>
 #include <cstdio>
-
 using namespace gohan::game::card::dream;
+
 int main() {
-    static_assert(Initial(1234, true).digits == 12);
-    static_assert(Initial(Maximum, true).value == Maximum);
+    static_assert(Kind == 10 && DigitCount == 12 && Maximum == 0xFFFFFFFFFFFFULL);
+    static_assert(Initial(0xA123, true).digits == DigitCount && Initial(Maximum, true).value == Maximum);
     static_assert(!Initial(Maximum + 1, true).digits && !Initial(0, false).digits);
-    const SavedAddress old{1234, 1, 0}, changed{1235, 1, 0};
+    constexpr auto example = Encode(Initial(0x0001ABCDEF23ULL, true));
+    static_assert(example[0] == '0' && example[3] == '1' && example[4] == 'A' && example[9] == 'F' &&
+                  example[10] == '2' && example[11] == '3' && !example[12]);
+    std::uint64_t parsed = 0;
+    assert(Decode(example, parsed) && parsed == 0x0001ABCDEF23ULL);
+    assert(Decode(Encode(Initial(Maximum, true)), parsed) && parsed == Maximum);
+    assert(Decode(Encode(Initial(0, true)), parsed) && parsed == 0);
+    assert(!Decode(Encode(Initial(0, false)), parsed));
+    auto text = example; text[4] = 'a';
+    assert(Decode(text, parsed) && parsed == 0x0001ABCDEF23ULL);
+    text[1] = '-'; assert(!Decode(text, parsed));
+    text = example; text[7] = 'G'; assert(!Decode(text, parsed));
+    text = example; text[12] = '9'; assert(!Decode(text, parsed));
+    text = example; text[0] = 0xFF11; assert(!Decode(text, parsed));
+
+    const SavedAddress before{0x1234, 1, 0}, changed{0x1235, 1, 0};
     InputSession s;
-    assert(s.Begin(42, old, Initial(1234, true)) && s.Busy());
-    assert(!s.Begin(42, old, {}) && !s.Attach(0));
-    assert(s.Attach(77) && !s.Attach(78) && !s.End(78, 1, 9999));
-    assert(s.End(77, 1, 9999) && s.Valid() && s.Number() == 9999);
-    assert(s.Commit(42, old) && !s.Commit(41, old) && !s.Commit(42, changed));
-    assert(!s.Commit(42, old, true)); // 終了要求が確定通知より後でも未保存なら反映しない。
-    assert(!s.End(77, 1, 3));
+    assert(s.Begin(42, before, Initial(0x1234, true)) && s.Busy());
+    assert(!s.Begin(42, before, {}) && !s.Attach(0));
+    assert(s.Attach(77) && s.Attach(77) && !s.Attach(78) && !s.End(78, 1, 0xABCDEF));
+    assert(s.End(77, 1, 0xABCDEF) && s.Valid() && s.Number() == 0xABCDEF);
+    assert(s.Commit(42, before) && !s.Commit(41, before) && !s.Commit(42, changed));
+    assert(!s.Commit(42, before, true) && !s.End(77, 1, 3));
     s.Clear();
-    assert(s.Begin(42, old, {}) && s.Attach(77) && s.End(77, 0, 9999));
-    assert(s.Valid() && !s.Commit(42, old));
+    assert(s.Begin(42, before, {}) && s.Attach(77) && s.End(77, 0, 0xFFFF));
+    assert(s.Valid() && !s.Commit(42, before));
     s.Clear();
-    assert(s.Begin(42, old, {}) && s.Attach(77) && s.End(77, 1, Maximum + 1));
-    assert(!s.Valid() && !s.Commit(42, old));
+    assert(s.Begin(42, before, {}) && s.Attach(77) && s.End(77, 1, Maximum + 1));
+    assert(!s.Valid() && !s.Commit(42, before));
     s.Clear();
-    assert(s.Begin(42, old, {}) && s.Attach(77));
+    assert(s.Begin(42, before, {}) && s.Attach(77) && s.End(77, 1, 0xABC, false));
+    assert(!s.Valid() && !s.Commit(42, before));
+    s.Clear();
+    assert(s.Begin(42, before, {}) && s.Attach(77));
     s.Abort();
-    assert(s.Busy() && s.End(77, 1, 9999) && !s.Commit(42, old));
+    assert(s.Busy() && s.End(77, 1, Maximum) && !s.Commit(42, before));
     s.Clear();
-    assert(s.Begin(42, old, {}) && s.Attach(77) && s.End(77, 1, 0));
-    assert(s.Commit(42, old) && s.Number() == 0);
-    s.Abort(); assert(!s.Commit(42, old)); s.Clear(); assert(!s.Busy());
-    const ShutdownImage pending{true, true, false, 2, 54, 0, -1};
-    assert(CancelQueued(false, pending) && !CancelQueued(true, pending));
-    auto image = pending; image.sameContext = false; assert(!CancelQueued(false, image));
-    image = pending; image.empty = false; assert(!CancelQueued(false, image));
-    image = pending; image.state = 3; assert(!CancelQueued(false, image));
-    image = pending; image.menu = 49; assert(!CancelQueued(false, image));
-    image = pending; image.arg = 1; assert(!CancelQueued(false, image));
-    image = pending; image.title = 1; assert(!CancelQueued(false, image));
-    const ShutdownImage ownOut{true, false, true, 1, 54, 0, -1};
-    assert(CancelOwnOut(false, ownOut, true, 1) && CancelOwnOut(false, ownOut, true, 0));
-    assert(!CancelOwnOut(true, ownOut, true, 1) && !CancelOwnOut(false, ownOut, false, 1));
-    image = ownOut; image.ownScreen = false; assert(!CancelOwnOut(false, image, true, 1));
-    image = ownOut; image.sameContext = false; assert(!CancelOwnOut(false, image, true, 1));
-    assert(!CancelOwnOut(false, ownOut, true, 2));
-    assert(RestoreOutNumber(1, 1234, 1234, 2, 2));
-    assert(!RestoreOutNumber(0, 1234, 1234, 2, 2) && !RestoreOutNumber(1, 1234, 4321, 2, 2));
-    assert(!RestoreOutNumber(1, 1234, 1234, 1, 2));
-    assert(!RestoreOutNumber(1, Maximum + 1, Maximum + 1, 2, 2));
-    const ShutdownImage done{true, true, false, 1, 54, 0, -1};
-    assert(RestorePublished(true, done, 1234, 1, 1234, 1));
-    assert(RestorePublished(true, ownOut, 1234, 1, 1234, 1));
-    assert(!RestorePublished(false, done, 1234, 1, 1234, 1));
-    assert(!RestorePublished(true, done, 1234, 0, 1234, 1));
-    image = done; image.sameContext = false; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
-    image = done; image.state = 2; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
-    image = done; image.menu = 49; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
-    image = done; image.arg = 1; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
-    image = done; image.title = 1; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
-    image = done; image.empty = false; assert(!RestorePublished(true, image, 1234, 1, 1234, 1));
+    assert(s.Begin(42, before, {}) && s.Attach(77) && s.End(77, 1, 0));
+    assert(s.Commit(42, before) && s.Number() == 0);
+    s.Abort(); assert(!s.Commit(42, before)); s.Clear(); assert(!s.Busy());
+
+    assert(OwnNotification(true, true, 0xABC, 1, 0xABC, 1));
+    assert(!OwnNotification(false, true, 0xABC, 1, 0xABC, 1));
+    assert(!OwnNotification(true, false, 0xABC, 1, 0xABC, 1));
+    assert(!OwnNotification(true, true, 0xABC, 0, 0xABC, 1));
+    assert(!OwnNotification(true, true, 0xABD, 1, 0xABC, 1));
+    assert(MayNeutralize(true, Kind) && !MayNeutralize(false, Kind) && !MayNeutralize(true, 1));
+
+    const auto title = gohan::game::ScriptText(u"{夢番地|ゆめばんち}を　{変更|へんこう}します");
+    const std::u16string expected = {0xE, 0, 0, 14, 6, 10, u'ゆ', u'め', u'ば', u'ん', u'ち',
+                                    u'夢', u'番', u'地', u'を', u'　', 0xE, 0, 0, 12, 4, 8,
+                                    u'へ', u'ん', u'こ', u'う', u'変', u'更', u'し', u'ま', u'す'};
+    assert(title == expected);
     RequestShutdown(); Shutdown(); Shutdown();
+    RefreshDisplay(); RestoreDisplay();
     assert(!Wire() && !Begin(42) && !CanBegin(42) && !Busy() && Step() == PollResult::Failed);
     std::puts("card dream: ok");
 }

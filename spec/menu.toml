@@ -158,6 +158,14 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "player.passport_edit"
+label = "ソパカの文字を編集"
+desc = "自分のソパカの村名・名前・誕生日・夢番地をタッチして編集できます。通信中は使えません。OFFで入力を取り消します。セーブデータをバックアップしてから使用してください。"
+control = "toggle"
+behavior = "state"
+persist = false
+
+[[item.item]]
 id = "player.switch"
 label = "プレイヤーを切り替える"
 desc = "村のほかの住人に替わります。選ぶと、その人の家の前へ移ります。村の屋外で使います。セーブに関わるので、先にセーブデータをバックアップしてください。「やめる」かBで一覧を閉じます。"

@@ -1,5 +1,6 @@
 #include "game/card_edit.hpp"
 #include "game/card_shutdown.hpp"
+#include "game/card_lifecycle.hpp"
 #include "game/card_register.hpp"
 #include "game/card_dream.hpp"
 #include "game/card_touch.hpp"
@@ -15,6 +16,8 @@ std::uintptr_t currentOwner = owner;
 Field selected = Field::None, opened = Field::None;
 bool hidden = false, closing = false, returning = false, healthy = true, offline = true;
 bool closeReady = true, returnReady = true, touchReady = true, touchInstalled = false, touchDrain = true;
+unsigned refreshCalls = 0, restoreCalls = 0;
+bool displayRestoreReady = true;
 unsigned availMask = 0, touchWires = 0, touchStops = 0, touchAborts = 0, touchRequests = 0, touches = 0;
 struct Route {
     bool ready = true, installed = false, busy = false, finish = false, drain = true;
@@ -44,7 +47,7 @@ struct Route {
         assert(installed);
         if (!busy) return true;
         if (!finish && !(aborted && drain)) return false;
-        if (!aborted && !stopped) ++commits;
+        if (!aborted && !stopped && EditingEnabled()) ++commits;
         busy = false;
         return true;
     }
@@ -56,7 +59,12 @@ void ResetFakes() {
     hidden = closing = returning = false; healthy = offline = true;
     closeReady = returnReady = touchReady = touchDrain = true;
     availMask = touchWires = touchStops = touchAborts = touchRequests = touches = 0;
-    currentOwner = owner;
+    currentOwner = owner; refreshCalls = restoreCalls = 0; displayRestoreReady = true;
+}
+bool WireEnabled() {
+    if (!EditWire()) return false;
+    assert(!EditingEnabled() && !EditEnabledRequested());
+    return EditSetEnabled(true);
 }
 void Start(Field field, bool closed = true) {
     selected = field; opened = Field::None;
@@ -96,6 +104,8 @@ PollResult Step() { return reg.Step() ? PollResult::Finished : PollResult::Pendi
 void Abort() { reg.Abort(); }
 }
 namespace gohan::game::card::dream {
+void RefreshDisplay() { assert(EditingEnabled()); ++refreshCalls; }
+bool RestoreDisplay() { assert(!EditingEnabled()); ++restoreCalls; return displayRestoreReady; }
 bool Wire() { return dr.Wire(); }
 void RequestShutdown() { dr.Request(); }
 void Shutdown() { dr.Shutdown(); }
@@ -123,8 +133,56 @@ void Abort() {
 }
 }
 namespace {
-void Normal() {
+void Toggle() {
     ResetFakes(); assert(EditWire() && availMask == 30);
+    assert(!EditingEnabled() && !EditEnabledRequested());
+    selected = Field::Town;
+    EditStep(false); EditStep(true);
+    assert(touches == 0 && touchAborts == 0 && refreshCalls == 0 && restoreCalls == 0 && !hidden && !closing && !reg.busy && !dr.busy);
+    selected = Field::None;
+    assert(EditSetEnabled(true) && EditEnabledRequested() && !EditingEnabled());
+    Start(Field::Town);
+    assert(EditingEnabled() && reg.busy && refreshCalls > 0);
+    reg.drain = false; touchDrain = false;
+    // OFF直後にONを入力しても以前のセッションは取り消した状態から再開する。
+    assert(EditSetEnabled(false) && !EditingEnabled() && !EditEnabledRequested());
+    assert(EditSetEnabled(true) && EditEnabledRequested() && !EditingEnabled());
+    reg.finish = true;
+    const unsigned touchBefore = touches;
+    EditStep(false);
+    assert(reg.aborts == 1 && !reg.busy && reg.commits == 0 && !EditingEnabled() && restoreCalls > 0);
+    selected = Field::Dream;
+    EditStep(false); assert(touches == touchBefore && !dr.busy);
+    touchDrain = true; displayRestoreReady = false; EditStep(false);
+    assert(!EditingEnabled() && !hidden && touches == touchBefore);
+    displayRestoreReady = true; EditStep(false); assert(EditingEnabled() && !hidden);
+    Start(Field::Dream); assert(dr.busy);
+    dr.drain = false;
+    assert(EditSetEnabled(false) && !EditingEnabled());
+    dr.finish = true; EditStep(false);
+    assert(!dr.busy && dr.commits == 0 && dr.aborts == 1 && !hidden);
+    const auto aborts = touchAborts;
+    selected = Field::Player;
+    EditStep(false); EditStep(true);
+    assert(touchAborts == aborts && !closing && reg.begins == 1 && dr.begins == 1);
+    selected = Field::None;
+    assert(EditSetEnabled(true));
+    Start(Field::Birthday, false);
+    assert(EditSetEnabled(false));
+    EditStep(false);
+    assert(!closing && !reg.busy && !EditingEnabled());
+    assert(EditSetEnabled(true));
+    Start(Field::Birthday);
+    reg.finish = true; EditStep(false); EditStep(false); assert(returning);
+    assert(EditSetEnabled(false)); EditStep(false);
+    assert(!returning && !hidden && reg.commits == 1 && !EditingEnabled());
+    assert(reg.requests == 0 && dr.requests == 0 && touchRequests == 0);
+    assert(EditSetEnabled(true)); Start(Field::Player);
+    EditRequestStop(); assert(!EditingEnabled() && !EditEnabledRequested() && !EditSetEnabled(true));
+    EditShutdown(); Stopped();
+}
+void Normal() {
+    ResetFakes(); assert(WireEnabled() && availMask == 30);
     for (auto field : {Field::Town, Field::Player, Field::Birthday, Field::Dream}) {
         Start(field); assert(opened == field);
         EditStep(false); assert(!returning);
@@ -140,7 +198,7 @@ void Normal() {
     offline = true; assert(EditStop()); EditShutdown(); Stopped();
 }
 void PartialBegin() {
-    ResetFakes(); assert(EditWire());
+    ResetFakes(); assert(WireEnabled());
     reg.beginOk = false; reg.partial = true; reg.drain = false;
     Start(Field::Town); assert(reg.busy && reg.begins == 1);
     reg.finish = true;
@@ -150,7 +208,7 @@ void PartialBegin() {
     EditShutdown(); Stopped();
 }
 void NoNewAfterStop() {
-    ResetFakes(); assert(EditWire());
+    ResetFakes(); assert(WireEnabled());
     assert(EditStop());
     const auto before = touches;
     selected = Field::Dream; EditStep(false); EditStep(false);
@@ -158,7 +216,7 @@ void NoNewAfterStop() {
     EditShutdown(); Stopped();
 }
 void Forced(Field field) {
-    ResetFakes(); assert(EditWire());
+    ResetFakes(); assert(WireEnabled());
     Start(field); assert(reg.busy || dr.busy);
     reg.drain = dr.drain = touchDrain = false;
     assert(!EditStop()); assert(reg.busy || dr.busy);
@@ -167,7 +225,7 @@ void Forced(Field field) {
     Stopped();
 }
 void RequestedWithoutFrame() {
-    ResetFakes(); assert(EditWire()); Start(Field::Birthday);
+    ResetFakes(); assert(WireEnabled()); Start(Field::Birthday);
     assert(reg.busy && !dr.busy);
     reg.drain = touchDrain = false;
     EditRequestStop();
@@ -179,28 +237,28 @@ void RequestedWithoutFrame() {
     Stopped();
 }
 void OwnerChanged() {
-    ResetFakes(); assert(EditWire()); Start(Field::Dream);
+    ResetFakes(); assert(WireEnabled()); Start(Field::Dream);
     dr.drain = false; currentOwner = owner + 4;
     EditStep(false); assert(dr.aborts != 0 && dr.busy && dr.commits == 0);
     dr.finish = true; EditStop(); assert(dr.commits == 0);
     EditShutdown(); Stopped();
 }
 void ClosingAndReturning() {
-    ResetFakes(); assert(EditWire()); Start(Field::Player, false); assert(!reg.busy);
+    ResetFakes(); assert(WireEnabled()); Start(Field::Player, false); assert(!reg.busy);
     touchDrain = false; assert(!EditStop()); EditShutdown(); Stopped();
-    ResetFakes(); assert(EditWire()); Start(Field::Birthday); reg.finish = true;
+    ResetFakes(); assert(WireEnabled()); Start(Field::Birthday); reg.finish = true;
     EditStep(false); EditStep(false); assert(returning && !reg.busy);
     returnReady = false; touchDrain = false; assert(!EditStop()); EditShutdown(); Stopped();
 }
 void Rollback() {
-    ResetFakes(); dr.ready = false; assert(EditWire() && availMask == 14);
+    ResetFakes(); dr.ready = false; assert(WireEnabled() && availMask == 14);
     selected = Field::Dream; EditStep(false); assert(!hidden && !closing);
     EditShutdown(); assert(reg.stops == 1 && dr.stops == 0 && touchStops == 1); Stopped();
     ResetFakes(); touchReady = false; assert(!EditWire());
     assert(reg.stops == 1 && dr.stops == 1 && touchStops == 0); Stopped();
     ResetFakes(); reg.ready = dr.ready = false; assert(!EditWire());
     assert(reg.stops == 0 && dr.stops == 0 && touchWires == 0); Stopped();
-    ResetFakes(); assert(EditWire()); EditShutdown(); Stopped();
+    ResetFakes(); assert(WireEnabled()); EditShutdown(); Stopped();
 }
 }
 int main(int argc, char **argv) {
@@ -211,7 +269,7 @@ int main(int argc, char **argv) {
         else if (!std::strcmp(argv[1], "forced")) Forced(Field::Dream);
         else return 2;
     } else {
-        Normal(); PartialBegin(); NoNewAfterStop(); Forced(Field::Town); Forced(Field::Birthday); Forced(Field::Dream);
+        Toggle(); Normal(); PartialBegin(); NoNewAfterStop(); Forced(Field::Town); Forced(Field::Birthday); Forced(Field::Dream);
         RequestedWithoutFrame();
         OwnerChanged(); ClosingAndReturning(); Rollback();
     }
