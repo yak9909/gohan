@@ -322,7 +322,7 @@ bool Step() {
     else if (const char *why = Panel().Content().Failure(); *why) {
         Tell(why);
         stay = false;
-    } else if (const auto why = land::Changing() ? land::Refusal::None : land::Ready(); why != land::Refusal::None) { // 部屋を離れた・通信が始まった
+    } else if (const auto why = land::Busy() ? land::Refusal::None : land::Ready(); why != land::Refusal::None) { // 部屋を離れた・通信が始まった
         Tell(session.Changed() ? "続けられなくなったので閉じました。替えた区画は、元に戻します" : Text(why));
         stay = false;
     } else if (Panel().Content().Live()) {

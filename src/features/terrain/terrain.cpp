@@ -26,19 +26,6 @@ core::input_block::Owner input_owner;
 int column = 3, row = 3;
 unsigned warned_cell = land::Cells, warned_number = land::Numbers; // 1 度知らせた区画と番号。同じ物をもう一度選んだら替える
 
-const char *Reason(land::ReloadWhy why) {
-    using land::ReloadWhy;
-    switch (why) {
-    case ReloadWhy::Player: return "立てる所がない";
-    case ReloadWhy::Passage: return "外周の区画";
-    case ReloadWhy::Building: return "建物の高さ";
-    case ReloadWhy::Memory: return "メモリの空き";
-    case ReloadWhy::Cells: return "準備中の区画";
-    case ReloadWhy::Shadows: return "準備中の影";
-    case ReloadWhy::Heaps: return "メモリの種類";
-    default: return "使えない版";
-    }
-}
 } // namespace
 const char *Text(land::Refusal why) {
     using land::Refusal;
@@ -48,7 +35,8 @@ const char *Text(land::Refusal why) {
     case Refusal::Online: return "通信中は替えられません";
     case Refusal::Saving: return "セーブが終わってから使ってください";
     case Refusal::Unsupported: return "村では使えない番号があります";
-    default: return "部屋の移動を始められませんでした";
+    case Refusal::Preparing: return "村の用意が終わってから、もう一度実行してください";
+    default: return "この村の作りでは、地形を替えられません";
     }
 }
 namespace {
@@ -145,17 +133,16 @@ struct Village {
     }
     static bool Free() { return !working && !land::Busy() && land::Ready() == land::Refusal::None; }
     static bool Read(land::Map &out) { return land::Read(out); }
-    static land::ReloadWhy Why(const land::Map &now, const land::Map &next) { return land::CanLive(now, next); }
+    static land::Blocked Why() { return land::CanLive(); }
     static bool Fits(const land::Map &map) {
         const auto sizes = Sizes(map);
         return std::find(sizes.begin(), sizes.end(), 0u) == sizes.end() && land::Needed(sizes) <= land::ModelMemory;
     }
-    static void Live(const land::Map &next) { if (!land::ApplyLive(next, Sizes(next))) shown.Again(); }
-    static void Reload(const land::Map &next) { land::Apply(next, Sizes(next)); }
+    static bool Apply(const land::Map &next) { return land::Apply(next, Sizes(next)) == land::Refusal::None; }
 };
 void StandBack() {
     auto *actor = game::player::LocalActor();
-    if (!stood_known || !actor || land::LastReload() != land::ReloadWhy::None) return; // 部屋を読み直した時は、ゲームが置いた所のまま
+    if (!stood_known || !actor) return;
     game::player::SetXZ(actor, stood[0], stood[2]);
     game::player::SetHeight(actor, stood[1]);
 }
@@ -169,7 +156,7 @@ void StepPreview() {
     Village village;
     switch (shown.Step(village)) {
     case Preview::Event::None: break;
-    case Preview::Event::Later: Tell("この区画は、その場では替えられません。けっていすると、部屋を読み直して替えます"); break;
+    case Preview::Event::Blocked: Tell("この村の作りでは、地形を替えられません", true); break;
     case Preview::Event::Restored: StandBack(); break;
     case Preview::Event::Commit: {
         menu::Result result;
@@ -263,13 +250,11 @@ void Step() {
     if (quiet && event == land::Event::Cancelled) shown.Again();
     if (quiet && !land::Busy() && land::Ready() != land::Refusal::None) stood_known = false; // 部屋を離れた後は、元の場所へ動かさない
     StepPreview();
-    core::input_block::Global().Set(input_owner, {land::Changing() ? core::input_block::group::Everything : 0, 0});
+    core::input_block::Global().Set(input_owner, {land::Busy() ? core::input_block::group::Everything : 0, 0});
     switch (event) {
     case land::Event::None: break;
     case land::Event::Done:
-        if (quiet) break;
-        if (const auto why = land::LastReload(); why == land::ReloadWhy::None) Tell("地形を替えました");
-        else Tell(std::string("部屋を読み直して、地形を替えました（") + Reason(why) + "）");
+        if (!quiet) Tell("地形を替えました");
         break;
     case land::Event::Cancelled: if (!quiet) Tell("替える前に部屋の移動が進みました。地形は前のままです", true); break;
     case land::Event::Broken: Tell("地形は替わりましたが、地面が欠けています。部屋を移ると直ります", true); break;
