@@ -7,8 +7,8 @@ namespace gohan::game::pretendo {
 inline constexpr std::uint32_t PostBytes = 0x1AC;
 constexpr std::uint32_t SafePostBytes(std::uint32_t received) { return received > PostBytes ? PostBytes : received; }
 
-// 直しの一覧。spec/menu.toml の選択肢と同じ順。
-enum Fix : unsigned { IslandRoom = 1u << 0, FriendRoom = 1u << 1, PrivateChat = 1u << 2, AllFixes = 7 };
+// 直しと守り。どれも、初めから効かせる。
+enum Fix : unsigned { IslandRoom = 1u << 0, FriendRoom = 1u << 1, PrivateChat = 1u << 2, PostGuard = 1u << 3, AllFixes = 15 };
 
 // 個人あてのチャットを乗せる、フレンドへのお知らせ。104〜108 は、ゲームが使わず、受け取っても捨てる。
 inline constexpr std::uint32_t PrivateNotice = 108, NoticeUnit = 1000; // 届く時は、種類が 1000 倍になる
