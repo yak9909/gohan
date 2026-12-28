@@ -199,9 +199,9 @@ def main() -> int:
     run(['tests/host/test_map_players.cpp'], 'test_map_players')
     run(['tests/host/test_street_progress.cpp', 'src/game/street_progress.cpp'], 'test_street_progress')
     run(['tests/host/test_street_entry.cpp', 'src/features/town_street/town_street.cpp', 'src/game/street_progress.cpp',
-         'src/core/frame.cpp'], 'test_street_entry', ('tests/host/street_fakes', 'src', 'build/gen'))
-    run(['tests/host/test_unlock_works.cpp', 'src/features/unlock_works/unlock_works.cpp'], 'test_unlock_works')
-    run(['tests/host/test_town_grass_type.cpp', 'src/features/town/grass_type.cpp'], 'test_town_grass_type', ('src', 'build/gen'))
+         'src/core/frame.cpp'], 'test_street_entry', ('tests/host/street_fakes', 'src', 'build/host/gen-sample'))
+    run(['tests/host/test_unlock_works.cpp', 'src/features/unlock_works/unlock_works.cpp'], 'test_unlock_works', ('src', 'build/host/gen-sample'))
+    run(['tests/host/test_town_grass_type.cpp', 'src/features/town/grass_type.cpp'], 'test_town_grass_type', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_badge.cpp', 'src/game/badge.cpp', 'src/game/patch_set.cpp',
          'src/features/badge/badge.cpp'], 'test_badge', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_trap_patch.cpp', 'src/game/cheats.cpp', 'src/game/patch_set.cpp',
