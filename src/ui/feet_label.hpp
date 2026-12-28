@@ -3,9 +3,9 @@
 #include <string_view>
 
 // 上画面左下に出す小さな文字表示。メニューの描画器に合流させる。
-// 全部ゲームのスレッドから呼ぶ。空の文字で消す。
+// 全部ゲームのスレッドから呼ぶ。visible=false で消す。
 namespace gohan::ui::feet_label {
-void Set(std::string_view text);
+void Set(bool visible, std::uint16_t id, std::uint16_t flags, std::string_view name);
 // 終了時だけ別のスレッドから呼べる。表示を取り下げ、以後の Set を受け付けない。
 void Stop();
 bool Visible();

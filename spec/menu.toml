@@ -317,7 +317,7 @@ behavior = "state"
 [[item.item]]
 id = "items.feet_name"
 label = "足元のアイテム名を表示"
-desc = "足元のアイテムの名前を上画面の右下に表示します。移動すると名前も変わります。"
+desc = "足元のアイテムのフラグ・ID・名前を上画面の左下に表示します。フラグが0なら省きます。"
 control = "toggle"
 behavior = "state"
 

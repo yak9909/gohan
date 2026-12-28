@@ -2979,16 +2979,6 @@
       ]
     },
     {
-      "name": "feet-notices",
-      "label": "足元名 / 左下と2件の通知（PCの書体代役）",
-      "contains": ["あい", "通知A", "通知B"]
-    },
-    {
-      "name": "feet-only",
-      "label": "足元名 / 通知なしで残る左下（PCの書体代役）",
-      "contains": ["あい"]
-    },
-    {
       "name": "notice-long-name",
       "label": "通知 / 長い名前",
       "contains": [
@@ -3369,6 +3359,88 @@
         "動かす",
         "所持金"
       ]
+    },
+    {
+      "name": "feet-flagged",
+      "label": "足元 / フラグとIDの別色・名称は白（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "002B",
+        "あい漢字"
+      ]
+    },
+    {
+      "name": "feet-only",
+      "label": "足元 / フラグ0では括弧なし（PCの書体代役）",
+      "contains": [
+        "002B",
+        "あい漢字"
+      ]
+    },
+    {
+      "name": "feet-changed",
+      "label": "足元 / フラグだけ変更（PCの書体代役）",
+      "contains": [
+        "(ABCD)",
+        "002B",
+        "あい漢字"
+      ]
+    },
+    {
+      "name": "feet-loading",
+      "label": "足元 / 名前の読み込み中は新IDのみとフラグ（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "10AF"
+      ]
+    },
+    {
+      "name": "feet-unknown",
+      "label": "足元 / 確定不明の名前（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "10AF",
+        "不明"
+      ]
+    },
+    {
+      "name": "feet-long",
+      "label": "足元 / 幅制限がある長名・番号優先（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "002B",
+        "あい"
+      ]
+    },
+    {
+      "name": "feet-notices",
+      "label": "足元 / 2件の通知と共存（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "002B",
+        "あい漢字",
+        "通知"
+      ]
+    },
+    {
+      "name": "feet-notices-full",
+      "label": "足元 / 7件の通知と共存（PCの書体代役）",
+      "contains": [
+        "(8000)",
+        "002B",
+        "あい漢字",
+        "通知"
+      ]
+    },
+    {
+      "name": "feet-empty",
+      "label": "足元 / 空マスで消去（PCの書体代役）",
+      "contains": []
+    },
+    {
+      "name": "feet-off",
+      "label": "足元 / オフで消去（PCの書体代役）",
+      "contains": []
     }
   ]
 }

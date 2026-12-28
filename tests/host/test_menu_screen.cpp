@@ -113,13 +113,13 @@ int main() {
     // 足元名は通常画面のみに合成し、名前の変化・非表示を反映する。
     font_fixture::Font feet_font;
     gohan::game::SetLoadedUiFontForHost(&feet_font.res);
-    gohan::ui::feet_label::Set("あい"); Frames(3);
-    assert(TopHasText("あい") && lyt::Last().top.count == 2 && lyt::Last().bottom.count == 0);
-    gohan::ui::feet_label::Set("漢字"); Frames(3);
+    gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
+    assert(TopHasText("あい") && TopHasText("002B") && !TopHasText("(8000)") && lyt::Last().top.count == 3 && lyt::Last().bottom.count == 0);
+    gohan::ui::feet_label::Set(true, 0x002B, 0x8000, "漢字"); Frames(3);
     assert(TopHasText("漢字") && !TopHasText("あい"));
-    gohan::ui::feet_label::Set({}); Frames(3);
+    gohan::ui::feet_label::Set(false, 0, 0, {}); Frames(3);
     assert(lyt::Last().top.count == 0);
-    gohan::ui::feet_label::Set("あい"); Frames(3);
+    gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
     assert(TopHasText("あい"));
     // 複数の通知中も左下の足元名を先に描き、通知の退場だけを消す。
     assert(gohan::menu::PostText("通知A", "足元の確認")); Frames(1);
@@ -135,11 +135,11 @@ int main() {
     assert(both.commands[1].kind == lyt::Kind::Text && both.commands[1].bounds.x < 240);
     assert(both.rectangles <= gohan::core::limits::RendererRects && both.texts <= gohan::core::limits::RendererTexts);
     assert(both.estimatedBytes <= gohan::core::limits::RendererRecordBytes * gohan::core::limits::RendererRecordPercent / 100);
-    gohan::ui::feet_label::Set("漢字"); Frames(3);
+    gohan::ui::feet_label::Set(true, 0x002B, 0x8000, "漢字"); Frames(3);
     assert(TopHasText("漢字") && TopHasText("通知B") && !TopHasText("あい"));
     Frames(400);
-    assert(TopHasText("漢字") && !TopHasText("通知A") && !TopHasText("通知B") && lyt::Last().top.count == 2);
-    gohan::ui::feet_label::Set("あい"); Frames(3);
+    assert(TopHasText("漢字") && !TopHasText("通知A") && !TopHasText("通知B") && TopHasText("(8000)") && TopHasText("002B") && lyt::Last().top.count == 4);
+    gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
 
     // 上画面にだけ描き、下画面へのタッチは何も変えない。
     // 開くフレームで Set が Busy なら古い要求が残り、次のフレームで置き直す。
@@ -151,7 +151,7 @@ int main() {
     assert(top.commands[0].kind == lyt::Kind::Image && top.commands[0].bounds.x == 4);
     assert(TopHasText("GOHAN") && TopHasText("見本"));
     assert(!TopHasText("あい")); // 既存メニューに描画容量を譲る
-    gohan::ui::feet_label::Set("漢字"); // 開いている間に足元が変わっても一覧に混ぜない
+    gohan::ui::feet_label::Set(true, 0x002B, 0x8000, "漢字"); // 開いている間に足元が変わっても一覧に混ぜない
     assert(gohan::ui::native_panels::PanelInput().Blocked());
     Press(CTRPluginFramework::Key::A); Frames(15);
     assert(TopHasText("見本のフラグ") && TopHasText("OFF"));
@@ -186,8 +186,8 @@ int main() {
     Blocked(false); // 退場の描画中も要求は外れる。
     assert(!gohan::ui::native_panels::PanelInput().Blocked());
     Frames(40);
-    assert(TopHasText("漢字") && lyt::Last().top.count == 2 && lyt::Last().bottom.count == 0);
-    gohan::ui::feet_label::Set({}); Frames(3);
+    assert(TopHasText("漢字") && TopHasText("(8000)") && TopHasText("002B") && lyt::Last().top.count == 4 && lyt::Last().bottom.count == 0);
+    gohan::ui::feet_label::Set(false, 0, 0, {}); Frames(3);
     gohan::game::SetLoadedUiFontForHost(nullptr);
     assert(lyt::Last().top.count == 0 && lyt::Last().bottom.count == 0);
     const int presents_after_close = lyt::Presents();

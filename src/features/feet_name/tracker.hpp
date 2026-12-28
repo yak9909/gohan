@@ -9,7 +9,7 @@ namespace gohan::features::feet_name {
 class Tracker {
   public:
     template<class Publish> void Clear(Publish publish) {
-        if (shown_) publish(std::string_view{});
+        if (shown_) publish(false, std::uint16_t{}, std::uint16_t{}, std::string_view{});
         shown_ = false;
     }
 
@@ -28,14 +28,10 @@ class Tracker {
         frames_ = 0;
         const auto id = game::feet_item::Id(value);
         char text[128]{};
-        const bool buried = game::feet_item::Buried(value);
-        const char *prefix = buried ? "埋: " : "";
-        const int offset = std::snprintf(text, sizeof(text), "%s", prefix);
-        const auto room = sizeof(text) - static_cast<std::size_t>(offset);
-        auto *out = text + offset;
-        if (!name(id, out, room) || !out[0])
-            std::snprintf(out, room, settled ? "不明 %04X" : "%04X", unsigned(id));
-        publish(std::string_view{text});
+        // 番号は名称表の有無とは独立して出す。読み込み中は番号だけ、確定後の不明は白で示す。
+        if (!name(id, text, sizeof(text)) || !text[0])
+            std::snprintf(text, sizeof(text), "%s", settled ? "不明" : "");
+        publish(true, id, game::feet_item::Flags(value), std::string_view{text});
     }
 
   private:
