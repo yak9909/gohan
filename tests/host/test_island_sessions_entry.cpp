@@ -173,6 +173,8 @@ void SetIslandBusy(bool busy) { friend_busy = busy; }
 }
 namespace gohan::game::island_search {
 bool Wire() { search_wired = wire_search; return search_wired; }
+Entry simulated=Entry::Ready;
+Entry CheckEntry() { return CanStart() ? simulated : Entry::Multiplayer; }
 bool CanStart() { return search_wired && network && !native_pending; }
 bool Available() { return CanStart() && connected; }
 bool ConnectedForList() { return search_wired && network && connected; }
@@ -541,11 +543,26 @@ int main(int argc, char **argv) {
     lease_state.requested = true; assert(run() == menu::Result::Busy); lease_state.requested = false;
     assert(!owner && !search_starts && !list_starts);
 
+    // 準備待ち中は画面や通信を取らず、Bで中止できる。待ち続けた場合も理由を示す。
+    search::simulated=search::Entry::Field;
+    assert(run()==menu::Result::Ok); Frame();
+    input_buttons=block::part::B; Frame(); input_buttons=0; FinishCancel();
+    assert(!owner && !search_starts && message=="中止しました");
+    assert(run()==menu::Result::Ok);
+    for (unsigned i=0;i<605;++i) Frame();
+    assert(!owner && !search_starts && message=="セーブ中か画面の切り替え中です");
+    search::simulated=search::Entry::Ready;
+
     // 屋外・屋内とも、先に自分で開始した接続が成功するまで検索一覧を開かない。
     for (const unsigned location : {0u, 0x43u}) {
         bottom.room=location; connected=false; connect_finish=false;
         reaction=game::reaction_exit::State::Waiting;
+        search::simulated=search::Entry::Service;
         assert(run()==menu::Result::Ok); Frame(); assert(!owner);
+        for (unsigned i=0;i<8;++i) Frame();
+        assert(!owner && !connect_owned);
+        search::simulated=search::Entry::Ready;
+        Frame(); assert(!owner);
         reaction=game::reaction_exit::State::Clear; Frame(); Hide(); Frame();
         assert(status==search::Status::Connecting && !list_busy);
         const auto calls=prepare_calls;

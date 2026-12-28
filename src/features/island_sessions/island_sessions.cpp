@@ -21,6 +21,8 @@ namespace gohan::features::island_sessions {
 #ifdef GOHAN_DEV
 // 停止ダンプから読む単一書き手の診断。終了処理で上書きしない。
 [[gnu::used]] FailureSnapshot island_entry_failure{};
+// 項目を押した時から一覧を開くまでに待った理由。成功後も次回の実行まで残す。
+[[gnu::used]] unsigned island_entry_wait_mask{};
 #endif
 namespace {
 namespace search = game::island_search;
@@ -39,7 +41,7 @@ enum class Phase { Idle, AwaitMenu, Hiding, Searching, Results, Viewing, Closing
                    ValidatingJoin, JoinRestoring, JoinArmed, Cancelling, Restoring, Refreshing, VerificationRestoring, Verification };
 Phase phase = Phase::Idle;
 std::uint32_t room = 0;
-unsigned waited = 0;
+unsigned waited = 0, entry_wait = 0;
 std::uint32_t last_refresh = 0;
 bool new_requested = false;
 unsigned verify_attempts = 0, verify_retry = 0;
@@ -58,6 +60,18 @@ core::Signal wired, stopping, drained, exiting;
 core::SpinMutex execution;
 
 void Tell(const char *text, bool red = false) { menu::PostText(Title, text, red); }
+const char *EntryMessage(search::Entry entry) {
+    using E = search::Entry;
+    switch (entry) {
+    case E::Multiplayer: return "通信プレイ中は使えません";
+    case E::Field: return "セーブ中か画面の切り替え中です";
+    case E::Mode: return "島の検索設定を確認できません";
+    case E::Framework: return "インターネット接続の準備ができません";
+    case E::Service: return "通信の切り替えが終わりません";
+    case E::Busy: return "前の検索が終了していません";
+    default: return "島の検索を利用できません";
+    }
+}
 bool SetBlock(block::Mask mask) {
     const auto r = block::Global().Set(input_owner, {mask, 0});
     return r == block::Result::Ok || r == block::Result::Unchanged;
@@ -175,7 +189,7 @@ void StepLocked() {
     b_held = b;
 
     // Bを閉じる操作に使った時は、離してから新しいBだけを取る。検索・開く前だけが対象。
-    if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results || phase == Phase::Refreshing ||
+    if (press && !menu_open && (phase == Phase::AwaitMenu || phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results || phase == Phase::Refreshing ||
                                 phase == Phase::VerificationRestoring))
         Cancel("中止しました");
     // 直行開始後は、純正の移動や会話を監視側の場面条件で止めない。
@@ -190,11 +204,21 @@ void StepLocked() {
     case Phase::AwaitMenu:
         if (!list::CanPrepare() || !LeaseFree(state)) {
             Cancel("通常画面で使ってください",true);
-        } else if (!search::CanStart()) {
-            Cancel("通信中または接続できない状態です",true);
         } else if (++waited > MenuWait) {
             Cancel("メニューを閉じてから実行してください",true);
         } else if (!stopping.Get() && !menu_open && InputFree()) {
+            // メニューを閉じる間にフレンド接続や保存が完了することがある。
+            const auto entry=search::CheckEntry();
+#ifdef GOHAN_DEV
+            island_entry_wait_mask |= 1u << static_cast<unsigned>(entry);
+#endif
+            if (entry!=search::Entry::Ready) {
+                if (entry==search::Entry::Multiplayer || entry==search::Entry::Unavailable ||
+                    ++entry_wait>=MenuWait) Cancel(EntryMessage(entry),true,FailureReason::Connect);
+                else if (entry_wait==1) { waited=0; Tell("接続の準備を待っています。Bで中止できます"); }
+                break;
+            }
+            entry_wait=0;
             const auto reaction=game::reaction_exit::Close(reaction_session);
             if (reaction==game::reaction_exit::State::Unsupported) {
                 Cancel("リアクション帳を閉じてください",true); break;
@@ -492,11 +516,15 @@ menu::Result Run() {
         }
         if (cleanup_pending || !LeaseFree(lease::Status()) || search::Busy() || list::Busy() ||
             (join_wired && join::Busy())) return menu::Result::Busy;
-        if (!search::CanStart()) {
-            Tell("通信中または接続できない状態です",true);
+        const auto entry=search::CheckEntry();
+#ifdef GOHAN_DEV
+        island_entry_wait_mask = 1u << static_cast<unsigned>(entry);
+#endif
+        if (entry==search::Entry::Multiplayer || entry==search::Entry::Unavailable) {
+            Tell(EntryMessage(entry),true);
             return menu::Result::Told;
         }
-        room = screen.room;
+        room = screen.room; entry_wait=0;
         game::best_friend::SetIslandBusy(true);
         phase = Phase::AwaitMenu;
         waited = 0;

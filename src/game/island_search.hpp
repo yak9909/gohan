@@ -6,6 +6,8 @@ namespace gohan::game::island_search {
 enum class Status { Idle, Connecting, Searching, Ready, Empty, Error, Cancelled };
 bool Wire();
 // ゲームのスレッド専用。通常フィールドの非通信時だけ開始し、接続済みなら借りる。
+enum class Entry { Ready, Multiplayer, Field, Service, Framework, Mode, Unavailable, Busy };
+Entry CheckEntry();
 bool CanStart();
 bool Available(); // 接続・検索結果の有効性（検索jobがPendingならfalse）
 // 一覧を保持できる同じ通信・本人・場面の状態。Refresh中も確認できる。

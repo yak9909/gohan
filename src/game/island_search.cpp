@@ -273,15 +273,22 @@ bool Refresh() {
     elapsed=drain_elapsed=0;
     return true;
 }
-bool CanStart() {
-    if (!wired.Get() || exchange.Stopped() || exchange.Pending() || connection_closing || status==Status::Connecting ||
-        !FieldStable() || !IslandMode(At<unsigned>(IslandKind))) return false;
+Entry CheckEntry() {
+    if (!wired.Get() || exchange.Stopped()) return Entry::Unavailable;
+    if (exchange.Pending() || connection_closing || status==Status::Connecting) return Entry::Busy;
     const auto mgr=At<Address>(NetMgr);
+    if (!Object(mgr,0x132B5)) return Entry::Framework;
+    if (At<std::uint8_t>(mgr+0x13266)!=6 || At<std::uint8_t>(mgr+0x1326F)>1)
+        return Entry::Multiplayer;
+    if (!FieldStable()) return Entry::Field;
+    if (!IslandMode(At<unsigned>(IslandKind))) return Entry::Mode;
     Services services{};
-    if (!NetIdle(mgr,services) || At<std::uint8_t>(mgr+0x1326B) || At<std::uint8_t>(mgr+0x132B4)) return false;
-    if (services.Connected()) return Available();
-    return services.Disconnected() && !connection_owner;
+    if (!NetIdle(mgr,services) || At<std::uint8_t>(mgr+0x1326B) || At<std::uint8_t>(mgr+0x132B4))
+        return Entry::Service;
+    if (services.Connected()) return Available() ? Entry::Ready : Entry::Framework;
+    return services.Disconnected() && !connection_owner ? Entry::Ready : Entry::Service;
 }
+bool CanStart() { return CheckEntry()==Entry::Ready; }
 bool StartBrowse() {
     if (!OwnField() || !Connected(&start_framework) || At<std::uint8_t>(start_framework+0x30)) return false;
     start_manager=At<Address>(SessionManager);
