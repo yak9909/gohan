@@ -3,6 +3,10 @@
 #include <cstdint>
 
 namespace gohan::game::best_friend::detail {
+constexpr unsigned VillageSlot(unsigned raw, unsigned mode, unsigned original) {
+    if (raw < 4) return raw;
+    return raw < 8 && mode == 2 && original < 4 ? original : 4;
+}
 struct Owner {
     std::uintptr_t manager = 0, save = 0;
     std::uint32_t resident = 0;

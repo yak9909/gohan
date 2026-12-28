@@ -12,6 +12,9 @@ void Wait(Recovery &r, unsigned count, Observation state, bool on) {
 }
 }
 int main() {
+    static_assert(VillageSlot(7,2,0)==0 && VillageSlot(7,2,3)==3);
+    static_assert(VillageSlot(7,6,0)==4 && VillageSlot(8,2,0)==4);
+    static_assert(VillageSlot(7,2,4)==4 && VillageSlot(1,6,0)==1);
     Services q{};
     assert(Inspect(q)==Service::Disconnected);
     q[9]=8;

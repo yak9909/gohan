@@ -68,14 +68,17 @@ Owner ReadOwner() {
     Owner o{};
     o.manager = At<Address>(Manager);
     o.save = At<Address>(OwnSave);
-    o.slot = At<std::uint8_t>(SaveSlot);
+    if (!Object(o.manager, ManagerBytes) || !Object(o.save, Consent+1)) return {};
+    const auto raw = At<std::uint8_t>(SaveSlot);
     // 通信中は本人の写しがキャッシュ枠に移る。元の村の枠は純正の復帰処理と同じ欄。
-    if (o.slot >= 4 && o.manager && At<std::uint8_t>(o.manager+0x13266)==2)
-        o.slot=At<std::uint8_t>(o.manager+0x1329C);
-    if (o.slot >= 4 || !Object(o.manager, ManagerBytes) || !Object(o.save, Consent+1)) return {};
+    const auto village = [&] {
+        return VillageSlot(raw, At<std::uint8_t>(o.manager+0x13266), At<std::uint8_t>(o.manager+0x1329C));
+    };
+    o.slot = village();
+    if (o.slot >= 4) return {};
     const auto player = At<std::uint16_t>(o.save+Resident), town = At<std::uint16_t>(o.save+Resident+22);
     if (!player || !town || At<Address>(Manager) != o.manager || At<Address>(OwnSave) != o.save ||
-        At<std::uint8_t>(SaveSlot) != o.slot) return {};
+        At<std::uint8_t>(SaveSlot) != raw || village() != o.slot) return {};
     o.resident = (std::uint32_t(town)<<16)|player;
     return o;
 }
