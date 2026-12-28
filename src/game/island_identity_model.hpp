@@ -12,7 +12,7 @@ struct Context {
 };
 constexpr bool ValidContext(const Context &c) {
     return c.stable && c.net && c.scene && c.framework && c.system && c.manager && c.actor && c.save &&
-        c.id && c.room >= 0x68 && c.room <= 0x7F && c.own < 4 && c.registered <= 15 && c.active <= 15;
+        c.id && c.own < 4 && c.registered <= 15 && c.active <= 15;
 }
 constexpr bool Eligible(const Context &c, unsigned slot) {
     return slot < 4 && (slot == c.own || (c.registered & c.active & (1u << slot)));

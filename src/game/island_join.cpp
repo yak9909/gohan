@@ -35,6 +35,17 @@ Intent intent = Intent::Selected;
 bool new_wired = false;
 unsigned mode_at_selection = 0, own_slot = 4, frames = 0, quiet = 0, validation_room = 0, owner_absent=0;
 bool search_owned = false;
+enum class Direct { Idle, Connect, Match, Cleanup };
+Direct direct=Direct::Idle;
+Address created_heap=0;
+constexpr Address IslandHeap=0x0094CC5C;
+constexpr CodeCheck direct_checks[] = {
+    {0x006166E0,32,0x8989E267}, {0x002F6D7C,32,0x6D528523},
+    {0x00283230,32,0xD301C312}, {0x00624680,32,0xB9AEECE9},
+    {0x0061CEA8,32,0xFCE33B40}, {0x0061CEE0,32,0x4482B2BB},
+    {0x0075D83C,32,0xEDE32F23}, {0x00625E60,32,0x6BFC8A44},
+    {0x0010C49C,32,0x837DA103}
+};
 
 template<class R, class... A> R Call(Address fn, A... a) {
     return reinterpret_cast<R(*)(A...)>(fn)(a...);
@@ -284,7 +295,64 @@ bool StartNew() {
     gate.ValidationFailed(false);
     return false;
 }
+// 一覧の貸出と通信を返してから純正の島マッチングを駆動する。
+bool DepartNow() {
+    if (direct!=Direct::Idle || gate.State()!=Phase::Armed || !SameOwner() ||
+        Mode(owner)!=6 || CurrentRoom()!=validation_room || !VerifyNative(direct_checks) ||
+        !Call<int>(0x006166E0)) return false;
+    frames=0; created_heap=0; direct=Direct::Connect;
+    return true;
+}
+namespace {
+bool EnsureIslandHeap() {
+    if (At<Address>(IslandHeap)) return true;
+    const auto stage=At<Address>(0x0094CC48);
+    if (!Object(stage,4)) return false;
+    // 純正と同じ名前、親、整列。島外で新たに作る場合だけ小さいヒープを使う。
+    const Address name[]={0x008FEC00,0x0010C440};
+    created_heap=Call<Address>(0x002F6D7C,0x45000u,name,stage,1,0);
+    if (!created_heap) return false;
+    *reinterpret_cast<Address *>(IslandHeap)=created_heap;
+    return true;
+}
+void DriveDirect() {
+    if (direct==Direct::Idle) return;
+    if (At<Address>(NetMgr)!=owner) { direct=Direct::Idle; gate.Cancel(true); if (!active.Get()) gate.FailedDeparture(); return; }
+    const Address island=owner+0x27A0;
+    if (direct==Direct::Connect) {
+        if (gate.State()!=Phase::Armed || !SameOwner() || CurrentRoom()!=validation_room ||
+            ++frames>3600 || Call<bool>(0x007463E4,NetInstance)) direct=Direct::Cleanup;
+        else if (Call<int>(0x00617E74,owner)) {
+            if (!EnsureIslandHeap()) direct=Direct::Cleanup;
+            else {
+                Call<void>(0x00283230);
+                Call<void>(0x00624680,2);
+                gate.Departing();
+                Call<int>(0x0061CEA8,island);
+                direct=Direct::Match;
+            }
+        }
+    } else if (direct==Direct::Match) {
+        const int result=Call<int>(0x0075D83C,island);
+        if (result>0 && gate.State()==Phase::Accepted) {
+            Call<int>(0x0061CEE0,island,0);
+            created_heap=0;
+            direct=Direct::Idle;
+        } else if (result<0 || (result>0 && !active.Get())) direct=Direct::Cleanup;
+    }
+    if (direct==Direct::Cleanup && !active.Get()) {
+        gate.Cancel(true);
+        if (!Call<int>(0x00625E60)) return;
+        if (created_heap && At<Address>(IslandHeap)==created_heap && CurrentRoom()==validation_room)
+            Call<void>(0x0010C49D);
+        created_heap=0; direct=Direct::Idle;
+        gate.FailedDeparture();
+    }
+}
+}
 void Step() {
+    DriveDirect();
+    if (direct!=Direct::Idle) return;
     const auto p = gate.State();
     if (search_owned) {
         search::Step();
@@ -318,14 +386,14 @@ void Step() {
     // 参加処理中は純正の中止・セーブ・遷移に任せる。元の通常状態へ戻った時だけ再予約可能。
     const auto now = gate.State();
     if (!active.Get() && (now == Phase::Accepted || now == Phase::Rejecting || now == Phase::Departing)) {
-        const auto room = CurrentRoom();
-        if (now == Phase::Accepted && room >= 0x68 && room <= 0x7F) gate.Retire();
+        if (now == Phase::Accepted && mode==2 && At<std::uint8_t>(owner+0x132AC) &&
+            At<std::uint8_t>(owner+0x132AE) && (At<std::uint8_t>(owner+0x7874+9)&4)) gate.Retire();
         else if (mode == 6 || (mode != 2 && !SameOwner() && At<Address>(NetMgr) != owner)) {
             if (++quiet >= QuietFrames) gate.Retire();
         } else quiet = 0;
     }
 }
-bool Busy() { return gate.Busy() || (search_owned && search::Busy()) || active.Get(); }
+bool Busy() { return direct!=Direct::Idle || gate.Busy() || (search_owned && search::Busy()) || active.Get(); }
 Status State() { return Public(gate.State()); }
 void Cancel() {
     gate.Cancel(true);

@@ -20,7 +20,7 @@ namespace {
 constexpr std::array<char16_t, 9> Name{u'あ', u'い', 0};
 constexpr identity::PlayerId Key = 0xABCD0123;
 struct FakeSource {
-    detail::Context context{1, 2, 3, 4, 5, 6, 7, 0x11223344, 0x68, 0, 15, 15, true};
+    detail::Context context{1, 2, 3, 4, 5, 6, 7, 0x11223344, 0x67, 0, 15, 15, true};
     std::array<detail::Slot, 4> slots{{
         {7, 8, detail::MakeResident(Key, Name)},
         {8, 4, detail::MakeResident(0x22220002, Name)},
@@ -99,7 +99,10 @@ int main() {
     source.replaced = true;
     assert(detail::Collect(source, read) && read.players[0].id && !read.players[1].id && read.players[2].id);
     source = {};
-    source.context.room = 0;
+    source.context.room = 0x68;
+    assert(detail::Collect(source, read) && read.session == source.context.id);
+    source = {};
+    source.context.id = 0;
     assert(!detail::Collect(source, read) && read == Snapshot{} && source.reads == 0);
     source = {};
     source.context.stable = false;

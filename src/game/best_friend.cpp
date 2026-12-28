@@ -24,7 +24,7 @@ constexpr Address NetInstance = 0x00A1C000, NetError = 0x007463E4, ErrorLevel = 
 constexpr Address AutoStart = 0x0062B71C, StartService = 0x00628A08, StopService = 0x00628BA8;
 constexpr Address ErrorStop = 0x0062A994; // 純正フレンド更新のエラーによる停止呼出の戻り先。
 constexpr unsigned ServiceOffset = 0x7874, ManagerBytes = 0x132B5, Resident = 21926, Consent = 0x571F;
-constexpr unsigned FriendBytes = 169480;
+
 constexpr Address FriendFlags = 0x0097C02C, FriendBuffer = 0x0097C030, FriendInvalid = 0x0097C044;
 constexpr CodeCheck Checks[] = {
     {AutoStart,192,0x3353084C}, {0x00625E94,48,0x51E207F3},
@@ -69,6 +69,9 @@ Owner ReadOwner() {
     o.manager = At<Address>(Manager);
     o.save = At<Address>(OwnSave);
     o.slot = At<std::uint8_t>(SaveSlot);
+    // 通信中は本人の写しがキャッシュ枠に移る。元の村の枠は純正の復帰処理と同じ欄。
+    if (o.slot >= 4 && o.manager && At<std::uint8_t>(o.manager+0x13266)==2)
+        o.slot=At<std::uint8_t>(o.manager+0x1329C);
     if (o.slot >= 4 || !Object(o.manager, ManagerBytes) || !Object(o.save, Consent+1)) return {};
     const auto player = At<std::uint16_t>(o.save+Resident), town = At<std::uint16_t>(o.save+Resident+22);
     if (!player || !town || At<Address>(Manager) != o.manager || At<Address>(OwnSave) != o.save ||
@@ -90,7 +93,7 @@ bool FieldStable() {
         At<std::uint16_t>(PocketBackup) || !At<Address>(OwnActor) || At<Address>(SaveThread) ||
         At<unsigned>(SaveIoOffset) || At<unsigned>(SaveIoSize)) return false;
     const auto screen = ReadBottomScreen();
-    return screen.available && screen.room != 0x63 && (screen.room < 0x68 || screen.room >= 0x80) &&
+    return screen.available && screen.room != 0x63 &&
         screen.field_ready && screen.screen_gone &&
         !screen.menu_open && !screen.keyboard_open;
 }
@@ -98,7 +101,7 @@ bool FriendsReady(const Owner &owner) {
     // 純正のファイル読み込み完了と同じ旗。プレイヤー切替等の途中では読まない。
     const auto flags = At<std::uint8_t>(FriendFlags);
     return (At<std::uint8_t>(owner.save+Consent)&0x40) && (flags&~At<std::uint8_t>(FriendInvalid)) &&
-        Object(At<Address>(FriendBuffer),FriendBytes);
+        Object(At<Address>(FriendBuffer),4);
 }
 bool SafeNetwork(bool &error) {
     Address framework = 0;
@@ -134,14 +137,18 @@ extern "C" void gohan_best_friend_stop(Address service, unsigned index, Address 
     if (!wired.Get() || exiting.Get() || index!=3) return;
     const auto manager = At<Address>(Manager);
     const auto action = ClassifyStop(index,manager && service==manager+ServiceOffset,
-        caller==ErrorStop,enabled.Get(),island_busy.Get());
+        caller==ErrorStop,enabled.Get());
     if (action==StopAction::Ignore) return;
     // 手動の切断・終了・他通信の純正切替は、既存の候補より常に優先する。
-    if (action==StopAction::Cancel) { cancel_all.Set(); return; }
+    if (action==StopAction::Cancel) {
+        // 通信全体の終了がエラー停止の後にサービス3を再度止める場合は、復帰要求を残す。
+        if (caller!=0x006169F4) cancel_all.Set();
+        return;
+    }
     if (!recovery_lock.TryLock()) return;
     ApplyCancel();
     const auto owner = ReadOwner();
-    if (owner.manager==manager && enabled.Get() && !island_busy.Get() && !exiting.Get())
+    if (owner.manager==manager && enabled.Get() && !exiting.Get())
         recovery.Arm(Reason::NetworkError,owner);
     recovery_lock.Unlock();
 }
@@ -195,7 +202,16 @@ void Step() {
     // 純正条件を確認した後で、別の通信や手動停止に入っていないかをもう一度確かめる。
     const auto final = ReadState();
     if (final.safe && final.owner==state.owner && !final.island && !exiting.Get() && !cancel_all.Get() &&
-        (request!=Reason::NetworkError || (enabled.Get() && !cancel_error.Get())))
-        reinterpret_cast<int(*)()>(AutoStart)();
+        (request!=Reason::NetworkError || (enabled.Get() && !cancel_error.Get()))) {
+        if (request==Reason::Startup) reinterpret_cast<void(*)()>(AutoStart)();
+        else {
+            // 既にONだった接続を戻す。起動時専用の判定を再実行しない。
+            reinterpret_cast<int(*)()>(0x00625E94)();
+            if (recovery_lock.TryLock()) {
+                recovery.Retry(state.owner);
+                recovery_lock.Unlock();
+            }
+        }
+    }
 }
 } // namespace gohan::game::best_friend

@@ -9,6 +9,7 @@ bool Start(island_sessions::Session selected);
 // 一覧の「新規」でだけ予約。既存セッションの検索・選択は不要。
 // 出航時にゲーム自身の新規作成を一度だけ使う。一覧の貸出は呼出元が返す。
 bool StartNew();
+bool DepartNow();
 void Step();
 bool Busy();
 Status State();

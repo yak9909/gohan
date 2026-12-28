@@ -178,7 +178,7 @@ void StepLocked() {
     if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results || phase == Phase::Refreshing ||
                                 phase == Phase::VerificationRestoring))
         Cancel("中止しました");
-    // 港へ進む予約後は、純正の移動や会話を監視側の場面条件で止めない。
+    // 直行開始後は、純正の移動や会話を監視側の場面条件で止めない。
     const bool travelling = phase == Phase::JoinRestoring || phase == Phase::JoinArmed;
     if ((!travelling && (!same || !game::InputControllerReady())) || state.stopping)
         Cancel("画面が変わったため中止しました", true);
@@ -411,7 +411,7 @@ void StepLocked() {
         }
         join::Step();
         if (join::State() == join::Status::Armed) {
-            // 純正の港の会話と出発をユーザー自身が操作できるように入力と下画面を返す。
+            // 直行前に一覧の入力と下画面を返す。
             if (!lease::ReleaseExclusive(LeaseOwner)) break;
             held = false; phase = Phase::JoinRestoring; waited = 0;
         } else if (join::State() != join::Status::Validating) {
@@ -423,8 +423,9 @@ void StepLocked() {
         if (join::State() != join::Status::Armed) {
             Cancel("参加予約を続けられません", true);
         } else if (list::ReleaseModule() && search::CloseConnection() && LeaseFree(state) && SetBlock(0)) {
+            if (!join::DepartNow()) { Cancel("島への接続を開始できませんでした",true); break; }
             phase = Phase::JoinArmed;
-            Tell(new_requested ? "かっぺいから新しいオンライン島へ。再実行で予約取消" : "かっぺいからオンライン島へ。再実行で予約取消");
+            Tell(new_requested ? "新しい島を作成しています" : "選んだ島に移動しています");
         } else if (++waited > ReturnWait) {
             Cancel("画面が復帰できないため予約を中止しました", true);
         }

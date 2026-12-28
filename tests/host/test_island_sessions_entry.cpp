@@ -477,7 +477,7 @@ int main(int argc, char **argv) {
         join_status = join::Status::Armed; Frame();
         assert(!owner && lease_state.restoring); AllBlock();
         Restore();
-        assert(message.find("かっぺい") != std::string::npos);
+        assert(message.find("移動") != std::string::npos);
         bottom.room = 0; Frame(); NoBlock();
         assert(join_status == join::Status::Armed && join_cancels == 2);
         assert(run() == menu::Result::Ok); Frame(); Frame(); NoBlock();
@@ -688,3 +688,5 @@ int main(int argc, char **argv) {
     feature.Shutdown(); assert(search_shutdown == 2 && list_shutdown == 1);
     std::puts("island sessions entry: explicit trigger, cancel, native list lease, format and shutdown OK");
 }
+
+namespace gohan::game::island_join { bool DepartNow() { return true; } }

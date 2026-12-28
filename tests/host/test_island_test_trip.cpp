@@ -40,6 +40,7 @@ int main() {
     o.onlineSlot=1; o.mapping=4; o.connected1=o.connected2=1;
     o.systemIdle=false; o.sessionLive=true; o.onlineService=true;
     assert(Classify(owner,o)==Phase::Island);
+    o.room=0x67; assert(Classify(owner,o)==Phase::Island);
     o.room=0x7F; assert(Classify(owner,o)==Phase::Island);
     // 成立印がまだ無い、通信がまだ未成立、場面遷移中なら情報を使わない。
     auto pending=o; pending.sessionLive=false; assert(Classify(owner,pending)==Phase::Travelling);
@@ -53,7 +54,7 @@ int main() {
     pending=o; pending.sessionLive=false; pending.systemIdle=true;
     assert(Classify(owner,pending)==Phase::Returning);
     pending=o; pending.closingMode=2; assert(Classify(owner,pending)==Phase::Returning);
-    pending=home; pending.room=0x68; assert(Classify(owner,pending)==Phase::Returning);
+    pending=home; pending.room=0x68; assert(Classify(owner,pending)==Phase::Home);
     pending=home; pending.systemIdle=false; pending.room=0;
     assert(Classify(owner,pending)==Phase::Unavailable);
     assert(Classify(owner,home)==Phase::Home);

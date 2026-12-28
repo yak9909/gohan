@@ -109,6 +109,10 @@ public:
         }
     }
     // 原生出航終了を確認してからだけ保護を解く。拒否は同じ出航の再試行にも維持。
+    void FailedDeparture() {
+        auto p = State();
+        if (Protected(p) && p != Phase::Joining) state_.CompareExchange(p, Phase::Error);
+    }
     void Retire() {
         auto p = State();
         if (p == Phase::Accepted) state_.CompareExchange(p, Phase::Done);

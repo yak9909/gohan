@@ -1,3 +1,4 @@
+#include "game/island_keyboard.hpp"
 #include "features/island_sessions/player_search_model.hpp"
 #include <cassert>
 #include <cstdio>
@@ -7,22 +8,16 @@ using gohan::game::island_sessions::Reception;
 constexpr std::uint32_t Target=0xABCDEF12, Self=0x11112222;
 constexpr std::uint32_t Room1=0xFFFFFFFF, Room2=0x80000000;
 d::Edit Enter(d::Editor &e,std::uint32_t v) {
-    d::Edit result=d::Edit::Changed;
-    for (unsigned i=0;i<8;++i) {
-        const auto n=(v>>(28-4*i))&15u;
-        assert(e.Decide(int(n/4+1),Self)==d::Edit::Changed);
-        result=e.Decide(int(n%4+1),Self);
-    }
-    return result;
+    return e.Submit(v,Self);
 }
 int main() {
+    using gohan::game::island_keyboard::Parse;
+    static_assert(Parse(u"12Ａｂ003f")==0x12AB003F);
+    static_assert(!Parse(u"12AB003") && !Parse(u"12AB003F0") && !Parse(u"12AB003G"));
     d::Editor e;
     // 符号付き整数にしない。重複、自己、両半分ゼロ、ゼロ島を拒否する。
     assert(Enter(e,Self)==d::Edit::Invalid);
     assert(Enter(e,0x0000FFFF)==d::Edit::Invalid);
-    assert(e.Decide(1,Self)==d::Edit::Changed);
-    assert(e.Decide(2,Self)==d::Edit::Changed && e.value==1 && e.digits==1);
-    assert(e.Decide(0,Self)==d::Edit::Changed && !e.value && !e.digits);
     assert(Enter(e,Target)==d::Edit::Changed && e.entry==d::Entry::Room);
     assert(Enter(e,0)==d::Edit::Invalid);
     assert(Enter(e,Room1)==d::Edit::Changed && e.plan.count==1);
@@ -68,6 +63,9 @@ int main() {
     assert(w.Read(e.plan,s,start+6000)==d::Evidence::NotFound);
     s.ready=1; s.complete=false;
     assert(w.Read(e.plan,s,start+7000)==d::Evidence::Waiting);
-    d::Editor cancelled; assert(cancelled.Decide(5,Self)==d::Edit::Cancel);
+    d::Editor cancelled;
+    assert(Enter(cancelled,Target)==d::Edit::Changed);
+    assert(Enter(cancelled,Room1)==d::Edit::Changed);
+    assert(cancelled.Decide(2,Self)==d::Edit::Cancel);
     std::puts("island player search: explicit IDs, input, rotation, ready/peer evidence, cancellation OK");
 }

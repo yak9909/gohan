@@ -110,7 +110,7 @@ Observation Sample() {
     o.live.slot=slot; o.room=room;
     o.stable=scene && actor && request==0xFFFF && next==0xA5 && !entering && !fade;
     // 読取りでのみ観測。純正通信や場面が動いている時は次の探索を開始しない。
-    if (!IslandRoom(room) && o.stable && o.mode==6 && o.closingMode==6) {
+    if (o.stable && o.mode==6 && o.closingMode==6) {
         o.drained=island_search::Drained();
         o.joining=island_join::Busy();
         o.canSearch=o.drained && !o.joining && island_search::CanStart();

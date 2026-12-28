@@ -26,36 +26,20 @@ enum class Edit { Changed, Invalid, Confirm, Cancel };
 struct Editor {
     Plan plan{};
     Entry entry=Entry::Target;
-    std::uint32_t value=0;
-    unsigned digits=0, group=4;
-    void NewField(Entry field) { entry=field; value=0; digits=0; group=4; }
-    Edit Decide(int row, PlayerId self) {
-        if (entry==Entry::More) {
-            if (row==0 && plan.count<MaxRooms) { NewField(Entry::Room); return Edit::Changed; }
-            if ((row==1 && plan.count<MaxRooms) || (row==0 && plan.count==MaxRooms)) { entry=Entry::Confirm; return Edit::Confirm; }
-            if ((row==2 && plan.count<MaxRooms) || (row==1 && plan.count==MaxRooms)) { entry=Entry::Cancel; return Edit::Cancel; }
-            return Edit::Invalid;
-        }
-        if (entry!=Entry::Target && entry!=Entry::Room) return Edit::Invalid;
-        if (row==5) { entry=Entry::Cancel; return Edit::Cancel; }
-        if (row==0) {
-            if (group<4) group=4;
-            else if (digits) { value>>=4; --digits; }
-            return Edit::Changed;
-        }
-        if (row<1 || row>4 || digits>=8) return Edit::Invalid;
-        const auto n=static_cast<unsigned>(row-1);
-        if (group==4) { group=n; return Edit::Changed; }
-        value=(value<<4)|(group*4+n); group=4;
-        if (++digits<8) return Edit::Changed;
+    Edit Decide(int row, PlayerId) {
+        if (entry!=Entry::More) return Edit::Invalid;
+        const bool canAdd=plan.count<MaxRooms;
+        if (canAdd && row==0) { entry=Entry::Room; return Edit::Changed; }
+        if (row==int(canAdd)) { entry=Entry::Confirm; return Edit::Confirm; }
+        return Edit::Cancel;
+    }
+    Edit Submit(std::uint32_t value, PlayerId self) {
         if (entry==Entry::Target) {
-            if (!game::island_identity::ValidPlayerId(value) || value==self) {
-                NewField(Entry::Target); return Edit::Invalid;
-            }
-            plan.target=value; NewField(Entry::Room); return Edit::Changed;
-        }
-        if (!plan.Add(value)) { NewField(Entry::Room); return Edit::Invalid; }
-        entry=Entry::More; return Edit::Changed;
+            if (!game::island_identity::ValidPlayerId(value) || value==self) return Edit::Invalid;
+            plan.target=value; entry=Entry::Room;
+        } else if (entry==Entry::Room && plan.Add(value)) entry=Entry::More;
+        else return Edit::Invalid;
+        return Edit::Changed;
     }
 };
 // 選択はユーザーの明示IDだけ。重複・満員・受付不明を拒否。

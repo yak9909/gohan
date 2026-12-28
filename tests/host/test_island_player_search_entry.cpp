@@ -1,3 +1,4 @@
+#include "game/island_keyboard.hpp"
 #include "features/island_sessions/player_search.hpp"
 #include "game/island_search.hpp"
 #include "game/island_join.hpp"
@@ -51,11 +52,11 @@ void Choose(int row) {
     panels::Choices().FinishClose();
     Tick();
 }
+bool leased=false,activeKey=false;
+std::uint32_t answerID=0;
 void Digits(std::uint32_t value) {
-    for (unsigned i=0;i<8;++i) {
-        unsigned d=(value>>(28-i*4))&15u;
-        Choose(int(d/4+1)); Choose(int(d%4+1));
-    }
+    assert(activeKey && leased);
+    answerID=value; Tick(); Tick();
 }
 void Inputs(bool confirm, bool two=true) {
     assert(helper::Start()); Tick(); assert(scanning);
@@ -76,9 +77,20 @@ BottomScreenSnapshot ReadBottomScreen() {
 bool InputControllerReady() { return true; }
 InputSnapshot ReadInputSnapshot() { InputSnapshot s; s.buttons=test::buttons; return s; }
 }
+namespace gohan::game::island_keyboard {
+bool Active(){return test::activeKey;}
+bool Open(){test::activeKey=true;return true;}
+Result Poll(std::uint32_t &out,bool cancel){
+    if(cancel){test::activeKey=false;return Result::Cancel;}
+    if(!test::answerID) return Result::Waiting;
+    out=test::answerID; test::answerID=0;test::activeKey=false;return Result::Submit;
+}
+}
 namespace gohan::ui::bottom_screen_lease {
+bool AcquireExclusive(std::uint32_t){test::leased=true;return true;}
+bool ReleaseExclusive(std::uint32_t){test::leased=false;return true;}
 LeaseStatus Status() {
-    LeaseStatus s; if (test::panels::Choices().InUse()) { s.restored=false; s.drained=false; } return s;
+    LeaseStatus s; s.hidden=test::leased; s.restored=!test::leased; if (test::panels::Choices().InUse()) { s.restored=false; s.drained=false; } return s;
 }
 }
 namespace gohan::menu {
@@ -184,3 +196,5 @@ int main() {
     assert(!helper::Busy() && browse_starts==1);
     std::puts("island player search entry: input, consent ownership, exact room, native drain, return, match, B cancel OK");
 }
+
+namespace gohan::game::island_join { bool DepartNow() { return true; } }

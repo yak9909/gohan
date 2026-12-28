@@ -46,7 +46,6 @@ struct Native {
     Context Current() const {
         Context c{};
         c.room = At<std::uint8_t>(g_CurrentRoomId_addr);
-        if (c.room < 0x68 || c.room > 0x7F) return {};
         c.scene = At<Address>(Scene);
         c.actor = At<Address>(OwnActor);
         c.save = At<Address>(OwnSave);
@@ -65,7 +64,7 @@ struct Native {
         if (!Object(c.framework, 0x20)) return {};
         c.system = At<Address>(c.framework + 0x1C);
         // 純正の島の作成・参加の成功経路だけが通信係を7へ移す。
-        if (!Object(c.system, 0x2D1) || At<std::uint8_t>(c.system + 0x2D0) != 7) return {};
+        if (!Object(c.system, 0x2D1) || At<std::uint8_t>(c.system + 0x2D0) != 7 || At<std::uint8_t>(c.system + 0x77) != 1) return {};
         c.manager = At<Address>(SessionManager);
         if (!Object(c.manager, 0xD0)) return {};
         const auto index = At<std::uint8_t>(c.manager + 0xB5);

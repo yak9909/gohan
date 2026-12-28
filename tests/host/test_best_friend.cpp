@@ -25,14 +25,22 @@ int main() {
     q[9]=10; assert(Inspect(q)==Service::Busy);
 
     for (unsigned service=0;service<6;++service) {
-        if (service!=3) assert(ClassifyStop(service,true,true,true,false)==StopAction::Ignore);
-        assert(ClassifyStop(service,false,true,true,false)==StopAction::Ignore);
+        if (service!=3) assert(ClassifyStop(service,true,true,true)==StopAction::Ignore);
+        assert(ClassifyStop(service,false,true,true)==StopAction::Ignore);
     }
-    assert(ClassifyStop(3,true,false,true,false)==StopAction::Cancel);
-    assert(ClassifyStop(3,true,true,false,false)==StopAction::Cancel);
-    assert(ClassifyStop(3,true,true,true,true)==StopAction::Cancel);
-    assert(ClassifyStop(3,true,true,true,false)==StopAction::Recover);
+    assert(ClassifyStop(3,true,false,true)==StopAction::Cancel);
+    assert(ClassifyStop(3,true,true,false)==StopAction::Cancel);
+    assert(ClassifyStop(3,true,true,true)==StopAction::Recover);
 
+    Recovery retry;
+    retry.Arm(Reason::NetworkError,first);
+    auto moved=first; moved.save+=4;
+    Wait(retry,Recovery::ErrorDelay-1,Ready(moved),true);
+    assert(retry.Step(Ready(moved),true)==Reason::NetworkError);
+    retry.Retry(moved);
+    assert(retry.Pending()==Reason::NetworkError);
+    retry.Step({moved,Service::Connected,false,false,false},true);
+    assert(retry.Pending()==Reason::None);
     Recovery r;
     // 初期OFF/ONを含め、しずえ退場・純正エラーの印がない場合は接続しない。
     Wait(r,100,Ready(),false);
