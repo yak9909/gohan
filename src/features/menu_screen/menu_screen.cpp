@@ -232,25 +232,29 @@ void FrameStep() {
     // 競合した時は次のフレームで頼み直す。
     if (!enable_requested) enable_requested = renderer::SetEnabled(renderer::Client::Menu, true);
     const bool menu_need = shell.NeedsDraw(now) || desktop.Active();
-    const bool label_need = !menu_need && ui::feet_label::Visible();
+    const bool menu_content = shell.ContentNeedsDraw(now) || desktop.Active();
+    const bool label_need = !menu_content && ui::feet_label::Visible();
     const bool need = menu_need || label_need;
-    // ラベルを単独で描く時は変更時だけ確定する。メニュー・通知に容量を譲り、閉じたら戻す。
-    static bool label_drawn = false;
+    // 足元名は通知の背面で維持する。一覧・窓が出ている間だけ上画面の枠を譲る。
+    static bool label_drawn = false, menu_drawn = false;
     static auto label_revision = ui::feet_label::Revision();
     const auto revision = ui::feet_label::Revision();
-    if (menu_need || (label_need && (!label_drawn || revision != label_revision)) || (!need && drawn)) {
+    if (menu_need || menu_drawn || (label_need && (!label_drawn || revision != label_revision)) || (!need && drawn)) {
         // 自分の画面だけを描いて確定する（もう一方の画面を使う別の呼び出し元に触れない）。
         canvas.Begin(kScreen);
+        const bool label_painted = label_need && ui::feet_label::Paint(canvas);
+        // 書体準備などで途中までしか描けなかったら、その指示を捨てて通知は通常どおりに進める。
+        if (label_need && !label_painted) canvas.Begin(kScreen);
         if (menu_need) {
             desktop.DrawTop(canvas, engine); // 窓は通知・一覧の下
             CanvasSurface surface(canvas, kScreen);
             shell.Draw(surface, now);
         }
-        const bool ready_to_commit = !label_need || ui::feet_label::Paint(canvas);
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
-        if (ready_to_commit && renderer::Commit(canvas, kScreen)) {
-            drawn = need;
-            label_drawn = label_need;
+        if (renderer::Commit(canvas, kScreen)) {
+            drawn = menu_need || label_painted;
+            label_drawn = label_painted;
+            menu_drawn = menu_need;
             label_revision = revision;
         }
     }

@@ -23,6 +23,11 @@
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
 #include "features/town/fruit.hpp"
+#include "features/unlock_works/unlock_works.hpp"
+#include "features/town/grass_type.hpp"
+#include "features/town_street/town_street.hpp"
+#include "features/map_collapse/map_collapse.hpp"
+#include "features/map_players/map_players.hpp"
 #include "features/radial/radial.hpp"
 #include "features/public_works/public_works.hpp"
 #include "features/map_editor/map_editor.hpp"
@@ -156,6 +161,8 @@ int main() {
     features.Add(gohan::game::lyt::TopOverlayFeature());
     features.Add(gohan::ui::renderer::RendererFeature());
     features.Add(gohan::ui::native_panels::Feature());
+    features.Add(gohan::features::map_collapse::Feature());
+    features.Add(gohan::features::map_players::Feature());
     features.Add(gohan::world::FgobjDrawHook::Feature());
     features.Add(gohan::world::UnitCursor::Feature());
     features.Add(gohan::world::Preview::Feature());
@@ -180,6 +187,9 @@ int main() {
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
     features.Add(gohan::features::town::fruit::Feature());
+    features.Add(gohan::features::unlock_works::Feature());
+    features.Add(gohan::features::town::grass_type::Feature());
+    features.Add(gohan::features::town_street::Feature());
     features.Add(gohan::features::public_works::Feature());
     features.Add(gohan::features::map_editor::Feature());
     features.Add(gohan::features::gameplay::Feature());
@@ -192,7 +202,8 @@ int main() {
     features.Add(gohan::features::player_switch::Feature());
     features.Add(gohan::features::pretendo::Feature());
     for (auto bindings : {gohan::features::player::Bindings(), gohan::features::passport::Bindings(), gohan::features::field::Bindings(),
-                          gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::gameplay::Bindings(),
+                          gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::unlock_works::Bindings(), gohan::features::town::grass_type::Bindings(), gohan::features::town_street::Bindings(),
+                          gohan::features::map_collapse::Bindings(), gohan::features::map_players::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),
                           gohan::features::drop_method::Bindings(), gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),

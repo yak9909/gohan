@@ -3,6 +3,9 @@
 #include "core/frame.hpp"
 #include "game/item_names.hpp"
 #include "ui/feet_label.hpp"
+#include "features/menu_screen/canvas_surface.hpp"
+#include "menu/notices.hpp"
+#include "menu/timing.hpp"
 #include "font_fixture.hpp"
 #include "game/lyt/renderer.hpp"
 #include <cassert>
@@ -107,7 +110,7 @@ int main() {
     assert(drawn.Count() == 2 && drawn.header.rectangles == 1 && drawn.header.texts == 1);
     assert(drawn.commands[0].kind == Kind::Rectangle && drawn.commands[1].kind == Kind::Text);
     const auto box = drawn.commands[0].bounds;
-    assert(box.x > 300 && box.x + box.width == 394 && box.y + box.height == 234);
+    assert(box.x == 6 && box.x + box.width <= 240 && box.y + box.height == 234);
     assert(drawn.commands[1].font == renderer::Font::Game);
     // 長い UTF-8 名は字の境目で切り、上画面の枠を越えない。
     std::string longest;
@@ -117,7 +120,45 @@ int main() {
     assert(label::Paint(*canvas));
     const auto long_drawn = canvas->View();
     assert(long_drawn.Count() == 2 && long_drawn.commands[1].length == gohan::core::limits::RendererChars);
-    assert(long_drawn.commands[0].bounds.x >= 6);
+    assert(long_drawn.commands[0].bounds.x == 6);
+    assert(long_drawn.commands[0].bounds.x + long_drawn.commands[0].bounds.width <= 240);
+    assert(long_drawn.commands[1].scale < gohan::game::lyt::GameFontScaleUnit * 9 / 16);
+    // 地図が左へ広がる時も幅内に収め、埋蔵印を含む先頭の文字を壊さない。
+    label::Set(std::string("埋: ") + longest);
+    canvas->Begin(renderer::Screen::Top);
+    assert(label::Paint(*canvas, 180));
+    const auto narrow = canvas->View();
+    assert(narrow.Count() == 2 && narrow.commands[0].bounds.x == 6);
+    assert(narrow.commands[0].bounds.x + narrow.commands[0].bounds.width <= 180);
+    assert(narrow.commands[1].length < gohan::core::limits::RendererChars);
+    const auto *prefix = narrow.header.Text(narrow.commands[1]);
+    assert(prefix[0] == u'埋' && prefix[1] == u':' && prefix[2] == u' ');
+    for (unsigned i = 3; i < narrow.commands[1].length; ++i) assert(prefix[i] == u'あ');
+    canvas->Begin(renderer::Screen::Top);
+    assert(!label::Paint(*canvas, 6) && !canvas->View().Count());
+    assert(!label::Paint(*canvas, -1) && !canvas->View().Count());
+
+    // 実際の通知列を同じ器へ後から描く。最大7件が重なる間もラベルは先頭、右の通知とは重ならない。
+    namespace menu = gohan::menu;
+    menu::NoticeQueue notices;
+    constexpr auto interval = menu::timing::kNoticeSpawnMs;
+    for (unsigned i = 0; i < menu::NoticeQueue::kCapacity; ++i) notices.Add({"A", "BC", false}, i * interval);
+    constexpr auto settled = (menu::NoticeQueue::kCapacity - 1) * interval + menu::timing::kNoticeEnterMs;
+    for (auto now : {settled, settled + 32u, settled + 64u}) {
+        canvas->Begin(renderer::Screen::Top);
+        assert(label::Paint(*canvas));
+        gohan::features::menu_screen::CanvasSurface surface(*canvas, renderer::Screen::Top);
+        notices.Draw(surface, now, false);
+        const auto view = canvas->View();
+        assert(view.Count() > 2 && view.header.texts == 1 + menu::NoticeQueue::kCapacity * 2);
+        assert(view.commands[0].bounds.x == 6 && view.commands[0].bounds.x + view.commands[0].bounds.width <= 240);
+        assert(view.header.Text(view.commands[1])[0] == u'埋');
+        for (std::size_t i = 2; i < view.Count(); ++i) assert(view.commands[i].bounds.x >= 246);
+        assert(!surface.dropped() && !surface.truncated());
+        assert(view.header.estimatedBytes <= gohan::core::limits::RendererRecordBytes * gohan::core::limits::RendererRecordPercent / 100);
+        std::printf("feet + 7 notices: rectangles=%zu texts=%zu estimated=%zu\n", view.header.rectangles,
+                    view.header.texts, view.header.estimatedBytes);
+    }
     canvas->Begin(renderer::Screen::Bottom);
     assert(!label::Paint(*canvas) && !canvas->View().Count());
     label::Set({});
@@ -127,7 +168,6 @@ int main() {
     // 実装の入口（項目の Patch と毎フレーム登録）から切替・足元変更・取得失敗を確認。
     namespace feature = gohan::features::feet_name;
     namespace frame = gohan::core::frame;
-    namespace menu = gohan::menu;
     const auto &entry = feature::Feature();
     const auto bindings = feature::Bindings();
     assert(bindings.size() == 1 && bindings[0].behavior == menu::Behavior::State);

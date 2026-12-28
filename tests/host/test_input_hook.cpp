@@ -2,6 +2,7 @@
 #include "game/generated/api.hpp"
 #include "game/input_filter.hpp"
 #include "game/input_hook.hpp"
+#include "game/map_collapse.hpp"
 #include <CTRPluginFramework.hpp>
 #include <array>
 #include <cassert>
@@ -26,6 +27,13 @@ extern "C" void gohan_input_controller_callback(GameController *controller, std:
     gohan_input_controller(controller, old);
 }
 
+namespace gohan::game::map_collapse {
+static bool capture = false, unavailable_seen = false;
+bool FilterTouch(const InputSnapshot &snapshot, bool unavailable) {
+    unavailable_seen = unavailable;
+    return capture && snapshot.touching && !unavailable;
+}
+}
 namespace {
 using namespace gohan;
 using namespace CTRPluginFramework;
@@ -40,6 +48,8 @@ std::string Status() {
 void Stop() { game::InputPadFeature().Shutdown(); game::InputControllerFeature().Shutdown(); }
 void Reset() {
     Stop();
+    game::map_collapse::capture = false;
+    game::map_collapse::unavailable_seen = false;
     Fake::title = 0x0004000000086200ULL;
     Fake::readable = true; Fake::unreadable = Fake::failEnable = 0;
     Fake::memory = {{generated::InputPadRead_addr, "123456789"}, {generated::InputControllerCalc_addr, "123456789"}};
@@ -227,5 +237,31 @@ void SnapshotCase() {
     assert(block::Global().Release(owner) == block::Result::Ok);
     Stop(); assert(game::ReadInputSnapshot().buttons == 0);
 }
+void MapTouchCase() {
+    Reset();
+    assert(game::InputPadFeature().Wire() && game::InputControllerFeature().Wire());
+    auto c = Sample(); c.held = 0; c.pointer_flags = generated::AcnlPointerFlags_Valid;
+    c.pixel_float = {120.f, 110.f};
+    std::uint32_t old[] = {0, 0};
+    game::map_collapse::capture = true;
+    ControllerCall(c, old);
+    assert(!(c.pointer_flags & generated::AcnlPointerFlags_Valid) && game::ReadInputSnapshot().touching);
+    assert(!game::map_collapse::unavailable_seen);
+    // 捕まえた指は要求を取り下げても離すまでゲームへ漏れない。
+    game::map_collapse::capture = false;
+    c.pointer_flags = generated::AcnlPointerFlags_Valid; ControllerCall(c, old);
+    assert(!(c.pointer_flags & generated::AcnlPointerFlags_Valid));
+    c.pointer_flags = 0; ControllerCall(c, old);
+    c.pointer_flags = generated::AcnlPointerFlags_Valid; ControllerCall(c, old);
+    assert(c.pointer_flags & generated::AcnlPointerFlags_Valid);
+    block::Owner owner;
+    assert(block::Global().Acquire("map-test", owner) == block::Result::Ok);
+    assert(block::Global().Set(owner, {block::group::Buttons, 0}) == block::Result::Ok);
+    game::map_collapse::capture = true;
+    ControllerCall(c, old);
+    assert(game::map_collapse::unavailable_seen); // メニューの入力遮断中に地図を奪わない
+    assert(block::Global().Release(owner) == block::Result::Ok);
+    Stop();
+}
 } // namespace
-int main() { InstallCases(); OnlyFields(); HoldResumeSequence(); ResumeSequence(); ReinstallAndCapacity(); SnapshotCase(); std::puts("input hook: ok"); }
+int main() { InstallCases(); OnlyFields(); HoldResumeSequence(); ResumeSequence(); ReinstallAndCapacity(); SnapshotCase(); MapTouchCase(); std::puts("input hook: ok"); }

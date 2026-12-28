@@ -17,6 +17,7 @@ struct Report {
     std::uint32_t after_free_kib = 0, after_largest_kib = 0;
     std::uint32_t resident_bytes = 0, peak_resident_bytes = 0;
     Usage usage;
+    unsigned blocks = 0; // 成功時の4領域または代替5領域
 };
 // 専用のスレッドを作る。プラグインのスレッドから 1 回だけ呼ぶ。
 bool Wire();

@@ -125,7 +125,7 @@ Failure Load() {
     last.measured = true;
     MeasureFree(last.free_kib, last.largest_kib);
 #endif
-    if (!storage.Acquire(Memory)) {
+    if (!storage.AcquireForInput(Memory)) {
 #ifdef GOHAN_DEV
         MeasureFree(last.after_free_kib, last.after_largest_kib);
 #endif
@@ -172,6 +172,7 @@ void Work() {
         if (last.failure == Failure::Stack) { last.usage = peakUsage; FreeArena(); }
     }
     last.resident_bytes = storage.Used();
+    last.blocks = storage.Blocks();
     last.peak_resident_bytes = storage.Peak();
     if (resident) last.usage = peakUsage;
 #ifdef GOHAN_DEV
@@ -251,7 +252,7 @@ void AppendStatus(core::TextWriter &writer) {
     const auto &r = snapshot.load;
     writer.Append("確保前 空き/最大 ").Unsigned(r.free_kib).Append("/").Unsigned(r.largest_kib)
         .Append(" KiB / 確保後 ").Unsigned(r.after_free_kib).Append("/").Unsigned(r.after_largest_kib)
-        .Append(" KiB / 結果 ").Unsigned(static_cast<std::uint32_t>(r.prepare_failure)).Append("\n");
+        .Append(" KiB / 結果 ").Unsigned(static_cast<std::uint32_t>(r.prepare_failure)).Append(" / ブロック ").Unsigned(r.blocks).Append("\n");
     const auto &lastWork = snapshot.work;
     writer.Append("じしょ ").Unsigned(lastWork.usage.dictionary_bytes).Append(" B / スタック ")
         .Unsigned(lastWork.usage.stack_peak_bytes).Append(" B / 結果 ")

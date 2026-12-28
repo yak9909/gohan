@@ -4,7 +4,9 @@
 #include "core/input_block.hpp"
 #include "features/menu_screen/menu_screen.hpp"
 #include "game/lyt/renderer.hpp"
+#include "game/map_collapse_model.hpp"
 #include "menu/sample_items.hpp"
+#include "menu/notice.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/feet_label.hpp"
 #include "font_fixture.hpp"
@@ -119,6 +121,25 @@ int main() {
     assert(lyt::Last().top.count == 0);
     gohan::ui::feet_label::Set("あい"); Frames(3);
     assert(TopHasText("あい"));
+    // 複数の通知中も左下の足元名を先に描き、通知の退場だけを消す。
+    assert(gohan::menu::PostText("通知A", "足元の確認")); Frames(1);
+    assert(gohan::menu::PostText("通知B", "足元の確認"));
+    Frames(35);
+    assert(TopHasText("あい") && TopHasText("通知A") && TopHasText("通知B"));
+    const auto &both = lyt::Last().top;
+    assert(both.commands[0].kind == lyt::Kind::Rectangle && both.commands[0].bounds.x == 6);
+    // 純正縮小地図は別の描画段。領域は左下名と重ならず、通知の背面側に置ける。
+    constexpr auto mini = gohan::game::map_collapse::MiniBox;
+    static_assert(mini.left >= 246 && mini.right <= 400 && mini.bottom <= 240);
+    assert(both.commands[0].bounds.x + both.commands[0].bounds.width <= mini.left - 6);
+    assert(both.commands[1].kind == lyt::Kind::Text && both.commands[1].bounds.x < 240);
+    assert(both.rectangles <= gohan::core::limits::RendererRects && both.texts <= gohan::core::limits::RendererTexts);
+    assert(both.estimatedBytes <= gohan::core::limits::RendererRecordBytes * gohan::core::limits::RendererRecordPercent / 100);
+    gohan::ui::feet_label::Set("漢字"); Frames(3);
+    assert(TopHasText("漢字") && TopHasText("通知B") && !TopHasText("あい"));
+    Frames(400);
+    assert(TopHasText("漢字") && !TopHasText("通知A") && !TopHasText("通知B") && lyt::Last().top.count == 2);
+    gohan::ui::feet_label::Set("あい"); Frames(3);
 
     // 上画面にだけ描き、下画面へのタッチは何も変えない。
     // 開くフレームで Set が Busy なら古い要求が残り、次のフレームで置き直す。

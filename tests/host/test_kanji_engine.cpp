@@ -187,8 +187,8 @@ struct ModelHeap {
     int failAt = -1, requests = 0;
     bool badAlignment = false;
     std::uint32_t maximumUsed = 0;
-    explicit ModelHeap(bool idleCtrpf = false) : holes{{0x02000000, 48648}, {0x03000000, 65160},
-        {0x04000000, 21000}, {0x05000000, 4062480}, {0x01000000, 786440}} {
+    explicit ModelHeap(bool idleCtrpf = false, unsigned tail_reduction = 0) : holes{{0x02000000, 48648}, {0x03000000, 65160},
+        {0x04000000, 21000}, {0x05000000, 4062480-tail_reduction}, {0x01000000, 786440}} {
         if (!idleCtrpf) holes.pop_back();
     }
     std::uint32_t Free() const {
@@ -291,6 +291,41 @@ void FragmentedStorage() {
     assert(!storage.Acquire(heap.Api()) && heap.live.empty());
 }
 
+void CoexistFallback() {
+    // 統合版の静的領域増加を保守的に48 KiB控除。従来の4領域失敗後、容量を変えず再配置する。
+    for (bool idle : {false,true}) {
+        ModelHeap heap(idle,48*1024); Storage storage; const auto initial=heap.Free(); const auto api=heap.Api();
+        assert(!storage.Acquire(api) && heap.Free()==initial && heap.live.empty());
+        for (unsigned i=0;i<2;++i) {
+            const bool ok=storage.AcquireForInput(api);
+            assert(ok==idle);
+            if(ok){
+                assert(storage.Used()==ResidentBytes && storage.Blocks()==5 && heap.live.size()==5);
+                const auto arena=storage.View();
+                assert(arena.stack.address!=arena.context.address+ContextBytes);
+                assert(!(arena.stack.address&15u));
+                Rig r; r.external=arena; r.Fill(); rig=&r;
+                Usage usage;
+                assert(Prepare(arena,r.Want(),Fake,&usage)==Failure::None);
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None && Results(arena).count==3);
+                r.candidates=1000;
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None);
+                assert(Results(arena).count==MaxCandidates && !Results(arena).complete);
+            }
+            storage.Release(api);storage.Release(api);
+            assert(heap.Free()==initial && heap.live.empty() && !storage.Used() && !storage.Blocks());
+        }
+    }
+    ModelHeap normal(true);Storage storage;
+    assert(storage.AcquireForInput(normal.Api()) && storage.Blocks()==4);
+    auto search=normal.Allocate(0xC0000,8);assert(search.bytes);normal.Release(search);storage.Release(normal.Api());
+    ModelHeap corrupt(true);corrupt.badAlignment=true;
+    assert(!storage.AcquireForInput(corrupt.Api()) && corrupt.requests==1 && corrupt.live.empty());
+    // 代替配置でも各確保失敗で全部返却。3回目で4領域が失敗する模型なので代替の失敗位置は3..7。
+    for(int fail=3;fail<8;++fail){ModelHeap h(true,48*1024);Storage candidate;const auto initial=h.Free();h.failAt=fail;
+        assert(!candidate.AcquireForInput(h.Api()) && h.Free()==initial && h.live.empty());}
+}
+
 void RealTable() {
     static_assert(std::size(Relocations) == 315);
     std::uint32_t last = 0;
@@ -302,4 +337,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); RealTable(); }

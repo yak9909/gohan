@@ -60,6 +60,11 @@ inline constexpr RegionRequest RegionRequests[] = {
     {ImageBytes, 4096, &Arena::image},
     {sizeof(Output), 16, &Arena::output},
 };
+// 文脈とスタックの一体確保ができない時だけ、同じ大きさを別々に取る。
+inline constexpr RegionRequest SplitRequests[] = {
+    {ImageOffset, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
+    {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
+};
 inline constexpr std::uint32_t ResidentBytes = ImageOffset + ContextBytes + ImageBytes + StackBytes + sizeof(Output);
 struct Allocator {
     void *context;
@@ -75,35 +80,54 @@ class Storage {
     bool Acquire(const Allocator &allocator) {
         if (used_) return false;
         peak_ = 0;
-        for (const auto &request : RegionRequests) {
-            auto &region = arena_.*request.member;
-            region = allocator.allocate(allocator.context, request.bytes, request.alignment);
-            if (!region.bytes) { Release(allocator); return false; }
-            used_ += request.bytes;
-            peak_ = used_;
-            if (!region.address || (region.address & (request.alignment - 1)) ||
-                (reinterpret_cast<std::uintptr_t>(region.bytes) & (request.alignment - 1)) ||
-                region.address > UINT32_MAX - request.bytes) { Release(allocator); return false; }
-        }
-        // スタックも文脈と同時に取り、細かい空き（CTRPFの予約跡など）を分断しない。
-        arena_.stack = {arena_.context.bytes + ContextBytes, arena_.context.address + ContextBytes};
-        return true;
+        return AcquireLayout(allocator, false) == Allocation::Ok;
+    }
+    // 通常の4領域で取れなかった時だけ全返却後に再試行。生存中の領域を移動しない。
+    bool AcquireForInput(const Allocator &allocator) {
+        if (used_) return false;
+        peak_ = 0;
+        const auto result = AcquireLayout(allocator, false);
+        return result == Allocation::Ok || (result == Allocation::NoSpace && AcquireLayout(allocator, true) == Allocation::Ok);
     }
     void Release(const Allocator &allocator) {
-        for (std::size_t i = std::size(RegionRequests); i; --i) {
-            auto &region = arena_.*RegionRequests[i - 1].member;
+        const auto requests = Requests(split_);
+        for (std::size_t i = requests.size(); i; --i) {
+            auto &region = arena_.*requests[i - 1].member;
             if (region.bytes) allocator.release(allocator.context, region);
             region = {};
         }
         arena_.stack = {};
         used_ = 0;
+        split_ = false;
     }
     Arena View() const { return arena_; }
     std::uint32_t Used() const { return used_; }
     std::uint32_t Peak() const { return peak_; }
+    unsigned Blocks() const { return used_ ? (split_ ? 5u : 4u) : 0u; }
   private:
+    enum class Allocation { Ok, NoSpace, Invalid };
+    static std::span<const RegionRequest> Requests(bool split) {
+        return split ? std::span<const RegionRequest>(SplitRequests) : std::span<const RegionRequest>(RegionRequests);
+    }
+    Allocation AcquireLayout(const Allocator &allocator, bool split) {
+        split_ = split;
+        for (const auto &request : Requests(split)) {
+            auto &region = arena_.*request.member;
+            region = allocator.allocate(allocator.context, request.bytes, request.alignment);
+            if (!region.bytes) { Release(allocator); return Allocation::NoSpace; }
+            used_ += request.bytes;
+            if (used_ > peak_) peak_ = used_;
+            if (!region.address || (region.address & (request.alignment - 1)) ||
+                (reinterpret_cast<std::uintptr_t>(region.bytes) & (request.alignment - 1)) ||
+                region.address > UINT32_MAX - request.bytes) { Release(allocator); return Allocation::Invalid; }
+        }
+        // 通常配置は細かい空き（CTRPFの予約跡など）を分断しない。失敗した時だけ独立したスタックを使う。
+        if (!split) arena_.stack = {arena_.context.bytes + ContextBytes, arena_.context.address + ContextBytes};
+        return Allocation::Ok;
+    }
     Arena arena_{};
     std::uint32_t used_ = 0, peak_ = 0;
+    bool split_ = false;
 };
 struct Usage {
     std::uint32_t dictionary_bytes = 0, stack_peak_bytes = 0;

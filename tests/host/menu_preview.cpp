@@ -5,6 +5,8 @@
 #include "game/lyt/scene.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "features/menu_screen/canvas_surface.hpp"
+#include "ui/feet_label.hpp"
+#include "font_fixture.hpp"
 #include "menu/desktop_paint.hpp"
 #include "menu/sample_items.hpp"
 #include "menu/shell.hpp"
@@ -845,7 +847,34 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
     return Capture(directory, index, 0);
 }
 
+// ゲーム書体はPCの代役。純正地図の描画は実機の記録列を使うため、ここには合成しない。
+bool FeetNotices(const std::filesystem::path &directory, int index, const std::string &name) {
+    font_fixture::Font font;
+    gohan::game::SetLoadedUiFontForHost(&font.res);
+    gohan::ui::feet_label::Set("あい");
+    auto canvas = std::make_unique<renderer::TopCanvas>();
+    canvas->Begin(lyt::Screen::Top);
+    if (!gohan::ui::feet_label::Paint(*canvas)) {
+        gohan::game::SetLoadedUiFontForHost(nullptr);
+        return false;
+    }
+    auto queue = std::make_unique<gohan::menu::NoticeQueue>();
+    // 2件の実際の通知描画。足元名より後に指示を追加する。
+    if (name == "feet-notices") {
+        queue->Add(Note("通知A", "足元の確認"), 0);
+        queue->Add(Note("通知B", "足元の確認"), 40);
+    }
+    gohan::features::menu_screen::CanvasSurface surface(*canvas, lyt::Screen::Top);
+    queue->Draw(surface, 800, false);
+    const bool valid = !surface.dropped() && !surface.truncated();
+    Present(*canvas);
+    gohan::ui::feet_label::Set({});
+    gohan::game::SetLoadedUiFontForHost(nullptr);
+    return valid && Capture(directory, index, 800);
+}
+
 bool Render(const std::filesystem::path &directory, int index, const std::string &name) {
+    if (name == "feet-notices" || name == "feet-only") return FeetNotices(directory, index, name);
     // 場面ごとに仮の値を既定へ戻す（設定画面の場面が、後の一覧の場面の値を変えないように）。
     g_money_value = 48210;
     g_weather_value = 1;

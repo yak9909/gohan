@@ -195,6 +195,13 @@ def main() -> int:
     run(['tests/host/test_look_packets.cpp'], 'test_look_packets')
     run(['tests/host/test_player_call.cpp', 'src/game/player_call.cpp'], 'test_player_call')
     run(['tests/host/test_drop.cpp'], 'test_drop')
+    run(['tests/host/test_map_collapse.cpp'], 'test_map_collapse')
+    run(['tests/host/test_map_players.cpp'], 'test_map_players')
+    run(['tests/host/test_street_progress.cpp', 'src/game/street_progress.cpp'], 'test_street_progress')
+    run(['tests/host/test_street_entry.cpp', 'src/features/town_street/town_street.cpp', 'src/game/street_progress.cpp',
+         'src/core/frame.cpp'], 'test_street_entry', ('tests/host/street_fakes', 'src', 'build/gen'))
+    run(['tests/host/test_unlock_works.cpp', 'src/features/unlock_works/unlock_works.cpp'], 'test_unlock_works')
+    run(['tests/host/test_town_grass_type.cpp', 'src/features/town/grass_type.cpp'], 'test_town_grass_type', ('src', 'build/gen'))
     run(['tests/host/test_badge.cpp', 'src/game/badge.cpp', 'src/game/patch_set.cpp',
          'src/features/badge/badge.cpp'], 'test_badge', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_trap_patch.cpp', 'src/game/cheats.cpp', 'src/game/patch_set.cpp',
@@ -244,7 +251,7 @@ def main() -> int:
     run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
     run(['tests/host/test_feet_name.cpp', 'src/features/feet_name/feet_name.cpp', 'src/ui/feet_label.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp',
-         'src/core/utf.cpp', *renderer], 'test_feet_name', ('src', 'build/host/gen-sample', 'tests/host'))
+         'src/core/utf.cpp', 'src/menu/notices.cpp', 'src/menu/surface.cpp', *renderer], 'test_feet_name', ('src', 'build/host/gen-sample', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
            'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',

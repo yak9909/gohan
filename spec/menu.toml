@@ -446,11 +446,37 @@ lockable = false
 options = ["リンゴ", "オレンジ", "ナシ", "モモ", "さくらんぼ"]
 
 [[item.item]]
+id = "town.grass_type"
+label = "草の種類"
+desc = "自分の村の草の形を変更します。草の多さは変えません。村を読み込み直すと見た目に反映されます。通信中やセーブ中は変更しません。"
+control = "select"
+source = "game"
+lockable = false
+persist = false
+options = ["さんかく", "まる", "しかく"]
+
+[[item.item]]
 id = "town.look_up"
 label = "空を見上げない"
 desc = "あなたは勝手に空を見上げて呆けることはありません。"
 control = "toggle"
 behavior = "state"
+
+[[item.item]]
+id = "town.unlock_works"
+label = "公共事業をすべてアンロック"
+desc = "自分の村で公共事業をすべて選べるようにします。建物や進めている事業は変更しません。セーブデータをバックアップしてから使ってください。"
+control = "action"
+behavior = "trigger"
+menu = "on_apply"
+confirm = "hotkey"
+
+[[item.item]]
+id = "town.street"
+label = "商店街の進み具合を変更"
+desc = "商店街のお店を選んで、現在の進み具合を変更します。決定した時だけ書き込みます。セーブデータをバックアップしてから使ってください。"
+control = "action"
+behavior = "trigger"
 
 [[item.item]]
 id = "town.works_editor"
@@ -465,6 +491,20 @@ id = "game"
 label = "ゲーム"
 desc = "ゲーム全体に関するチートです。"
 control = "folder"
+
+[[item.item]]
+id = "game.map_collapse"
+label = "地図を上にしまう"
+desc = "下画面の地図の下のまん中を上になぞると、上画面の右下に小さな地図を表示します。上に残った部分を下になぞると戻ります。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "game.map_players"
+label = "地図にほかの人を表示"
+desc = "同じ場所にいるほかのプレイヤーの位置を地図に表示します。"
+control = "toggle"
+behavior = "state"
 
 [[item.item]]
 id = "game.keyboard"
