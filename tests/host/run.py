@@ -196,7 +196,7 @@ def main() -> int:
     run(['tests/host/test_player_call.cpp', 'src/game/player_call.cpp'], 'test_player_call')
     run(['tests/host/test_drop.cpp'], 'test_drop')
     run(['tests/host/test_badge.cpp', 'src/game/badge.cpp', 'src/game/patch_set.cpp',
-         'src/features/badge/badge.cpp'], 'test_badge')
+         'src/features/badge/badge.cpp'], 'test_badge', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_trap_patch.cpp', 'src/game/cheats.cpp', 'src/game/patch_set.cpp',
          'src/game/field_caves.cpp', 'src/game/weather.cpp'], 'test_trap_patch')
     run(['tests/host/test_particle_guard.cpp'], 'test_particle_guard')
@@ -244,7 +244,7 @@ def main() -> int:
     run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
     run(['tests/host/test_feet_name.cpp', 'src/features/feet_name/feet_name.cpp', 'src/ui/feet_label.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp',
-         'src/core/utf.cpp', *renderer], 'test_feet_name', ('src', 'build/gen', 'tests/host'))
+         'src/core/utf.cpp', *renderer], 'test_feet_name', ('src', 'build/host/gen-sample', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
            'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',
