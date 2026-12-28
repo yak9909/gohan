@@ -83,7 +83,7 @@ struct Native {
         if (!Eligible(c, slot) || c.net != At<Address>(NetMgr)) return {};
         if (slot != c.own) {
             std::uint8_t mapping = 8;
-            if (!Load(Mapping + slot, mapping) || mapping != slot + 3) return {};
+            if (!Load(Mapping + slot, mapping) || !IslandMapping(slot, mapping)) return {};
             value.mapping = mapping;
         }
         // 純正の対応表から受信済のセーブを取得。保存I/O中は純正がNULLを返す。

@@ -81,6 +81,22 @@ int main() {
     FakeSource source;
     assert(detail::Collect(source, read) && read.players[0].id == Key && read.players[3].id == 0x22220004);
     assert(source.reads == 8 && source.contexts == 2);
+    // 途中参加した側。既存の先頭プレイヤーは保存枠7、本人は保存枠4。
+    source = {};
+    source.context.own = 1;
+    source.context.save = source.slots[1].save;
+    source.context.registered = source.context.active = 3;
+    source.slots[0].mapping = 7;
+    identity::VerifiedSnapshot guest{};
+    assert(detail::CollectVerified(source, guest));
+    assert(guest.ready == 3 && guest.snapshot.players[0].id == Key &&
+           guest.snapshot.players[1].id == 0x22220002);
+    source.slots[0].mapping = 8;
+    assert(detail::CollectVerified(source, guest) && guest.ready == 2);
+    source.slots[0].mapping = 3;
+    assert(detail::CollectVerified(source, guest) && guest.ready == 2);
+    static_assert(detail::IslandMapping(1,4) && detail::IslandMapping(2,5) &&
+                  detail::IslandMapping(3,6) && !detail::IslandMapping(4,7));
     source = {};
     source.context.active = 1;
     assert(detail::Collect(source, read) && read.players[0].id == Key && !read.players[1].id && source.reads == 2);

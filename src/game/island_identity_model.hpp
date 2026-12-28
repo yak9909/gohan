@@ -42,11 +42,15 @@ struct Slot {
     Resident resident{};
     bool operator==(const Slot &) const = default;
 };
+// 島の先頭枠は専用の写しを使い、残りの参加枠は受信時に順に割り当てる。
+constexpr bool IslandMapping(unsigned slot, unsigned mapping) {
+    return slot < 4 && mapping == (slot == 0 ? 7u : slot + 3);
+}
 constexpr bool ValidSlot(const Context &c, unsigned slot, const Slot &value) {
     if (!value.save || !value.resident.id) return false;
-    // 自分は自分のセーブだけ。他枠の純正受信処理は online slot + 3 を対応表に入れる。
+    // 自分は自分のセーブだけ。他人の写しが本人と重なる場合は使わない。
     return slot == c.own ? value.save == c.save :
-        value.save != c.save && value.mapping == slot + 3;
+        value.save != c.save && IslandMapping(slot, value.mapping);
 }
 template<class Source> bool CollectVerified(Source &source, VerifiedSnapshot &out, std::uint32_t expected = 0) {
     out = {};
