@@ -327,6 +327,16 @@ def main() -> int:
          'src/core/frame.cpp', 'src/world/unit_cursor.cpp'], 'test_p4a2')
     run(['tests/host/test_preview.cpp', 'src/world/preview.cpp', 'src/world/scene_resources.cpp',
          'src/core/jobs.cpp', 'src/core/frame.cpp'], 'test_preview')
+    run(['tests/host/test_reactions_unlocks.cpp'], 'test_reactions_unlocks')
+    run(['tests/host/test_reactions_unlocks_entry.cpp', 'src/features/reactions_unlocks/reactions_unlocks.cpp',
+         'src/core/frame.cpp'], 'test_reactions_unlocks_entry', ('tests/host/reactions_unlocks_fakes', 'src', 'build/host/gen-sample'))
+    run(['tests/host/test_no_player_push.cpp', 'src/game/no_player_push.cpp', 'src/game/patch_set.cpp'], 'test_no_player_push')
+    run(['tests/host/test_unlock_catalog.cpp'], 'test_unlock_catalog')
+    run(['tests/host/test_unlock_songs.cpp'], 'test_unlock_songs')
+    run(['tests/host/test_unlock_book.cpp'], 'test_unlock_book')
+    run(['tests/host/test_unlock_machine.cpp'], 'test_unlock_machine')
+    run(['tests/host/test_unlock_boat.cpp'], 'test_unlock_boat')
+    run(['tests/host/test_reaction_book.cpp'], 'test_reaction_book')
     run(['tests/host/test_island_search.cpp'], 'test_island_search')
     run(['tests/host/test_island_join.cpp'], 'test_island_join')
     run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')

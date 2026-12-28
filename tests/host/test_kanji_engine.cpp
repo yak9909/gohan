@@ -181,7 +181,7 @@ void UnpackEdges() {
 
 struct ModelHeap {
     struct Hole { std::uint32_t begin, bytes; };
-    struct Live { void *raw; Region region; Hole reserved; };
+    struct Live { void *raw; Region region; Hole reserved; std::uint32_t bytes; };
     std::vector<Hole> holes;
     std::vector<Live> live;
     int failAt = -1, requests = 0;
@@ -214,16 +214,18 @@ struct ModelHeap {
         if (hole.begin < start - 8) holes.push_back({hole.begin, start - 8 - hole.begin});
         const auto end = start + rounded;
         if (end < hole.begin + hole.bytes) holes.push_back({end, hole.begin + hole.bytes - end});
-        auto *raw = std::malloc(bytes + alignment); assert(raw);
+        auto *raw = std::malloc(bytes + alignment + 16); assert(raw);
         auto *aligned = reinterpret_cast<std::uint8_t *>((reinterpret_cast<std::uintptr_t>(raw) + alignment - 1) & ~(std::uintptr_t(alignment) - 1));
         Region region{aligned, start + (badAlignment ? 1u : 0u)};
-        live.push_back({raw, region, {start - 8, rounded + 8}});
+        std::memset(aligned + bytes, 0xCD, 16);
+        live.push_back({raw, region, {start - 8, rounded + 8}, bytes});
         std::uint32_t used = 0; for (const auto &l : live) used += l.reserved.bytes;
         maximumUsed = std::max(maximumUsed, used);
         return region;
     }
     void Release(Region region) {
         auto it = std::find_if(live.begin(), live.end(), [&](const Live &l) { return l.region.bytes == region.bytes; }); assert(it != live.end());
+        assert(std::all_of(region.bytes + it->bytes, region.bytes + it->bytes + 16, [](auto b) { return b == 0xCD; }));
         std::free(it->raw); holes.push_back(it->reserved); live.erase(it);
         std::sort(holes.begin(), holes.end(), [](Hole a, Hole b) { return a.begin < b.begin; });
         for (std::size_t i = 1; i < holes.size();) {
@@ -298,9 +300,9 @@ void CoexistFallback() {
         assert(!storage.Acquire(api) && heap.Free()==initial && heap.live.empty());
         for (unsigned i=0;i<2;++i) {
             const bool ok=storage.AcquireForInput(api);
-            assert(ok==idle);
+            assert(ok); // 小さい控除の模型では予約使用中も第三配置で収まる。
             if(ok){
-                assert(storage.Used()==ResidentBytes && storage.Blocks()==5 && heap.live.size()==5);
+                assert(storage.Used()==(idle ? ResidentBytes : CompactResidentBytes) && storage.Blocks()==5 && heap.live.size()==5);
                 const auto arena=storage.View();
                 assert(arena.stack.address!=arena.context.address+ContextBytes);
                 assert(!(arena.stack.address&15u));
@@ -321,9 +323,42 @@ void CoexistFallback() {
     auto search=normal.Allocate(0xC0000,8);assert(search.bytes);normal.Release(search);storage.Release(normal.Api());
     ModelHeap corrupt(true);corrupt.badAlignment=true;
     assert(!storage.AcquireForInput(corrupt.Api()) && corrupt.requests==1 && corrupt.live.empty());
-    // 代替配置でも各確保失敗で全部返却。3回目で4領域が失敗する模型なので代替の失敗位置は3..7。
+    // 同じ容量の5領域で一度失敗しても、全返却後に最後の配置だけを再試行する。
     for(int fail=3;fail<8;++fail){ModelHeap h(true,48*1024);Storage candidate;const auto initial=h.Free();h.failAt=fail;
-        assert(!candidate.AcquireForInput(h.Api()) && h.Free()==initial && h.live.empty());}
+        assert(candidate.AcquireForInput(h.Api()) && candidate.Used()==CompactResidentBytes && h.live.size()==5);
+        candidate.Release(h.Api());assert(h.Free()==initial && h.live.empty());}
+}
+
+void CompactFallback() {
+    // 新しい統合版より余裕を取って116 KiB控除。4/5領域の全容量では不足する。
+    for (bool idle : {false,true}) {
+        ModelHeap heap(idle,116*1024); Storage storage;
+        const auto initial=heap.Free(); const auto api=heap.Api();
+        for (unsigned i=0;i<2;++i) {
+            assert(storage.AcquireForInput(api)==idle);
+            if (idle) {
+                const auto arena=storage.View();
+                assert(storage.Blocks()==5 && heap.live.size()==5 && storage.Used()==CompactResidentBytes);
+                assert(arena.dictionary_capacity==CompactDictionaryBytes && arena.stack.address!=arena.context.address+ContextBytes);
+                Rig r; r.external=arena; r.Fill(); rig=&r; Usage usage;
+                assert(Prepare(arena,r.Want(),Fake,&usage)==Failure::None && usage.dictionary_bytes<=CompactDictionaryBytes);
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None && Results(arena).count==3);
+                r.candidates=1000;
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None);
+                assert(Results(arena).count==MaxCandidates && !Results(arena).complete && usage.stack_peak_bytes==256);
+            }
+            storage.Release(api);storage.Release(api);
+            assert(heap.Free()==initial && heap.live.empty() && !storage.Used() && !storage.Blocks());
+        }
+    }
+    // 最後の5確保のどこで失敗しても、前2回の分を含めて全返却する。
+    for (int fail=6;fail<11;++fail) {
+        ModelHeap heap(true,116*1024); Storage storage; const auto initial=heap.Free(); heap.failAt=fail;
+        assert(!storage.AcquireForInput(heap.Api()) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+    }
+    Rig r; rig=&r; auto bad=r.View(); bad.dictionary_capacity=DictionaryBytes-1;
+    assert(Prepare(bad,r.Want(),Fake)==Failure::Layout && r.calls.empty());
+    std::puts("compact kanji: full dictionary capacity proof, maximum candidates, third-layout rollback: OK");
 }
 
 void RealTable() {
@@ -337,4 +372,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); RealTable(); }

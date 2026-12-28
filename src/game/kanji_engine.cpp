@@ -16,6 +16,9 @@ constexpr std::uint32_t JapaneseLanguage = 1;
 constexpr std::uint8_t StackFill = 0xA7;
 constexpr std::uint32_t StackGuardBytes = 0x1000;
 constexpr std::uint32_t HandleBytes = 64, WorkBytes = 6236;
+// 元の6ファイルは辞書内の非重複範囲。4B前置+3Bまでの整列と最終整列、
+// 最大6個の見出し、3個の作業欄を全部加えた上限を保持する。
+static_assert(CompactDictionaryBytes >= DictionaryBytes + 6 * 7 + 3 + 6 * HandleBytes + 3 * WorkBytes);
 constexpr std::uint32_t FullDictionary = 0x50000;
 // 文脈の中の、辞書の表の位置と、日本語の辞書を使う旗。
 constexpr std::uint32_t DictionarySet = 236, DictionaryEntry = 36, RuleDictionaries = 720, ReadyFlag = 2476;
@@ -66,14 +69,14 @@ bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
         if (file->offset < sourceEnd) return false;
         sourceEnd = file->offset + file->bytes;
         file->target = (used + 3u) & ~3u; // 前に 4 B のゼロを置く
-        if (file->target + 4 > file->offset || !Fits(file->target, 4 + file->bytes, ImageOffset)) return false;
+        if (file->target + 4 > file->offset || !Fits(file->target, 4 + file->bytes, arena.dictionary_capacity)) return false;
         used = file->target + 4 + file->bytes;
         file->kind = Big(head + 8) == FullDictionary ? 3 : 0;
         if (file->kind)
             for (const auto pointer : Pointers)
                 if (Big(head + pointer) >= file->bytes) return false;
     }
-    if (!Fits((used + 3u) & ~3u, 6 * HandleBytes + 3 * WorkBytes, ImageOffset)) return false;
+    if (!Fits((used + 3u) & ~3u, 6 * HandleBytes + 3 * WorkBytes, arena.dictionary_capacity)) return false;
     for (File *file : order) {
         std::memmove(arena.dictionary.bytes + file->target + 4, arena.dictionary.bytes + file->offset, file->bytes);
         std::memset(arena.dictionary.bytes + file->target, 0, 4);
@@ -174,6 +177,7 @@ bool Unpack(std::span<const std::uint8_t> source, std::span<std::uint8_t> output
 }
 
 Failure Prepare(Arena arena, const Expected &expected, const Machine &machine, Usage *usage) {
+    if (arena.dictionary_capacity < DictionaryBytes || arena.dictionary_capacity > ImageOffset) return Failure::Layout;
     if (expected.source_bytes > SourceCapacity || expected.code_bytes > ImageBytes) return Failure::Unpack;
     auto *image = arena.image.bytes;
     std::memset(image, 0, ImageBytes);

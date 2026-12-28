@@ -126,6 +126,14 @@ control = "action"
 behavior = "trigger"
 
 [[item.item]]
+id = "player.no_push"
+label = "ほかのプレイヤーに押されない"
+desc = "ほかのプレイヤーとの接触で押し出される移動を防ぎます。壁抜けとは別です。OFFで元の判定に戻ります。"
+control = "toggle"
+behavior = "state"
+persist = false
+
+[[item.item]]
 id = "player.wall"
 label = "壁抜け"
 desc = "どこでも歩けるようになります。あなたの歩みをはばむものは何一つとして存在しません。"
@@ -163,6 +171,28 @@ label = "穴に落下しない"
 desc = "穴にハマらなくなります。残念でしたね。"
 control = "toggle"
 behavior = "state"
+
+[[item.item]]
+id = "player.reaction_book"
+label = "リアクション帳の拡張"
+desc = "ししょーのリアクション帳の左右の矢印から追加ページを開き、番号が付いたリアクションを選べるようにします。習得やセーブの内容は変えません。OFFで通常の帳に戻します。"
+control = "toggle"
+behavior = "state"
+persist = false
+
+[[item.item]]
+id = "player.songs"
+label = "音楽リスト"
+desc = "自分の登録曲91曲の全登録・全消去を選びます。消去するのは再生用の登録状態だけです。所持品やカタログは変えません。自分の村の屋外でメニューを閉じて決定します。先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "player.book"
+label = "図鑑リスト"
+desc = "自分の図鑑の虫・魚・海の幸を選び、全登録または全消去を確認してから行います。全消去は選んだ種類の登録とサイズの記録を消します。博物館の寄贈や所持品は変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
 
 [[item.item]]
 id = "player.passport_edit"
@@ -347,6 +377,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "items.unlock_catalog"
+label = "カタログをすべてアンロック"
+desc = "自分のカタログの対象品を登録します。注文できない品の条件、図鑑・所持品・寄贈や音楽の再生登録は変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
 id = "items.pocket_options"
 label = "持ち物の選べる項目を増やす"
 desc = "持ち物に追加する項目を個別に選びます。6行に収まる項目を表示します。「指定」はドロップアイテムにする項目で、必ず表示します。"
@@ -472,6 +509,13 @@ menu = "on_apply"
 confirm = "hotkey"
 
 [[item.item]]
+id = "town.unlock_machine"
+label = "QRミシンをアンロック"
+desc = "エイブルシスターズの村共通のQRミシンと自分の利用条件を解放します。ほかの住人の個人データは変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
 id = "town.street"
 label = "商店街の進み具合を変更"
 desc = "商店街のお店を選んで、現在の進み具合を変更します。決定した時だけ書き込みます。セーブデータをバックアップしてから使ってください。"
@@ -505,6 +549,13 @@ label = "地図にほかの人を表示"
 desc = "同じ場所にいるほかのプレイヤーの位置を地図に表示します。"
 control = "toggle"
 behavior = "state"
+
+[[item.item]]
+id = "game.unlock_boat"
+label = "かっぺいの船を解放"
+desc = "自分の船の利用条件を解放します。運賃やクラブ加入、オンライン島への参加処理は変更しません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
 
 [[item.item]]
 id = "game.island_sessions"
