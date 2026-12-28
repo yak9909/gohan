@@ -1,5 +1,6 @@
 // 照合 → 導入 → 描画 → 取り外しの入口（game::lyt の公開関数）を、ゲームの代役で通して試験する。
 #include "game/lyt/renderer.hpp"
+#include "game/code_ownership.hpp"
 #include "game/lyt/engine.hpp"
 #include "lyt_font.hpp"
 #include "lyt_game.hpp"
@@ -37,6 +38,26 @@ int main() {
         assert(FakeLayout::reads == static_cast<int>(total + 1));
         total += check.bytes;
     }
+    // 地図用フックの導入後も描画を初期化できる。所有外や後続命令の差異は拒む。
+    FakeLayout::Reset();
+    namespace owners = gohan::game::code_ownership;
+    constexpr auto replay = gohan::game::generated::ssys_ma_lyt_Layout_ReplayRecordedList_addr;
+    std::size_t index = 0;
+    while (index < FakeLayout::bytes.size() && detail::RendererChecks[index].address != replay) ++index;
+    assert(index < FakeLayout::bytes.size() && detail::RendererChecks[index].bytes > 4);
+    auto &entry = FakeLayout::bytes[index];
+    std::uint32_t original = 0;
+    for (unsigned i = 0; i < 4; ++i) original |= std::uint32_t(entry[i]) << (8 * i);
+    assert(owners::Take(&entry, replay));
+    entry[3] ^= 0xEA;
+    assert(detail::VerifyRenderer() == InstallResult::Mismatch);
+    owners::Remember(&entry, replay, original);
+    assert(detail::VerifyRenderer() == InstallResult::Ready);
+    entry[4] ^= 1;
+    assert(detail::VerifyRenderer() == InstallResult::Mismatch);
+    entry[4] ^= 1;
+    owners::Release(&entry);
+    assert(detail::VerifyRenderer() == InstallResult::Mismatch);
     // 照合の拒否では、ゲームの資源に一切触れない。
     assert(Fake::allocations == 0 && Fake::attempts == 0 && Fake::addCalls == 0 && Fake::batchInits == 0);
     assert(!Present(Drawing{}));
