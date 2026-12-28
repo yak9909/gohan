@@ -119,6 +119,13 @@ behavior = "hold"
 hold_without_hotkey = true
 
 [[item.item]]
+id = "player.call"
+label = "ほかのプレイヤーを呼ぶ"
+desc = "同じ場所にいるほかのプレイヤーを選び、自分の場所へ呼びます。相手がいない時は実行できません。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
 id = "player.wall"
 label = "壁抜け"
 desc = "どこでも歩けるようになります。あなたの歩みをはばむものは何一つとして存在しません。"
@@ -235,6 +242,13 @@ range = [0, 0x10000]
 step = 1
 
 [[item.item.item]]
+id = "items.drop_pick_feet"
+label = "足元のアイテムを指定"
+desc = "足元のアイテムのIDとフラグをドロップ設定にコピーします。地面のアイテムは変えません。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
 id = "items.drop_run"
 label = "ドロップする"
 desc = "ホットキーを押している間、「ドロップアイテム」を足元の空いた所に置きます。押し続けると、続けて置きます。屋外で使えます。先にホットキーを決めてください。"
@@ -297,6 +311,13 @@ hotkey = "R+A"
 id = "items.dig"
 label = "どこでも掘れる"
 desc = "木/岩やアイテムから、川/がけ越し/建造物まで、ありとあらゆる状況で掘れるようになります。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "items.feet_name"
+label = "足元のアイテム名を表示"
+desc = "足元のアイテムの名前を上画面の右下に表示します。移動すると名前も変わります。"
 control = "toggle"
 behavior = "state"
 
@@ -559,6 +580,13 @@ behavior = "state"
 id = "game.indoor.catalog"
 label = "模様替えに家具リスト"
 desc = "家の模様替えの上にハッピーホームデザイナーのかぐリスト・かべ/ゆかリストのタブを出します。品を選ぶとかぐは空いている所に置き、かべ・ゆかははりかえます。左下には家具を消せるゴミ箱も出し、家具を長押しすると複製できます。SDのgohanフォルダのリソース（hhd_で始まるファイル）が必要です。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "game.badge"
+label = "パロンチーノを出現させない"
+desc = "バッジをくれるパロンチーノが出てこないようにします。ほかのキャラや、もらったバッジはそのままです。"
 control = "toggle"
 behavior = "state"
 

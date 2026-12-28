@@ -371,7 +371,7 @@ length = 4
 [[checks]]
 name = "PatchTrap0"
 function = "Player_TryDispatchFrameActions"
-offset = 628
+offset = 656
 length = 4
 
 [[checks]]

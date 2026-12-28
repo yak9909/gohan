@@ -2,6 +2,7 @@
 #include "features/hidden_items/hidden_items.hpp"
 #include "features/drop_item/drop_item.hpp"
 #include "game/pocket_items.hpp"
+#include "game/feet_item.hpp"
 #include "game/item_names.hpp"
 #include "game/hidden_icons.hpp"
 #include "game/hook_batch.hpp"
@@ -12,10 +13,12 @@
 #include <cassert>
 #include <cstring>
 #include <thread>
+#include <vector>
 
 namespace {
 gohan::game::Result result = gohan::game::Result::Ok;
 unsigned runs = 0, lastId = 0;
+unsigned feetReads = 0; std::uint32_t feetValue = 0; bool feetReady = false;
 bool iconsSettled = false, iconsAvailable = false;
 gohan::game::items::HiddenMode mode = gohan::game::items::HiddenMode::Hide;
 std::thread::id gameThread;
@@ -23,6 +26,15 @@ bool Pause() { return false; }
 void Resume(bool) {}
 }
 namespace gohan::game {
+namespace feet_item {
+bool Read(std::uint32_t &out) {
+    assert(std::this_thread::get_id() == gameThread);
+    ++feetReads;
+    if (!feetReady) return false;
+    out = feetValue;
+    return true;
+}
+}
 const HookBackend &NativeHookBackend() {
     static const HookBackend backend{nullptr, Pause, Resume, nullptr, nullptr, nullptr}; return backend;
 }
@@ -125,6 +137,51 @@ int main() {
         assert(menu::WriteSetting(flag, 0x10000) && applied == 0x10000);
         menu::Notice extra;
         while (menu::TakeNotice(extra)) {}
+    }
+    // 足元指定の単発項目。実行した時だけ今の床の値を読んで、設定に ID とフラグを入れる。
+    {
+        const auto pick = id(menu::MenuId::ItemsDropPickFeet), flag = id(menu::MenuId::ItemsDropFlags);
+        assert(engine.Def(pick).behavior == menu::Behavior::Trigger &&
+            engine.Def(pick).control == menu::Control::Action && engine.Def(pick).input == menu::InputKind::None);
+        assert(feetReads == 0);
+        engine.Open(20);
+        auto check = [&](std::uint32_t raw, bool readable, menu::s32 expectedId, menu::s32 expectedFlags, bool red) {
+            feetValue = raw;
+            feetReady = readable;
+            const auto before = feetReads;
+            engine.Activate(pick, 21);
+            assert(feetReads == before + 1 && feetValue == raw);
+            assert(menu::ReadSetting(drop, setting) && setting == expectedId);
+            assert(menu::ReadSetting(flag, setting) && setting == expectedFlags);
+            menu::Notice notice;
+            assert(menu::TakeNotice(notice) && notice.red == red && !menu::TakeNotice(notice));
+        };
+        check(0x80002000u, true, 0x2000, 0x8000, false); // 埋めた品
+        check(0x00002001u, true, 0x2001, 0, false); // 位置が変わり、明示 0 になる
+        check(0xFFFFA002u, true, 0x2002, 0xFFFF, false); // ID の上位の印と flags の全ビットを区別
+        check(0x00000000u, true, 0, 0, false); // ID 0 は空ではない
+        check(0x80007FFEu, true, 0, 0, true); // 空
+        check(0xFFFFFFFFu, true, 0, 0, true); // 未設定
+        check(0x80002000u, false, 0, 0, true); // 取れない場面
+        assert(engine.RequestClose(22));
+        // ID の設定だけ拒まれる場合も flags は元の指定なしに戻る。
+        std::vector<menu::ItemDef> limited(menu::kMenuItems, menu::kMenuItems + menu::kMenuItemCount);
+        limited[drop].def = 0x2000;
+        limited[drop].max = 0x2000;
+        menu::Engine rejected(limited.data(), limited.size());
+        const auto bindings = features::drop_item::Bindings();
+        assert(rejected.BindAll(bindings.data(), bindings.size()));
+        menu::SetSettingsEngine(&rejected);
+        rejected.Open(20);
+        feetReady = true;
+        feetValue = 0x80002001u;
+        rejected.Activate(pick, 21);
+        assert(menu::ReadSetting(drop, setting) && setting == 0x2000);
+        assert(menu::ReadSetting(flag, setting) && setting == 0x10000);
+        menu::Notice notice;
+        assert(menu::TakeNotice(notice) && notice.red && !menu::TakeNotice(notice));
+        menu::SetSettingsEngine(&engine);
+        assert(menu::WriteSetting(drop, 0x2000) && menu::WriteSetting(flag, 0x10000));
     }
     assert(!menu::ReadSetting(pocket, setting));
     for (int next : {1, 2, 0}) {

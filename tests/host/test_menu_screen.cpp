@@ -6,6 +6,8 @@
 #include "game/lyt/renderer.hpp"
 #include "menu/sample_items.hpp"
 #include "ui/renderer/renderer.hpp"
+#include "ui/feet_label.hpp"
+#include "font_fixture.hpp"
 #include "ui/native_panel_input.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cassert>
@@ -106,6 +108,18 @@ int main() {
     Fake::keys = 0;
     assert(lyt::Last().top.count == 0 && lyt::Last().bottom.count == 0);
 
+    // 足元名は通常画面のみに合成し、名前の変化・非表示を反映する。
+    font_fixture::Font feet_font;
+    gohan::game::SetLoadedUiFontForHost(&feet_font.res);
+    gohan::ui::feet_label::Set("あい"); Frames(3);
+    assert(TopHasText("あい") && lyt::Last().top.count == 2 && lyt::Last().bottom.count == 0);
+    gohan::ui::feet_label::Set("漢字"); Frames(3);
+    assert(TopHasText("漢字") && !TopHasText("あい"));
+    gohan::ui::feet_label::Set({}); Frames(3);
+    assert(lyt::Last().top.count == 0);
+    gohan::ui::feet_label::Set("あい"); Frames(3);
+    assert(TopHasText("あい"));
+
     // 上画面にだけ描き、下画面へのタッチは何も変えない。
     // 開くフレームで Set が Busy なら古い要求が残り、次のフレームで置き直す。
     mutex.Lock(); Fake::keys = CTRPluginFramework::Key::Select; Frames(1); mutex.Unlock();
@@ -115,6 +129,8 @@ int main() {
     assert(top.count > 0 && lyt::Last().bottom.count == 0);
     assert(top.commands[0].kind == lyt::Kind::Image && top.commands[0].bounds.x == 4);
     assert(TopHasText("GOHAN") && TopHasText("見本"));
+    assert(!TopHasText("あい")); // 既存メニューに描画容量を譲る
+    gohan::ui::feet_label::Set("漢字"); // 開いている間に足元が変わっても一覧に混ぜない
     assert(gohan::ui::native_panels::PanelInput().Blocked());
     Press(CTRPluginFramework::Key::A); Frames(15);
     assert(TopHasText("見本のフラグ") && TopHasText("OFF"));
@@ -149,6 +165,9 @@ int main() {
     Blocked(false); // 退場の描画中も要求は外れる。
     assert(!gohan::ui::native_panels::PanelInput().Blocked());
     Frames(40);
+    assert(TopHasText("漢字") && lyt::Last().top.count == 2 && lyt::Last().bottom.count == 0);
+    gohan::ui::feet_label::Set({}); Frames(3);
+    gohan::game::SetLoadedUiFontForHost(nullptr);
     assert(lyt::Last().top.count == 0 && lyt::Last().bottom.count == 0);
     const int presents_after_close = lyt::Presents();
     Frames(5);

@@ -20,6 +20,7 @@
 #include "ui/input/buttons.hpp"
 #include "ui/candidate_bar.hpp"
 #include "ui/pick_bar.hpp"
+#include "ui/feet_label.hpp"
 #include "ui/renderer/renderer.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cstdint>
@@ -230,17 +231,28 @@ void FrameStep() {
     // 字形・UI・窓・帯をまとめて常駐させ、閉じている間も保持する。
     // 競合した時は次のフレームで頼み直す。
     if (!enable_requested) enable_requested = renderer::SetEnabled(renderer::Client::Menu, true);
-    const bool need = shell.NeedsDraw(now) || desktop.Active();
-    if (need || drawn) {
+    const bool menu_need = shell.NeedsDraw(now) || desktop.Active();
+    const bool label_need = !menu_need && ui::feet_label::Visible();
+    const bool need = menu_need || label_need;
+    // ラベルを単独で描く時は変更時だけ確定する。メニュー・通知に容量を譲り、閉じたら戻す。
+    static bool label_drawn = false;
+    static auto label_revision = ui::feet_label::Revision();
+    const auto revision = ui::feet_label::Revision();
+    if (menu_need || (label_need && (!label_drawn || revision != label_revision)) || (!need && drawn)) {
         // 自分の画面だけを描いて確定する（もう一方の画面を使う別の呼び出し元に触れない）。
         canvas.Begin(kScreen);
-        if (need) {
+        if (menu_need) {
             desktop.DrawTop(canvas, engine); // 窓は通知・一覧の下
             CanvasSurface surface(canvas, kScreen);
             shell.Draw(surface, now);
         }
+        const bool ready_to_commit = !label_need || ui::feet_label::Paint(canvas);
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
-        if (renderer::Commit(canvas, kScreen)) drawn = need;
+        if (ready_to_commit && renderer::Commit(canvas, kScreen)) {
+            drawn = need;
+            label_drawn = label_need;
+            label_revision = revision;
+        }
     }
     // 下画面: 数値の入力の数字のキー（一覧では入力の枠と一緒に、デスクトップでは入力欄のクリックで出る）と、長押しの進み具合のバー（マップエディター）、
     // 漢字変換の候補欄（数字のキーが出ていない時だけ）。

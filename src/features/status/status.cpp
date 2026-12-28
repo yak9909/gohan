@@ -8,6 +8,7 @@
 #include "ui/renderer/renderer.hpp"
 #include <CTRPluginFramework.hpp>
 #ifdef GOHAN_DEV
+#include "game/kanji_service.hpp"
 #include <cstdio>
 #include <ctime>
 #endif
@@ -33,6 +34,8 @@ void Compose(core::TextWriter &writer) {
     game::frame_timing::AppendStatus(writer);
     writer.Append("\n");
     menu::persist::AppendSaveStatus(writer);
+    writer.Append("\n");
+    game::kanji::AppendStatus(writer);
 #endif
 }
 } // namespace

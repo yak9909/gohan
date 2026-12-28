@@ -38,7 +38,7 @@ void Put(std::uint8_t *p, std::uint32_t value) { std::memcpy(p, &value, sizeof(v
 bool Fits(std::uint32_t offset, std::uint32_t bytes, std::uint32_t capacity) {
     return offset <= capacity && bytes <= capacity - offset;
 }
-Output &MutableResults(Arena arena) { return *reinterpret_cast<Output *>(arena.bytes + OutputOffset); }
+Output &MutableResults(Arena arena) { return *reinterpret_cast<Output *>(arena.output.bytes); }
 
 // 辞書の資源の中の 6 本を、領域の先頭へ詰める。確かめは全部、最初の書き込みより前に済ませる。
 bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
@@ -47,7 +47,7 @@ bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
         std::memcpy(out, static_cast<const std::uint8_t *>(context) + offset, bytes);
         return true;
     };
-    if (index.Open({arena.bytes, DictionaryBytes, read}) != romfs::Failure::None) return false;
+    if (index.Open({arena.dictionary.bytes, DictionaryBytes, read}) != romfs::Failure::None) return false;
     std::array<File *, 6> order;
     for (std::size_t i = 0; i < files.size(); ++i) {
         romfs::Region region;
@@ -61,7 +61,7 @@ bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
     used = 0;
     std::uint32_t sourceEnd = 0;
     for (File *file : order) {
-        const auto *head = arena.bytes + file->offset;
+        const auto *head = arena.dictionary.bytes + file->offset;
         if (file->bytes < 0x68 || std::memcmp(head, "NJDC", 4) || std::memcmp(head + file->bytes - 4, "NJDC", 4)) return false;
         if (file->offset < sourceEnd) return false;
         sourceEnd = file->offset + file->bytes;
@@ -75,17 +75,17 @@ bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
     }
     if (!Fits((used + 3u) & ~3u, 6 * HandleBytes + 3 * WorkBytes, ImageOffset)) return false;
     for (File *file : order) {
-        std::memmove(arena.bytes + file->target + 4, arena.bytes + file->offset, file->bytes);
-        std::memset(arena.bytes + file->target, 0, 4);
+        std::memmove(arena.dictionary.bytes + file->target + 4, arena.dictionary.bytes + file->offset, file->bytes);
+        std::memset(arena.dictionary.bytes + file->target, 0, 4);
     }
     used = (used + 3u) & ~3u;
     for (File &file : files) {
-        const auto *head = arena.bytes + file.target + 4;
-        const auto address = arena.address + file.target + 4;
+        const auto *head = arena.dictionary.bytes + file.target + 4;
+        const auto address = arena.dictionary.address + file.target + 4;
         if (!file.kind) { file.handle = address; continue; }
         // エンジンが辞書を開いた時に作る見出しと同じ物。
-        auto *handle = arena.bytes + used;
-        file.handle = arena.address + used;
+        auto *handle = arena.dictionary.bytes + used;
+        file.handle = arena.dictionary.address + used;
         used += HandleBytes;
         std::memset(handle, 0, HandleBytes);
         Put(handle, Big(head + 8));
@@ -102,7 +102,7 @@ bool PackDictionaries(Arena arena, Files &files, std::uint32_t &used) {
 }
 
 void BindDictionaries(Arena arena, const Files &files, std::uint32_t &used) {
-    auto *context = arena.bytes + ContextOffset, *set = context + DictionarySet;
+    auto *context = arena.context.bytes, *set = context + DictionarySet;
     constexpr std::uint8_t Order[] = {4, 5, 2, 3, 1};
     constexpr bool NeedsWork[] = {true, true, false, false, true};
     constexpr std::uint16_t Frequencies[8][6] = {
@@ -114,15 +114,15 @@ void BindDictionaries(Arena arena, const Files &files, std::uint32_t &used) {
         std::memcpy(entry + 20, Frequencies[i], sizeof(Frequencies[i]));
         if (i >= 5) {
             entry[0] = 1;
-            Put(entry + 4, arena.address + ImageOffset + RuleCallbacks[i - 5] - OriginalBase);
+            Put(entry + 4, arena.image.address + RuleCallbacks[i - 5] - OriginalBase);
             continue;
         }
         const auto &file = files[Order[i]];
         entry[0] = file.kind;
         Put(entry + 4, file.handle);
         if (NeedsWork[i]) {
-            std::memset(arena.bytes + used, 0, WorkBytes);
-            Put(entry + 32, arena.address + used);
+            std::memset(arena.dictionary.bytes + used, 0, WorkBytes);
+            Put(entry + 32, arena.dictionary.address + used);
             used += WorkBytes;
         }
     }
@@ -131,13 +131,15 @@ void BindDictionaries(Arena arena, const Files &files, std::uint32_t &used) {
 }
 
 std::int32_t Call(Arena arena, const Machine &machine, std::uint32_t entry, const std::array<std::uint32_t, 6> &arguments) {
-    return machine.call(arena.address + ImageOffset + entry - OriginalBase, arena.address + StackOffset + StackBytes, arguments.data());
+    return machine.call(arena.image.address + entry - OriginalBase, arena.stack.address + StackBytes, arguments.data());
 }
 // エンジンのスタックが末尾まで届いていたら、隣の文脈を壊したかもしれない。ほかの失敗より先に見る。
-Failure Checked(Arena arena, Failure failure) {
-    const auto *stack = arena.bytes + StackOffset;
-    const bool intact = std::all_of(stack, stack + StackGuardBytes, [](std::uint8_t byte) { return byte == StackFill; });
-    return intact ? failure : Failure::Stack;
+Failure Checked(Arena arena, Failure failure, Usage *usage) {
+    const auto *stack = arena.stack.bytes;
+    // 先頭の未変更領域から、スタックが使った範囲の下限を測る（同じ値を書いた欄は検出できない）。
+    const auto *first = std::find_if(stack, stack + (usage ? StackBytes : StackGuardBytes), [](std::uint8_t byte) { return byte != StackFill; });
+    if (usage) usage->stack_peak_bytes = std::max(usage->stack_peak_bytes, static_cast<std::uint32_t>(stack + StackBytes - first));
+    return first >= stack + StackGuardBytes ? failure : Failure::Stack;
 }
 } // namespace
 
@@ -171,11 +173,11 @@ bool Unpack(std::span<const std::uint8_t> source, std::span<std::uint8_t> output
     return out == bottom;
 }
 
-Failure Prepare(Arena arena, const Expected &expected, const Machine &machine) {
+Failure Prepare(Arena arena, const Expected &expected, const Machine &machine, Usage *usage) {
     if (expected.source_bytes > SourceCapacity || expected.code_bytes > ImageBytes) return Failure::Unpack;
-    auto *image = arena.bytes + ImageOffset;
+    auto *image = arena.image.bytes;
     std::memset(image, 0, ImageBytes);
-    if (!Unpack({arena.bytes + SourceOffset, expected.source_bytes}, {image, expected.code_bytes})) return Failure::Unpack;
+    if (!Unpack({arena.context.bytes, expected.source_bytes}, {image, expected.code_bytes})) return Failure::Unpack;
     if (Crc32({image, expected.code_bytes}) != expected.code_crc) return Failure::Identity;
     Files files;
     std::uint32_t used = 0;
@@ -184,19 +186,20 @@ Failure Prepare(Arena arena, const Expected &expected, const Machine &machine) {
         if (item.site < OriginalBase || !Fits(item.site - OriginalBase, 4, expected.code_bytes) ||
             Little(image + item.site - OriginalBase) != item.value ||
             item.value < OriginalBase || item.value >= OriginalBase + ImageBytes) return Failure::Relocation;
-    const auto delta = arena.address + ImageOffset - OriginalBase;
+    const auto delta = arena.image.address - OriginalBase;
     for (const auto &item : expected.relocations) Put(image + item.site - OriginalBase, item.value + delta);
-    std::memset(arena.bytes + ContextOffset, 0, ContextBytes);
-    std::memset(arena.bytes + StackOffset, StackFill, StackBytes);
+    std::memset(arena.context.bytes, 0, ContextBytes);
+    std::memset(arena.stack.bytes, StackFill, StackBytes);
     machine.sync();
-    const auto context = arena.address + ContextOffset;
+    const auto context = arena.context.address;
     Call(arena, machine, InitializeContext, {context});
     BindDictionaries(arena, files, used);
+    if (usage) usage->dictionary_bytes = used;
     const bool ready = Call(arena, machine, InitializeLanguage, {context, JapaneseLanguage}) >= 0;
-    return Checked(arena, ready ? Failure::None : Failure::Initialize);
+    return Checked(arena, ready ? Failure::None : Failure::Initialize, usage);
 }
 
-Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &machine) {
+Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &machine, Usage *usage) {
     auto &output = MutableResults(arena);
     output.count = 0;
     output.complete = false;
@@ -204,21 +207,21 @@ Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &m
         return Failure::Input;
     std::fill(std::begin(output.input), std::end(output.input), u'\0');
     std::copy(reading.begin(), reading.end(), output.input);
-    std::memset(arena.bytes + StackOffset, StackFill, StackBytes);
-    const auto context = arena.address + ContextOffset, results = arena.address + OutputOffset;
+    std::memset(arena.stack.bytes, StackFill, StackBytes);
+    const auto context = arena.context.address, results = arena.output.address;
     constexpr std::uint32_t Longest = TextUnits - 1, TextBytes = TextUnits * sizeof(char16_t);
     if (Call(arena, machine, ConvertReading,
-             {context, 0, results + std::uint32_t(offsetof(Output, input)), 0, 0, Longest}) < 0) return Checked(arena, Failure::Convert);
+             {context, 0, results + std::uint32_t(offsetof(Output, input)), 0, 0, Longest}) < 0) return Checked(arena, Failure::Convert, usage);
     std::uint32_t count = 0;
     for (; count < MaxCandidates; ++count) {
         const auto length = Call(arena, machine, ReadCandidate,
                                  {context, results + std::uint32_t(offsetof(Output, text)) + count * TextBytes, 0, count, TextBytes, 0});
-        if (length < 0 || length > std::int32_t(Longest)) return Checked(arena, Failure::Convert);
+        if (length < 0 || length > std::int32_t(Longest)) return Checked(arena, Failure::Convert, usage);
         if (!length) { output.complete = true; break; }
         output.lengths[count] = static_cast<std::uint16_t>(length);
         output.text[count][length] = u'\0';
     }
-    const auto failure = Checked(arena, Failure::None);
+    const auto failure = Checked(arena, Failure::None, usage);
     if (failure == Failure::None) output.count = count;
     return failure;
 }

@@ -16,6 +16,11 @@ void AppendInputStatus(core::TextWriter &writer) {
     if (StatusFake::overflow) writer.Append(std::string(5000, 'x'));
 }
 } // namespace gohan::game
+#ifdef GOHAN_DEV
+namespace gohan::game::kanji {
+void AppendStatus(core::TextWriter &writer) { writer.Append("漢字変換: 確保測定済み"); }
+}
+#endif
 namespace gohan::ui::renderer {
 const char *StatusText() { return "描画: 導入済み"; }
 const char *TitleBackgroundStatusText() { return "背景: 常駐\n全画像の常駐: 成功"; }
@@ -42,6 +47,7 @@ int main() {
         "\n描画資源のヒープ（バイト）\n現在: 合計 123 / 最大 45\n帯: 導入時の合成 67 us\n帯の毎フレーム: 今 8 / 平均 9 / 最大 10"
         "\ngohan 毎フレーム us（今/平均/最大）標本 0\n合計 0/0/0\n更新 0/0/0\nメニュー 0/0/0\n通知 0/0/0\nうち組み版 0/0/0\n確定 0/0/0\n描画部品 0/0/0\nうち木・提出 0/0/0\nゲームの記録 0/0/0"
         "\n保存 0 回（失敗 0 回）・最後 0 B"
+        "\n漢字変換: 確保測定済み"
 #endif
         ;
     assert(displayed == expected);

@@ -139,7 +139,6 @@ namespace CTRPluginFramework
 
     namespace Heap
     {
-        extern u8* __ctrpf_heap;
         extern u32 __ctrpf_heap_size;
     }
 
@@ -186,9 +185,9 @@ namespace CTRPluginFramework
     {
         u32         size = 0xC0000; ///< Mostly used for Search (Search32 needs 0xB0000 free)
 
-        // Init System::Heap
+        // Keep the full search capacity, but reserve it only while System::Heap has live allocations.
+        // A permanently reserved block competes with the plugin's own workspaces even when idle.
         Heap::__ctrpf_heap_size = size;
-        Heap::__ctrpf_heap = static_cast<u8 *>(::operator new(size));
     }
 
     void    KeepThreadMain(void *arg UNUSED)

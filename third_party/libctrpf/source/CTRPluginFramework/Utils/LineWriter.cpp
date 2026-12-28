@@ -22,6 +22,12 @@ namespace CTRPluginFramework
         if (input.empty())
             return *this;
 
+        // If the temporary heap is unavailable, keep writing directly instead of dereferencing null.
+        if (!_buffer)
+        {
+            _output.Write(input.data(), input.size());
+            return *this;
+        }
         u8  *dest = _buffer + _offsetInBuffer;
 
         for (const char c : input)
@@ -47,7 +53,9 @@ namespace CTRPluginFramework
 
     void    LineWriter::Flush(void)
     {
-        if (!_offsetInBuffer || !_output.IsOpen())
+        if (!_output.IsOpen()) return;
+        if (!_buffer) { _output.Flush(); return; }
+        if (!_offsetInBuffer)
             return;
         _output.Write(_buffer, _offsetInBuffer);
         _output.Flush();

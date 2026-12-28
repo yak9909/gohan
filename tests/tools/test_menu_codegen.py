@@ -458,7 +458,7 @@ def test_persist_size_over_the_limit_is_refused(tmp_path, monkeypatch):
 
 
 def test_worst_case_of_all_items_fits(tmp_path):
-    """項目の上限いっぱいで、鍵が最も長い場合でも上限に収まる（12 + 209 × 74 = 15478）。"""
+    """項目の上限いっぱいで、鍵が最も長い場合でも上限に収まる（12 + 216 × 74 = 15996）。"""
     ids = ['a' * 60 + f'{n:04d}' for n in range(menu.MAX_ITEMS)]
     text = ''.join(f'[[item]]\nid = "{i}"\nlabel = "A"\ncontrol = "toggle"\nbehavior = "state"\n' for i in ids)
     items = load(tmp_path, text)

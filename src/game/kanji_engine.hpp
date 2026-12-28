@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -7,7 +8,8 @@
 // ここは領域の中身の計算だけ。ファイル・確保・スレッドは kanji_service が持つ。
 namespace gohan::game::kanji {
 inline constexpr std::uint32_t DictionaryBytes = 2045891, SourceBytes = 471668, CodeBytes = 770048;
-// 領域の並び: 辞書 / 展開したコード / 文脈 / エンジンのスタック / 結果。圧縮されたコードは展開が済めば要らないので、後で使う文脈の場所に読む。
+// 連続配置の試験用の位置。製品では各領域を独立して確保する。
+// 圧縮されたコードは展開が済めば要らないので、後で使う文脈の場所に読む。
 inline constexpr std::uint32_t ImageOffset = 0x200000, ImageBytes = 0xC6000;
 inline constexpr std::uint32_t ContextOffset = ImageOffset + ImageBytes, ContextBytes = 0x100000;
 inline constexpr std::uint32_t StackOffset = ContextOffset + ContextBytes, StackBytes = 0x10000;
@@ -37,9 +39,74 @@ enum class Failure : std::uint8_t {
     None, Allocate, Dictionary, Code, Input, Unpack, Identity, Layout, Relocation, Initialize, Convert, Stack
 };
 // bytes は領域の実体、address はエンジンから見た先頭の番地（PC の試験では別の値になる）。
+struct Region {
+    std::uint8_t *bytes = nullptr;
+    std::uint32_t address = 0;
+};
 struct Arena {
-    std::uint8_t *bytes;
-    std::uint32_t address;
+    Region dictionary, image, context, stack, output;
+    Arena() = default;
+    // 連続した領域を使う試験・検証用。変換処理はこの配置を前提にしない。
+    Arena(std::uint8_t *bytes, std::uint32_t address)
+        : dictionary{bytes, address}, image{bytes + ImageOffset, address + ImageOffset},
+          context{bytes + ContextOffset, address + ContextOffset}, stack{bytes + StackOffset, address + StackOffset},
+          output{bytes + OutputOffset, address + OutputOffset} {}
+};
+// 要求サイズは旧版の全容量を保持し、圧縮コード読込みも文脈へ置く。イメージのページ境界と
+// エンジンのスタックの整列を保持したまま、空いている個々の塊に配置する。
+struct RegionRequest { std::uint32_t bytes, alignment; Region Arena::*member; };
+inline constexpr RegionRequest RegionRequests[] = {
+    {ImageOffset, 16, &Arena::dictionary}, {ContextBytes + StackBytes, 16, &Arena::context},
+    {ImageBytes, 4096, &Arena::image},
+    {sizeof(Output), 16, &Arena::output},
+};
+inline constexpr std::uint32_t ResidentBytes = ImageOffset + ContextBytes + ImageBytes + StackBytes + sizeof(Output);
+struct Allocator {
+    void *context;
+    Region (*allocate)(void *, std::uint32_t bytes, std::uint32_t alignment);
+    void (*release)(void *, Region);
+};
+// 部分的な確保失敗でも全て返す。作業中は移動・再確保しない。呼出側が仕事の終了を確認して返す。
+class Storage {
+  public:
+    Storage() = default;
+    Storage(const Storage &) = delete;
+    Storage &operator=(const Storage &) = delete;
+    bool Acquire(const Allocator &allocator) {
+        if (used_) return false;
+        peak_ = 0;
+        for (const auto &request : RegionRequests) {
+            auto &region = arena_.*request.member;
+            region = allocator.allocate(allocator.context, request.bytes, request.alignment);
+            if (!region.bytes) { Release(allocator); return false; }
+            used_ += request.bytes;
+            peak_ = used_;
+            if (!region.address || (region.address & (request.alignment - 1)) ||
+                (reinterpret_cast<std::uintptr_t>(region.bytes) & (request.alignment - 1)) ||
+                region.address > UINT32_MAX - request.bytes) { Release(allocator); return false; }
+        }
+        // スタックも文脈と同時に取り、細かい空き（CTRPFの予約跡など）を分断しない。
+        arena_.stack = {arena_.context.bytes + ContextBytes, arena_.context.address + ContextBytes};
+        return true;
+    }
+    void Release(const Allocator &allocator) {
+        for (std::size_t i = std::size(RegionRequests); i; --i) {
+            auto &region = arena_.*RegionRequests[i - 1].member;
+            if (region.bytes) allocator.release(allocator.context, region);
+            region = {};
+        }
+        arena_.stack = {};
+        used_ = 0;
+    }
+    Arena View() const { return arena_; }
+    std::uint32_t Used() const { return used_; }
+    std::uint32_t Peak() const { return peak_; }
+  private:
+    Arena arena_{};
+    std::uint32_t used_ = 0, peak_ = 0;
+};
+struct Usage {
+    std::uint32_t dictionary_bytes = 0, stack_peak_bytes = 0;
 };
 struct Machine {
     std::int32_t (*call)(std::uint32_t entry, std::uint32_t stack_top, const std::uint32_t *arguments); // 引数は 6 語
@@ -50,8 +117,8 @@ std::uint32_t Crc32(std::span<const std::uint8_t> bytes);
 // 末尾から解く圧縮形式。大きさが output と一致しない物・範囲を外れる物は false。
 bool Unpack(std::span<const std::uint8_t> source, std::span<std::uint8_t> output);
 // 辞書と圧縮されたコードを読み込んだ領域を、変換を呼べる状態にする。1 回だけ。
-Failure Prepare(Arena arena, const Expected &expected, const Machine &machine);
+Failure Prepare(Arena arena, const Expected &expected, const Machine &machine, Usage *usage = nullptr);
 // 用意の済んだ領域で変換し、候補を Results に並べる。
-Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &machine);
+Failure Convert(Arena arena, std::span<const char16_t> reading, const Machine &machine, Usage *usage = nullptr);
 const Output &Results(Arena arena);
 } // namespace gohan::game::kanji

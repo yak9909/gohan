@@ -111,6 +111,7 @@ def main() -> int:
     run(['tests/host/test_jobs_files.cpp', 'src/core/jobs.cpp', 'src/core/files.cpp', 'src/core/frame.cpp'], 'test_jobs_files')
     run(['tests/host/test_romfs.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp'], 'test_romfs')
     run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
+    run(['tests/host/test_ctrpf_heap.cpp'], 'test_ctrpf_heap', ('tests/host/ctrpf_stubs', 'third_party/libctrpf/include'))
     run(['tests/host/test_chat_conversion.cpp', 'src/game/chat_conversion.cpp'], 'test_chat_conversion')
     run(['tests/host/test_keyboard_keys.cpp'], 'test_keyboard_keys')
     run(['tests/host/test_key_pictures.cpp', 'src/game/lyt/key_pictures.cpp', 'src/ui/candidate_bar_keys.cpp'], 'test_key_pictures')
@@ -192,7 +193,12 @@ def main() -> int:
     run(['tests/host/test_clone_math.cpp'], 'test_clone_math')
     run(['tests/host/test_cgfx_models.cpp'], 'test_cgfx_models')
     run(['tests/host/test_look_packets.cpp'], 'test_look_packets')
+    run(['tests/host/test_player_call.cpp', 'src/game/player_call.cpp'], 'test_player_call')
     run(['tests/host/test_drop.cpp'], 'test_drop')
+    run(['tests/host/test_badge.cpp', 'src/game/badge.cpp', 'src/game/patch_set.cpp',
+         'src/features/badge/badge.cpp'], 'test_badge')
+    run(['tests/host/test_trap_patch.cpp', 'src/game/cheats.cpp', 'src/game/patch_set.cpp',
+         'src/game/field_caves.cpp', 'src/game/weather.cpp'], 'test_trap_patch')
     run(['tests/host/test_particle_guard.cpp'], 'test_particle_guard')
     run(['tests/host/test_field_share.cpp'], 'test_field_share')
     run(['tests/host/test_pretendo.cpp'], 'test_pretendo')
@@ -237,6 +243,8 @@ def main() -> int:
         'test_renderer', ('src', 'build/gen'))
     run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
+    run(['tests/host/test_feet_name.cpp', 'src/features/feet_name/feet_name.cpp', 'src/ui/feet_label.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp',
+         'src/core/utf.cpp', *renderer], 'test_feet_name', ('src', 'build/gen', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
            'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',
@@ -320,6 +328,7 @@ def main() -> int:
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
     game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
+                 'src/ui/feet_label.cpp',
                  'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'tests/host/menu/sample_items.cpp', *renderer,

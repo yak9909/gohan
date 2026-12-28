@@ -1,5 +1,9 @@
 #include "game/kanji_service.hpp"
 #include "core/signal.hpp"
+#ifdef GOHAN_DEV
+#include "core/format.hpp"
+#include "core/sync.hpp"
+#endif
 #include "game/kanji_relocations.hpp"
 #include <3ds.h>
 #include <algorithm>
@@ -21,7 +25,6 @@ constexpr Machine Native{gohan_kanji_call, gohan_kanji_sync};
 // 共通の作業のスレッドは優先度が高く、スタックも 4 KiB なので使わない。
 constexpr int WorkerPriority = 0x31;
 constexpr std::size_t WorkerStack = 0x8000; // ファイルの読み取り用。変換は領域の中のスタックで動く
-constexpr std::size_t ArenaAlign = 0x1000;
 constexpr unsigned ExitWaitMs = 1000;
 constexpr u64 ShutdownJoinNs = 2000000000ull;
 
@@ -32,14 +35,39 @@ LightEvent wake;
 core::Signal stopping, running, finished; // running は受け付けてから Poll・Release が受け取るまで
 bool busy = false;                        // running と同じ意味。ゲームのスレッドだけが触る
 // 以下は、仕事が無い間はゲームのスレッド、ある間は作業のスレッドだけが触る。
-void *memory = nullptr; // 取った領域の先頭。resident はその中の揃えた番地
-std::uint8_t *resident = nullptr;
+Storage storage;
+bool resident = false;
+Usage peakUsage;
+Region AllocateRegion(void *, std::uint32_t bytes, std::uint32_t alignment) {
+    // newlib の memalign は余った前後を内部で返す。ゲーム内ヒープは使わない。
+    auto *ptr = static_cast<std::uint8_t *>(memalign(alignment, bytes));
+    return {ptr, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(ptr))};
+}
+void ReleaseRegion(void *, Region region) { std::free(region.bytes); }
+constexpr Allocator Memory{nullptr, AllocateRegion, ReleaseRegion};
 char16_t reading[TextUnits];
 std::size_t readingLength = 0; // 0 は用意だけ
 Report last;
 bool available = false; // 候補が読める
+#ifdef GOHAN_DEV
+core::SpinMutex statusMutex;
+core::Signal reportedResident;
+struct Status {
+    Report load, work;
+    std::uint32_t loads = 0, peak = 0;
+};
+Status status;
+void PublishWork() {
+    core::LockGuard guard(statusMutex);
+    if (last.measured) { status.load = last; ++status.loads; }
+    status.work = last;
+    status.peak = std::max(status.peak, last.peak_resident_bytes);
+    reportedResident.Set(resident);
+}
+// 返却するゲームのスレッドが状態メニューの読み取りを待たないよう、現在値だけを別の印で通知する。
+void PublishRelease() { reportedResident.Set(false); }
+#endif
 
-Arena View(std::uint8_t *bytes) { return {bytes, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(bytes))}; }
 std::uint32_t Milliseconds(u64 from) {
     return static_cast<std::uint32_t>((svcGetSystemTick() - from) * 1000 / SYSCLOCK_ARM11);
 }
@@ -62,60 +90,93 @@ bool ReadSystemFile(bool code, std::uint8_t *out, std::uint32_t bytes, std::uint
 }
 
 void FreeArena() {
-    std::free(memory);
-    memory = nullptr;
-    resident = nullptr;
+#ifdef GOHAN_DEV
+    const bool had = storage.Used() != 0;
+#endif
+    storage.Release(Memory);
+    resident = false;
+    peakUsage = {};
+#ifdef GOHAN_DEV
+    if (had) PublishRelease();
+#endif
 }
 #ifdef GOHAN_DEV
-// 領域を取れなかった時の空き。最大の塊は、取っては返して確かめる（その間に他の確保と重なり得るので、開発版だけ）。
-void MeasureFree() {
+// 空きの最大の塊は、取っては返して確かめる（他の確保と重なり得るため開発版だけの近似）。
+// 上限は固定の変換領域の大きさではなく、未使用の末尾を含む全ヒープの空き。
+void MeasureFree(std::uint32_t &freeKiB, std::uint32_t &largestKiB) {
     const auto info = mallinfo();
-    std::uint32_t low = 0, high = ArenaBytes / 1024;
+    const auto end = reinterpret_cast<std::uintptr_t>(fake_heap_end);
+    const auto top = reinterpret_cast<std::uintptr_t>(sbrk(0));
+    const std::uint32_t unclaimed = top <= end ? end - top : 0;
+    freeKiB = (std::uint32_t(info.fordblks) + unclaimed) / 1024;
+    std::uint32_t low = 0, high = freeKiB;
     while (low < high) {
         const auto middle = (low + high + 1) / 2;
         void *probe = std::malloc(middle * 1024);
+        const bool obtained = probe != nullptr;
         std::free(probe);
-        if (probe) low = middle; else high = middle - 1;
+        if (obtained) low = middle; else high = middle - 1;
     }
-    const auto unclaimed = static_cast<std::uint32_t>(fake_heap_end - static_cast<char *>(sbrk(0)));
-    last.free_kib = (std::uint32_t(info.fordblks) + unclaimed) / 1024;
-    last.largest_kib = low;
+    largestKiB = low;
 }
 #endif
-
-// 取る大きさをいつも同じにし、揃えるために余った前後も返さない。返した跡に、次もそのまま収まる。
 Failure Load() {
-    memory = std::malloc(ArenaBytes + ArenaAlign - 1);
-    if (!memory) {
 #ifdef GOHAN_DEV
-        MeasureFree();
+    last.measured = true;
+    MeasureFree(last.free_kib, last.largest_kib);
+#endif
+    if (!storage.Acquire(Memory)) {
+#ifdef GOHAN_DEV
+        MeasureFree(last.after_free_kib, last.after_largest_kib);
 #endif
         return Failure::Allocate;
     }
-    auto *bytes = reinterpret_cast<std::uint8_t *>((reinterpret_cast<std::uintptr_t>(memory) + ArenaAlign - 1) & ~(ArenaAlign - 1));
+    const auto arena = storage.View();
     Failure failure = Failure::None;
-    if (!ReadSystemFile(false, bytes, DictionaryBytes, DictionaryCrc)) failure = Failure::Dictionary;
-    else if (!ReadSystemFile(true, bytes + SourceOffset, SourceBytes, SourceCrc)) failure = Failure::Code;
-    else failure = Prepare(View(bytes), Known, Native);
-    if (failure != Failure::None) { FreeArena(); return failure; }
-    resident = bytes;
-    return Failure::None;
+    if (!ReadSystemFile(false, arena.dictionary.bytes, DictionaryBytes, DictionaryCrc)) failure = Failure::Dictionary;
+    else if (!ReadSystemFile(true, arena.context.bytes, SourceBytes, SourceCrc)) failure = Failure::Code;
+    else failure = Prepare(arena, Known, Native,
+#ifdef GOHAN_DEV
+                           &peakUsage
+#else
+                           nullptr
+#endif
+    );
+    if (failure != Failure::None) { last.usage = peakUsage; FreeArena(); }
+    else resident = true;
+#ifdef GOHAN_DEV
+    MeasureFree(last.after_free_kib, last.after_largest_kib);
+#endif
+    return failure;
 }
 
 void Work() {
     if (!resident) {
         const auto from = svcGetSystemTick();
         last.failure = Load();
+        last.prepare_failure = last.failure;
         last.prepare_ms = Milliseconds(from);
     }
     if (last.failure == Failure::None && readingLength) {
         const auto from = svcGetSystemTick();
-        last.failure = Convert(View(resident), {reading, readingLength}, Native);
+        last.failure = Convert(storage.View(), {reading, readingLength}, Native,
+#ifdef GOHAN_DEV
+                               &peakUsage
+#else
+                               nullptr
+#endif
+        );
         last.convert_ms = Milliseconds(from);
         last.converted = last.failure == Failure::None;
         // スタックが溢れたら隣の文脈も壊れているかもしれない。次は用意からやり直す。
-        if (last.failure == Failure::Stack) FreeArena();
+        if (last.failure == Failure::Stack) { last.usage = peakUsage; FreeArena(); }
     }
+    last.resident_bytes = storage.Used();
+    last.peak_resident_bytes = storage.Peak();
+    if (resident) last.usage = peakUsage;
+#ifdef GOHAN_DEV
+    PublishWork();
+#endif
 }
 void WorkerMain(void *) {
     for (;;) {
@@ -164,7 +225,7 @@ bool Poll(Report &report) {
 }
 bool Busy() { return busy; }
 bool Resident() { return !busy && resident; }
-const Output *Candidates() { return !busy && resident && available ? &Results(View(resident)) : nullptr; }
+const Output *Candidates() { return !busy && resident && available ? &Results(storage.View()) : nullptr; }
 bool Release() {
     if (busy && !Settle()) return false;
     available = false;
@@ -176,6 +237,27 @@ void StopForExit() {
     __dmb();
     for (unsigned i = 0; i < ExitWaitMs && running.Get() && !finished.Get(); ++i) svcSleepThread(1000000);
 }
+#ifdef GOHAN_DEV
+void AppendStatus(core::TextWriter &writer) {
+    // メニューがゲームを停止している場合でも待たずに戻る。測定のための大きな確保は作業スレッドだけ。
+    if (!statusMutex.TryLock()) { writer.Append("漢字変換: 測定中"); return; }
+    const auto snapshot = status;
+    const bool held = reportedResident.Get();
+    statusMutex.Unlock();
+    writer.Append("漢字変換: 確保 ").Unsigned(snapshot.loads)
+        .Append(" / 保持 ").Unsigned(held ? snapshot.work.resident_bytes : 0).Append(" B / 最大 ").Unsigned(snapshot.peak).Append(" B\n");
+    if (running.Get() && !finished.Get()) writer.Append("漢字変換: 作業中（前回の値）\n");
+    if (!snapshot.load.measured) { writer.Append("漢字変換: 未測定"); return; }
+    const auto &r = snapshot.load;
+    writer.Append("確保前 空き/最大 ").Unsigned(r.free_kib).Append("/").Unsigned(r.largest_kib)
+        .Append(" KiB / 確保後 ").Unsigned(r.after_free_kib).Append("/").Unsigned(r.after_largest_kib)
+        .Append(" KiB / 結果 ").Unsigned(static_cast<std::uint32_t>(r.prepare_failure)).Append("\n");
+    const auto &lastWork = snapshot.work;
+    writer.Append("じしょ ").Unsigned(lastWork.usage.dictionary_bytes).Append(" B / スタック ")
+        .Unsigned(lastWork.usage.stack_peak_bytes).Append(" B / 結果 ")
+        .Unsigned(static_cast<std::uint32_t>(lastWork.failure));
+}
+#endif
 void Shutdown() {
     stopping.Set();
     if (!worker) return;

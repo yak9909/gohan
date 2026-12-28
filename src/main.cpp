@@ -7,6 +7,9 @@
 #include "features/chat/chat_commands.hpp"
 #include "features/passport/passport.hpp"
 #include "features/drop_item/drop_item.hpp"
+#include "features/feet_name/feet_name.hpp"
+#include "features/player_call/player_call.hpp"
+#include "features/badge/badge.hpp"
 #include "core/trace.hpp"
 #include "game/crash_screen.hpp"
 #include "menu/engine.hpp"
@@ -170,6 +173,9 @@ int main() {
     features.Add(gohan::features::passport::Feature());
     features.Add(gohan::features::kanji::Feature());
     features.Add(gohan::features::drop_item::Feature());
+    features.Add(gohan::features::feet_name::Feature());
+    features.Add(gohan::features::player_call::Feature());
+    features.Add(gohan::features::badge::Feature());
     features.Add(gohan::features::player::Feature());
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
@@ -190,7 +196,7 @@ int main() {
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),
                           gohan::features::drop_method::Bindings(), gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),
-                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
+                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(), gohan::features::feet_name::Bindings(), gohan::features::player_call::Bindings(), gohan::features::badge::Bindings(),
                           gohan::features::public_works::Bindings(), gohan::features::map_editor::Bindings(),
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),

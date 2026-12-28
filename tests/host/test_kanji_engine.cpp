@@ -2,6 +2,9 @@
 #include "kanji_fixture.hpp"
 #include <cassert>
 #include <functional>
+#include <algorithm>
+#include <cstdlib>
+#include <cstdio>
 
 namespace {
 using namespace gohan::game::kanji;
@@ -12,6 +15,7 @@ constexpr Relocation Table[] = {{Base + 0x10, Base + 0x200}, {Base + 0x20, Base 
 std::uint32_t Word(const std::uint8_t *p) { std::uint32_t v; std::memcpy(&v, p, 4); return v; }
 struct Rig {
     Bytes memory = Bytes(ArenaBytes);
+    Arena external;
     Bytes code = Bytes(0x4000);
     kanji_fixture::Dictionary dictionary = kanji_fixture::MakeDictionary(DictionaryBytes);
     std::uint32_t sourceBytes = 0;
@@ -29,32 +33,35 @@ struct Rig {
         const auto packed = kanji_fixture::Pack(code, 0x120);
         assert(packed.size() < code.size());
         sourceBytes = std::uint32_t(packed.size());
-        std::copy(dictionary.bytes.begin(), dictionary.bytes.end(), memory.begin());
-        std::copy(packed.begin(), packed.end(), memory.begin() + SourceOffset);
+        const auto arena = View();
+        std::copy(dictionary.bytes.begin(), dictionary.bytes.end(), arena.dictionary.bytes);
+        std::copy(packed.begin(), packed.end(), arena.context.bytes);
     }
-    Arena View() { return {memory.data(), Address}; }
+    Arena View() { return external.dictionary.bytes ? external : Arena{memory.data(), Address}; }
     Expected Want() const { return {sourceBytes, std::uint32_t(code.size()), Crc32(code), Table}; }
 };
 Rig *rig;
 std::int32_t Call(std::uint32_t entry, std::uint32_t top, const std::uint32_t *a) {
     auto &r = *rig;
-    const auto original = entry - Address - ImageOffset + Base;
+    const auto arena = r.View();
+    const auto original = entry - arena.image.address + Base;
     r.calls.push_back(original);
-    assert(top == Address + StackOffset + StackBytes && a[0] == Address + ContextOffset);
-    if (r.overflow) r.memory[StackOffset + 5] = 0;
+    assert(top == arena.stack.address + StackBytes && a[0] == arena.context.address);
+    if (r.overflow) arena.stack.bytes[5] = 0;
     switch (original) {
     case 0x190408: assert(r.synced == 1); return 0;
     case 0x18C628:
         assert(a[1] == 1);
         for (unsigned i = 0; i < 8; ++i) {
-            const auto *e = &r.memory[ContextOffset + 236 + (i + 2) * 36];
+            const auto *e = arena.context.bytes + 236 + (i + 2) * 36;
             r.boundHandles[i] = Word(e + 4); r.boundWork[i] = Word(e + 32);
         }
-        assert(r.memory[ContextOffset + 2476] == 1);
+        assert(arena.context.bytes[2476] == 1);
         return r.languageResult;
     case 0x111FD4: {
         assert(a[1] == 0 && a[3] == 0 && a[4] == 0 && a[5] == 55);
-        assert(!std::memcmp(&r.memory[a[2] - Address], u"かな", 6));
+        assert(!std::memcmp(arena.output.bytes + a[2] - arena.output.address, u"かな", 6));
+        arena.stack.bytes[StackBytes - 256] = 0;
         return r.convertResult;
     }
     case 0x1181D0: {
@@ -62,7 +69,7 @@ std::int32_t Call(std::uint32_t entry, std::uint32_t top, const std::uint32_t *a
         if (int(a[3]) >= r.candidates) return 0;
         if (r.badLength) return r.badLength;
         const char16_t text[] = {char16_t(0x4E00 + a[3]), u'字'};
-        std::memcpy(&r.memory[a[1] - Address], text, sizeof(text));
+        std::memcpy(arena.output.bytes + a[1] - arena.output.address, text, sizeof(text));
         return 2;
     }
     }
@@ -171,6 +178,119 @@ void UnpackEdges() {
     }
     assert(!Unpack({}, data));
 }
+
+struct ModelHeap {
+    struct Hole { std::uint32_t begin, bytes; };
+    struct Live { void *raw; Region region; Hole reserved; };
+    std::vector<Hole> holes;
+    std::vector<Live> live;
+    int failAt = -1, requests = 0;
+    bool badAlignment = false;
+    std::uint32_t maximumUsed = 0;
+    explicit ModelHeap(bool idleCtrpf = false) : holes{{0x02000000, 48648}, {0x03000000, 65160},
+        {0x04000000, 21000}, {0x05000000, 4062480}, {0x01000000, 786440}} {
+        if (!idleCtrpf) holes.pop_back();
+    }
+    std::uint32_t Free() const {
+        std::uint32_t total = 0; for (auto hole : holes) total += hole.bytes; return total;
+    }
+    std::uint32_t Largest() const {
+        std::uint32_t largest = 0; for (auto hole : holes) largest = std::max(largest, hole.bytes); return largest;
+    }
+    Region Allocate(std::uint32_t bytes, std::uint32_t alignment) {
+        if (requests++ == failAt) return {};
+        // 管理費8バイトと8バイト境界、前後の整列を模す。実機newlibの配置そのものではない。
+        const auto rounded = (bytes + 7u) & ~7u;
+        std::size_t best = holes.size(); std::uint32_t start = 0;
+        for (std::size_t i = 0; i < holes.size(); ++i) {
+            const auto h = holes[i];
+            const auto at = (h.begin + 8 + alignment - 1) & ~(alignment - 1);
+            if (at + rounded > h.begin + h.bytes) continue;
+            if (best == holes.size() || h.bytes < holes[best].bytes) { best = i; start = at; }
+        }
+        if (best == holes.size()) return {};
+        const auto hole = holes[best];
+        holes.erase(holes.begin() + best);
+        if (hole.begin < start - 8) holes.push_back({hole.begin, start - 8 - hole.begin});
+        const auto end = start + rounded;
+        if (end < hole.begin + hole.bytes) holes.push_back({end, hole.begin + hole.bytes - end});
+        auto *raw = std::malloc(bytes + alignment); assert(raw);
+        auto *aligned = reinterpret_cast<std::uint8_t *>((reinterpret_cast<std::uintptr_t>(raw) + alignment - 1) & ~(std::uintptr_t(alignment) - 1));
+        Region region{aligned, start + (badAlignment ? 1u : 0u)};
+        live.push_back({raw, region, {start - 8, rounded + 8}});
+        std::uint32_t used = 0; for (const auto &l : live) used += l.reserved.bytes;
+        maximumUsed = std::max(maximumUsed, used);
+        return region;
+    }
+    void Release(Region region) {
+        auto it = std::find_if(live.begin(), live.end(), [&](const Live &l) { return l.region.bytes == region.bytes; }); assert(it != live.end());
+        std::free(it->raw); holes.push_back(it->reserved); live.erase(it);
+        std::sort(holes.begin(), holes.end(), [](Hole a, Hole b) { return a.begin < b.begin; });
+        for (std::size_t i = 1; i < holes.size();) {
+            if (holes[i - 1].begin + holes[i - 1].bytes == holes[i].begin) {
+                holes[i - 1].bytes += holes[i].bytes; holes.erase(holes.begin() + i);
+            } else ++i;
+        }
+    }
+    Allocator Api() { return {this,
+        [](void *self, std::uint32_t bytes, std::uint32_t alignment) { return static_cast<ModelHeap *>(self)->Allocate(bytes, alignment); },
+        [](void *self, Region region) { static_cast<ModelHeap *>(self)->Release(region); }}; }
+};
+void FragmentedStorage() {
+    for (const bool idleCtrpf : {false, true}) {
+        ModelHeap heap(idleCtrpf);
+        const auto initial = heap.Free();
+        assert(initial == 4197288 + (idleCtrpf ? 786440 : 0));
+        // 同じ最大の塊では、従来の一括要求は管理費の前から不足する。
+        assert(heap.Largest() == 4062480 && !heap.Allocate(ArenaBytes + 4095, 8).bytes);
+        Storage storage;
+        const auto api = heap.Api();
+        for (int open = 0; open < 2; ++open) {
+            assert(storage.Acquire(api) && !storage.Acquire(api));
+            assert(storage.Used() == ResidentBytes && heap.live.size() == std::size(RegionRequests));
+            const auto arena = storage.View();
+            for (const auto &request : RegionRequests) {
+                const auto region = arena.*request.member;
+                assert(region.bytes && !(region.address & (request.alignment - 1)));
+            }
+            assert(arena.image.address != arena.dictionary.address + ImageOffset);
+            assert(arena.stack.address == arena.context.address + ContextBytes);
+            // 描画/名前/アイコンは模型の既存使用中チャンクのまま。CTRPFが空なら Search 用ブロックも取れる。
+            Region search;
+            if (idleCtrpf) { search = heap.Allocate(0xC0000, 8); assert(search.bytes); }
+            Rig r; rig = &r; r.external = arena; r.Fill();
+            Usage usage;
+            assert(Prepare(arena, r.Want(), Fake, &usage) == Failure::None);
+            assert(usage.dictionary_bytes > 0 && usage.dictionary_bytes <= ImageOffset);
+            for (int retry = 0; retry < 2; ++retry) {
+                r.candidates = retry ? 1000 : 3;
+                assert(Convert(arena, std::u16string_view(u"かな"), Fake, &usage) == Failure::None);
+                assert(usage.stack_peak_bytes == 256);
+                assert(Results(arena).count == (retry ? MaxCandidates : 3));
+                assert(Results(arena).complete == !retry);
+                auto *e = arena.context.bytes + 236 + 2 * 36;
+                const auto handle = Word(e + 4);
+                assert(handle >= arena.dictionary.address && handle < arena.dictionary.address + ImageOffset);
+                assert(Word(e + 32) >= arena.dictionary.address && Word(e + 32) < arena.dictionary.address + ImageOffset);
+            }
+            if (search.bytes) heap.Release(search);
+            std::printf("%s: free %u -> %u, largest %u, resident %u, peak %u bytes\n", idleCtrpf ? "idle CTRPF" : "active CTRPF",
+                        initial, heap.Free(), heap.Largest(), storage.Used(), heap.maximumUsed);
+            storage.Release(api); storage.Release(api);
+            assert(!storage.Used() && heap.live.empty() && heap.Free() == initial);
+            // 切替でCTRPFの予約を改めて取り返せる。アイコン用の塊は返さない。
+            if (idleCtrpf) { auto block = heap.Allocate(0xC0000, 8); assert(block.bytes); heap.Release(block); }
+        }
+    }
+    for (std::size_t fail = 0; fail < std::size(RegionRequests); ++fail) {
+        ModelHeap heap; Storage storage; const auto api = heap.Api(); heap.failAt = static_cast<int>(fail);
+        assert(!storage.Acquire(api) && !storage.Used() && heap.live.empty() && heap.Free() == 4197288);
+        heap.failAt = -1; assert(storage.Acquire(api)); storage.Release(api); assert(heap.Free() == 4197288);
+    }
+    ModelHeap heap; Storage storage; heap.badAlignment = true;
+    assert(!storage.Acquire(heap.Api()) && heap.live.empty());
+}
+
 void RealTable() {
     static_assert(std::size(Relocations) == 315);
     std::uint32_t last = 0;
@@ -182,4 +302,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); RealTable(); }

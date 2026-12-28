@@ -3910,9 +3910,9 @@ inline constexpr std::uintptr_t PatchFlower0_addr = 0x00596890;
 inline constexpr std::uint32_t PatchFlower0_len = 4;
 inline constexpr std::uint32_t PatchFlower0_crc32 = 0xD5F6623D;
 
-inline constexpr std::uintptr_t PatchTrap0_addr = 0x00659160;
+inline constexpr std::uintptr_t PatchTrap0_addr = 0x0065917C;
 inline constexpr std::uint32_t PatchTrap0_len = 4;
-inline constexpr std::uint32_t PatchTrap0_crc32 = 0x035DE6AE;
+inline constexpr std::uint32_t PatchTrap0_crc32 = 0x99F22654;
 
 inline constexpr std::uintptr_t PatchTrap1_addr = 0x006774DC;
 inline constexpr std::uint32_t PatchTrap1_len = 4;
