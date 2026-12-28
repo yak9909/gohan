@@ -48,10 +48,13 @@ constexpr unsigned ActorCalcSlot = 9, FillSlot = 13;
 constexpr unsigned ActorSlots = 25, ListSlots = 26;
 constexpr unsigned MainState = 52, MainAdjust = 56, BackgroundShown = 954;
 constexpr unsigned ResultIndex = 0x77B0, ResultAccepted = 0x77B7;
-constexpr unsigned CommonButton = 0x609C;
+constexpr unsigned CommonButton = 0x609C, ListLayout = 0x298;
+constexpr unsigned RowControl = 0xA00;
+constexpr unsigned DetailNodeBytes = 0x518, ButtonNodes = 0x108, ButtonNodeCount = 0x10C, ButtonWord = 0x404;
+constexpr Address DecideAnim = 0x002F6694;
 constexpr unsigned DetailLayout = 0x3E4, DetailShown = 0x506, DetailButton = 0x6BE4;
 constexpr unsigned DetailEnter = 0x6CC, DetailLeave = 0x6F4, ListLocked = 0x77B4;
-constexpr unsigned ResetSelectionAt = 0xB78, ButtonDisabled = 0xD4;
+constexpr unsigned ResetSelectionAt = 0xB78, RefreshAt = 0x6C68, ButtonDisabled = 0xD4;
 constexpr Address ButtonCount = 0x002CD974, ButtonText = 0x00268DA4, ButtonKeys = 0x00268CA0;
 constexpr Address ButtonAttach = 0x00268E00, ButtonSound = 0x00268C44, ButtonShow = 0x002CD7E8;
 constexpr Address ClearTouchSelection = 0x002F6AE4, ClearAllTouches = 0x002F6E78;
@@ -69,6 +72,8 @@ constexpr CodeCheck StaticChecks[] = {
     {ButtonActionControl_IsDecided_addr,32,0xA618B24B}, {Actor_RequestDestroy_addr,32,0x10F29CAE},
     {ButtonCount,32,0x4425F2C6}, {ButtonText,32,0x2D79A8AC}, {ButtonKeys,32,0x22066718},
     {ButtonAttach,32,0x9D49DA41}, {ButtonSound,32,0x45758E96}, {ButtonShow,32,0x00790117},
+    {DecideAnim,32,0xFE1D5120}, {0x002E08F8,32,0x8594A677},
+    {0x002E0E44,32,0x8756FAED}, {0x002E0F10,32,0xE56EF54A}, {0x002CD9E8,32,0x6432BD1C},
     {ClearTouchSelection,32,0x3BFA244F}, {ClearAllTouches,32,0x616F5A1C},
     {ButtonActionControl_ClearDecided_addr,32,0x698ACE44}, {ButtonActionControl_GetDecidedIndex_addr,32,0x3A16EC23},
     {SsysMaLayoutNode_FindPane_addr,32,0x4B043E36}, {SsysMaLayoutNode_FindTextBox_addr,32,0xE0EA427B},
@@ -86,7 +91,7 @@ constexpr Check ModuleChecks[] = {
     {0x24E8,0xC5BC5C02}, {FillAt,0xD67F1D1F}, {WaitAt,0xA69E6EB7},
     {NoWaitAt,0x719F2350}, {SetStateAt,0x9B50D913}, {LeaveAt,0xD9A740B9},
     {0xDD0,0xB3ACD25}, {0x6A5C,0x450A9531}, {0x2BEC,0xF6B1F94E},
-    {ResetSelectionAt,0xA5CC09EE}, {0xEF8,0x00C37C82}, {0x25D0,0x0ABE173F},
+    {RefreshAt,0x2DB4E1DD}, {ResetSelectionAt,0xA5CC09EE}, {0xEF8,0x00C37C82}, {0x25D0,0x0ABE173F},
 };
 static_assert(island_sessions::MaxSessions <= RowMax);
 static_assert(ListOffset + FirstText + RowMax * FirstStride <= ListOffset + SecondText);
@@ -98,6 +103,8 @@ struct SessionState {
     detail::Rows rows;
     detail::Ticket ticket;
     detail::Confirmation pending;
+    detail::FooterInput footer;
+    Choice choice=Choice::None;
     Identity owner;
     Address module = 0, actorTable = 0, listTable = 0, manager = 0, scene = 0;
     std::uint8_t room = 0;
@@ -106,9 +113,11 @@ struct SessionState {
     unsigned frames = 0;
     bool cancel = false, closing = false, requested = false;
     bool installed = false, failed = false, accepting = false, destroyRequested = false, bHeld = false, unknownActor = false;
+    bool footerReady=false, borrowedDetail=false, refreshing=false;
 };
 SessionState state;
 detail::Confirmation confirmed;
+Choice confirmedChoice=Choice::None;
 struct ModuleLoan {
     Address manager=0, node=0, scene=0, heap=0;
     std::uint8_t room=0;
@@ -354,7 +363,7 @@ void ClearResult() {
 }
 bool Destroy(bool stopped) {
     if (!stopped && !stopping.Get() && !state.cancel && failure==Failure::None) Fail(Failure::Install);
-    confirmed.Clear(); state.pending.Clear(); state.ticket.Invalidate();
+    confirmed.Clear(); confirmedChoice=Choice::None; state.choice=Choice::None; state.pending.Clear(); state.ticket.Invalidate();
     if (!Owned()) { state.installed=false; return true; }
     const auto self=state.owner.actor;
     ClearResult();
@@ -395,7 +404,10 @@ bool Finish() {
             island_sessions::Session selected;
             // 一覧が完全に戻り、通常の村訪問の決定値が出ていないことも確かめる。
             if (detail::ConfirmRetired(true,true,state.closing,state.cancel,state.failed,stopping.Get(),
-                                       result,Read<std::uint32_t>(SelectedResult)) && state.pending.Take(selected)) confirmed.Publish(selected);
+                      result,Read<std::uint32_t>(SelectedResult))) {
+                if (state.pending.Take(selected)) confirmed.Publish(selected);
+                else confirmedChoice=state.choice;
+            }
             Write(g_MenuInputResult_addr,state.oldResult);
             if (Read<std::uint32_t>(SelectedResult) == 0xFFFFFFFFu) Write(SelectedResult,state.oldSelection);
         }
@@ -430,7 +442,9 @@ bool Fill(void *object) {
     // 行の提供元はこの専用コピーだけ。純正の村検索結果へは触れない。
     return Write(list+CountAt,std::uint32_t(rows));
 }
+bool RestoreDetailButton(Address self);
 bool BeginLeave(Address self) {
+    if (!RestoreDetailButton(self)) return false;
     const Address table = Read<Address>(state.module+Descriptor);
     const Address calc = Read<Address>(table+0x40);
     const auto adjustment = Read<std::uint32_t>(table+0x44);
@@ -490,6 +504,104 @@ bool DisableButton(Address self, bool disabled) {
     const auto flags=Read<std::uint32_t>(at);
     return Write(at,disabled ? flags|8u : flags&~8u);
 }
+int Decided(Address self, unsigned offset) {
+    auto *control=Control(self,offset);
+    return CALL(ButtonActionControl_IsDecided)(control) ? CALL(ButtonActionControl_GetDecidedIndex)(control) : -1;
+}
+bool Deciding(Address self, unsigned offset) {
+    const auto control=self+offset;
+    return Decided(self,offset)>=0 ||
+        (Read<Address>(control+0xB8)==DecideAnim && !Read<unsigned>(control+0xBC));
+}
+Address ButtonArray(Address self, unsigned offset) {
+    if (Read<unsigned>(self+offset+ButtonNodeCount)!=2) return 0;
+    const Address array=Read<Address>(self+offset+ButtonNodes);
+    return array==self+offset+0x118 && Writable(array,2*DetailNodeBytes) ? array : 0;
+}
+bool LabelRecord(Address node) {
+    return Read<Address>(node+ButtonWord)==0x00903F44 && TextRecord(node+ButtonWord,16);
+}
+bool Label(Address node, std::u16string_view value) {
+    std::array<char16_t,16> text{};
+    std::copy(value.begin(),value.end(),text.begin());
+    return Write(node+ButtonWord+TextData,text);
+}
+void AttachButtons(void *control, NwLytPane *left, NwLytPane *right) {
+    reinterpret_cast<void (*)(void *,NwLytPane *,NwLytPane *)>(ButtonAttach)(control,left,right);
+}
+bool RestoreDetailButton(Address self) {
+    if (!state.borrowedDetail) return true;
+    auto *button=Control(self,DetailButton);
+    auto *no=Pane(self,"N_cmn_pos_no_00"), *ok=Pane(self,"N_cmn_pos_ok_00");
+    if (!ButtonArray(self,DetailButton) || !no || !ok || !DisableButton(self,true)) return false;
+    ClearButton(button);
+    // Attach2は前の親からボタンpaneを外してから付ける。同じノードを二重登録しない。
+    AttachButtons(button,no,ok);
+    if (!Write(self+DetailButton+12,self+DetailLayout)) return false;
+    reinterpret_cast<void (*)(void *,unsigned)>(ButtonCount)(button,2);
+    reinterpret_cast<void (*)(void *,int,int,const char *)>(ButtonText)(button,0x4C,0xC4,"SYS_2D_UI");
+    reinterpret_cast<void (*)(void *,unsigned,unsigned)>(ButtonKeys)(button,0,1);
+    state.borrowedDetail=false; state.footerReady=false; state.footer.Reset(true);
+    return true;
+}
+bool SetupFooter(Address self, bool touching) {
+    const auto common=ButtonArray(self,CommonButton), extra=ButtonArray(self,DetailButton);
+    auto *layout=reinterpret_cast<SsysMaLayoutNode *>(self+ListLayout);
+    auto *left=CALL(SsysMaLayoutNode_FindPane)(layout,"N_cmnbtn_posL");
+    auto *mid=CALL(SsysMaLayoutNode_FindPane)(layout,"N_cmnbtn_pos");
+    auto *right=CALL(SsysMaLayoutNode_FindPane)(layout,"N_cmnbtn_posR");
+    if (!common || !extra || common==extra || !Pane(self,"N_cmn_pos_no_00") || !Pane(self,"N_cmn_pos_ok_00") ||
+        !Writable(reinterpret_cast<Address>(left),sizeof(NwLytPane)) ||
+        !Writable(reinterpret_cast<Address>(mid),sizeof(NwLytPane)) ||
+        !Writable(reinterpret_cast<Address>(right),sizeof(NwLytPane)) ||
+        left==mid || mid==right || left==right ||
+        Read<Address>(self+CommonButton+12)!=self+ListLayout ||
+        Read<Address>(self+DetailButton+12)!=self+DetailLayout ||
+        !LabelRecord(common) || !LabelRecord(common+DetailNodeBytes) || !LabelRecord(extra+DetailNodeBytes)) {
+        // 実体の形が合わない時は変更前の一覧だけを使う。借用した後の異常は安全退場。
+        state.footerReady=true; state.footer.Reset(touching);
+        return true;
+    }
+    // 純正2ノードのまま使用する。文字固定バッファをすべて確かめてから設定する。
+    if (!Label(common,u"やめる") || !Label(common+DetailNodeBytes,u"新規") ||
+        !Label(extra+DetailNodeBytes,u"検索")) return false;
+    // 純正アンカー間隔99、ボタン幅128・hit幅116。表示と判定の同一親だけを縮める。
+    for (auto *pane : {left,mid,right})
+        if (!Write(reinterpret_cast<Address>(&pane->scale[0]),0.72f)) return false;
+    auto *main=Control(self,CommonButton), *add=Control(self,DetailButton);
+    ClearButton(main); ClearButton(add);
+    reinterpret_cast<void (*)(void *,unsigned)>(ButtonCount)(main,2);
+    AttachButtons(main,left,mid);
+    reinterpret_cast<void (*)(void *,unsigned,unsigned)>(ButtonKeys)(main,0,1);
+    reinterpret_cast<void (*)(void *,unsigned,unsigned)>(ButtonSound)(main,0x01000392,0x0100038F);
+    // Detailの純正第2ノードをその制御内のまま、一覧のRアンカーに一時借用する。
+    state.borrowedDetail=true;
+    if (!Write(self+DetailButton+12,self+ListLayout)) return false;
+    reinterpret_cast<void (*)(void *,unsigned)>(ButtonCount)(add,1);
+    AttachButtons(add,nullptr,right);
+    reinterpret_cast<void (*)(void *,unsigned,unsigned)>(ButtonKeys)(add,0,1);
+    reinterpret_cast<void (*)(void *,unsigned,unsigned)>(ButtonSound)(add,0x01000392,0x0100038F);
+    reinterpret_cast<void (*)(void *)>(ButtonShow)(main);
+    reinterpret_cast<void (*)(void *)>(ButtonShow)(add);
+    if (!DisableButton(self,false)) return false;
+    state.footerReady=true; state.footer.Reset(touching);
+    return true;
+}
+bool Neutral(const InputSnapshot &snapshot) {
+    return !snapshot.buttons && !snapshot.touching &&
+        snapshot.slide_x>-0.15f && snapshot.slide_x<0.15f && snapshot.slide_y>-0.15f && snapshot.slide_y<0.15f;
+}
+bool RefreshIdle() {
+    const auto self=state.owner.actor;
+    if (callbacks.Get()!=0 || !TablesLive() || !SameScene() || stopping.Get() ||
+        state.failed || state.cancel || state.closing || !state.footerReady || !matching::Available()) return false;
+    const auto list=self+ListOffset;
+    const bool browsing=state.ticket.phase==TicketPhase::List &&
+        Read<Address>(self+MainState)==state.module+WaitAt && !Read<unsigned>(self+MainAdjust);
+    return detail::CanRefresh(true,browsing,state.accepting,Neutral(ReadInputSnapshot()),
+        Read<std::int32_t>(list+SelectedAt)==-1,
+        !Deciding(self,CommonButton) && !Deciding(self,DetailButton) && !Deciding(list,RowControl));
+}
 void BindTicket(Address self, unsigned offset) {
     auto *anim=TicketAnim(self,offset);
     CALL(Layout_BindAnim)(TicketLayout(self),anim);
@@ -502,7 +614,7 @@ bool AnimDone(Address self, unsigned offset) {
     return true;
 }
 bool BeginTicket(Address self, int index) {
-    if (!state.ticket.Select(state.rows,index)) return false;
+    if (!state.ticket.Select(state.rows,index) || !RestoreDetailButton(self)) return false;
     if (!TextHeapRoom()) return false;
     const auto text=detail::MakeTicket(state.ticket.chosen);
     auto *no=Pane(self,"N_cmn_pos_no_00"), *ok=Pane(self,"N_cmn_pos_ok_00");
@@ -599,6 +711,8 @@ int Calc(void *object) {
     if (MustDestroy()) { Destroy(false); return 2; }
     const auto local = state.module;
     const bool wait = Read<Address>(self+MainState) == local+WaitAt && !Read<std::uint32_t>(self+MainAdjust);
+    if (state.borrowedDetail && !DisableButton(self,!wait || state.refreshing || state.closing ||
+        Deciding(self+ListOffset,RowControl))) { Destroy(false); return 2; }
     // 純正の閲覧待ちは「選択→村詳細」「更新→ネット検索」を行う。この個体だけその
     // 呼出を同じモジュールの何もしない関数に置き換え、前後のスクロール・ボタン更新を使う。
     if (wait && !Write(self+MainState,local+NoWaitAt)) { Destroy(false); return 2; }
@@ -616,26 +730,41 @@ int Calc(void *object) {
         if (!waiting || !StepTicket(self,snapshot,freshB)) Destroy(false);
         return result;
     }
-    const bool button=waiting && state.accepting && CALL(ButtonActionControl_IsDecided)(Control(self,CommonButton));
-    const auto action=detail::Decide(true,waiting,state.cancel||freshB,button,state.failed);
-    if (action==detail::Action::Close) {
-        Write(self+BackgroundShown,std::uint8_t(1));
-        if (!BeginLeave(self)) Destroy(false);
-    } else if (action==detail::Action::Browse) {
-        Write(self+BackgroundShown,std::uint8_t(1));
-        std::int32_t index=-1;
-        if (!Load(self+ListOffset+SelectedAt,index)) { Destroy(false); return result; }
-        if (state.accepting && index>=0 && std::size_t(index)<state.rows.count) {
-            if (!BeginTicket(self,index)) Destroy(false);
-        } else {
-            // 入場途中の古い決定や範囲外の行を次の操作に渡さない。
-            if (index!=-1) reinterpret_cast<void (*)(void *)>(state.module+ResetSelectionAt)(reinterpret_cast<void *>(self));
-            ClearResult();
-            state.accepting=true;
-        }
-    } else {
+    if (!waiting) { state.accepting=false; return result; }
+    if (!state.footerReady) {
+        if (!SetupFooter(self,snapshot.touching)) { Destroy(false); return result; }
         state.accepting=false;
-        if (action==detail::Action::Destroy) Destroy(false);
+    }
+    state.footer.Touch(snapshot.touching,snapshot.touch_x,snapshot.touch_y);
+    const int raw=Decided(self,CommonButton);
+    const int common=state.borrowedDetail ? raw : (raw>=0 ? 0 : -1);
+    const int extra=state.borrowedDetail ? Decided(self,DetailButton) : -1;
+    using detail::Footer;
+    const auto footer=state.footer.Decide(state.cancel||freshB,state.accepting,state.refreshing,common,extra);
+    if (footer!=Footer::None) {
+        Write(self+BackgroundShown,std::uint8_t(1));
+        const Choice choice=footer==Footer::New ? Choice::New : footer==Footer::Search ? Choice::Search : Choice::None;
+        if (!BeginLeave(self)) Destroy(false);
+        else state.choice=choice;
+        return result;
+    }
+    Write(self+BackgroundShown,std::uint8_t(1));
+    std::int32_t index=-1;
+    if (!Load(self+ListOffset+SelectedAt,index)) { Destroy(false); return result; }
+    if (!state.refreshing && state.accepting && index>=0 && std::size_t(index)<state.rows.count) {
+        if (!BeginTicket(self,index)) Destroy(false);
+    } else {
+        // 更新中の古い行・前画面の決定・範囲外を決してチケットへ渡さない。
+        if (index!=-1) reinterpret_cast<void (*)(void *)>(state.module+ResetSelectionAt)(reinterpret_cast<void *>(self));
+        if (common>=0 || extra>=0) {
+            if (common>=0) ClearButton(Control(self,CommonButton));
+            if (extra>=0) ClearButton(Control(self,DetailButton));
+            state.footer.Reset(snapshot.touching);
+        } else if (!snapshot.touching && !Deciding(self,CommonButton) && !Deciding(self,DetailButton)) {
+            state.footer.Reset(false);
+        }
+        ClearResult();
+        state.accepting=true;
     }
     return result;
 }
@@ -758,7 +887,7 @@ bool Start(std::span<const island_sessions::Session> sessions) {
     state.room=Read<std::uint8_t>(g_CurrentRoomId_addr);
     state.oldResult=Read<std::uint8_t>(g_MenuInputResult_addr);
     state.oldSelection=Read<std::uint32_t>(SelectedResult);
-    confirmed.Clear();
+    confirmed.Clear(); confirmedChoice=Choice::None;
     state.bHeld=(ReadInputSnapshot().buttons & input::B) != 0;
     if (!reinterpret_cast<Menu_RequestOpen_t>(Request)(Menu,0)) { state={}; return Fail(Failure::Request); }
     state.requested=true;
@@ -800,7 +929,7 @@ void Step() {
         // 成功・取消・生成途中失敗の全部で画面一覧の退場も見届ける。
         // 退場が遅いときは確定だけ破棄し、純正資源はまだ返却しない。
         if (!Finish() && state.frames<=180 && ++state.frames>180) {
-            state.pending.Clear();
+            state.pending.Clear(); state.choice=Choice::None;
             if (!state.cancel && failure==Failure::None) Fail(Failure::Actor);
         }
         return;
@@ -819,9 +948,41 @@ bool TakeConfirmed(island_sessions::Session &session) {
     if (stopping.Get() || state.cancel) { confirmed.Clear(); return false; }
     return !Busy() && confirmed.Take(session);
 }
+Choice TakeChoice() {
+    if (Busy() || stopping.Get()) return Choice::None;
+    const Choice choice=confirmedChoice;
+    confirmedChoice=Choice::None;
+    return choice;
+}
+bool BeginRefresh() {
+    if (state.refreshing || !RefreshIdle()) return false;
+    state.refreshing=true;
+    return true;
+}
+bool FinishRefresh(std::span<const island_sessions::Session> sessions) {
+    if (!state.refreshing || !RefreshIdle()) return false;
+    if (!state.rows.Replace(sessions)) { state.failed=true; return false; }
+    const auto list=state.owner.actor+ListOffset;
+    // 純正の一覧更新：Fill→項目数、選択上限、スクロール、行表示を純正順序で更新する。
+    reinterpret_cast<void (*)(Address)>(state.module+RefreshAt)(list);
+    if (state.failed || Read<unsigned>(list+CountAt)!=state.rows.count) {
+        state.failed=true; return false;
+    }
+    state.refreshing=false;
+    state.footer.Reset(false);
+    return true;
+}
+void AbortRefresh() {
+    state.refreshing=false;
+    state.footer.Reset(ReadInputSnapshot().touching);
+}
+bool Refreshing() { return Busy() && state.refreshing; }
 void Cancel() {
-    confirmed.Clear();
-    if (Busy()) { state.cancel=true; state.accepting=false; state.ticket.Invalidate(); state.pending.Clear(); }
+    confirmed.Clear(); confirmedChoice=Choice::None;
+    if (Busy()) {
+        state.cancel=true; state.choice=Choice::None; state.accepting=false;
+        state.ticket.Invalidate(); state.pending.Clear(); state.refreshing=false;
+    }
 }
 void StopForExit() { stopping.Set(); }
 void Shutdown() {
@@ -844,7 +1005,7 @@ void Shutdown() {
         // 生存中は貸出を返さない。プラグイン参照は先に外し、純正側が退場を続ける。
         if (!Owned() && !state.installed) Finish();
     }
-    if (!Busy()) confirmed.Clear();
+    if (!Busy()) { confirmed.Clear(); confirmedChoice=Choice::None; }
     ready.Set(false);
 }
 } // namespace gohan::game::island_village_list

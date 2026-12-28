@@ -69,10 +69,44 @@ int main() {
     assert(gate.Busy() && Public(gate.State()) == Status::Started && gate.Claim(true) == Route::Reject);
     gate.Retire();
     assert(!gate.Busy() && Public(gate.State()) == Status::Started);
+    // 接続が維持されていても更新中・取消済みなどを新規予約に使わない。
+    using SearchStatus = gohan::game::island_search::Status;
+    for (auto state: {SearchStatus::Idle,SearchStatus::Connecting,SearchStatus::Searching,
+                      SearchStatus::Error,SearchStatus::Cancelled}) {
+        assert(!CanReserveNew(state,true,true));
+    }
+    for (auto state: {SearchStatus::Ready,SearchStatus::Empty}) {
+        assert(CanReserveNew(state,true,true));
+        assert(!CanReserveNew(state,false,true));
+        assert(!CanReserveNew(state,true,false));
+        assert(!CanReserveNew(state,false,false));
+    }
+    // 新規の明示予約: 一覧に既存IDがなくても、純正の作成経路だけ一度選ぶ。
+    assert(gate.Claim(true,Intent::New)==Route::Stock);
+    assert(gate.Begin() && gate.Arm());
+    gate.Departing();
+    assert(gate.Claim(true,Intent::New)==Route::Create);
+    assert(gate.Claim(true,Intent::New)==Route::Reject);
+    assert(gate.Commit() && !gate.Commit());
+    gate.Joined(true);
+    assert(gate.State()==Phase::Accepted && gate.Claim(true,Intent::New)==Route::Reject);
+    gate.Retire();
+    assert(!gate.Busy() && gate.Claim(true,Intent::New)==Route::Stock);
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true,Intent::New)==Route::Create);
+    gate.Cancel(true);
+    assert(!gate.Commit() && gate.Claim(true,Intent::New)==Route::Reject);
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm() && gate.Claim(false,Intent::New)==Route::Reject);
+    assert(gate.Claim(true,Intent::New)==Route::Reject);
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true,Intent::New)==Route::Create && gate.Commit());
+    gate.Joined(false); // 新規作成失敗を自動マッチに戻さない。
+    assert(gate.Claim(true,Intent::New)==Route::Reject);
+    gate.Retire();
     assert(gate.Begin() && gate.Arm() && gate.Claim(true) == Route::Target);
     gate.Stop();
     assert(!gate.Commit() && gate.Claim(true) == Route::Reject);
     gate.CheckedFailure(); gate.Retire();
     assert(!gate.Begin() && !gate.Arm() && !gate.Busy());
-    std::puts("island join: exact ID, full/closed/missing, cancel, claim, commit, duplicate and exit OK");
+    std::puts("island join: exact ID, explicit create, full/closed/missing, cancel, claim, commit, duplicate and exit OK");
 }

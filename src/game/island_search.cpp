@@ -103,6 +103,12 @@ bool Connected(Address *framework = nullptr) {
     if (framework) *framework = fw;
     return true;
 }
+bool CurrentBrowseContext() {
+    Address fw = 0;
+    return OwnField() && Connected(&fw) && fw == start_framework &&
+        At<Address>(SessionManager) == start_manager && At<unsigned>(IslandKind) == start_mode &&
+        !At<std::uint8_t>(fw + 0x30);
+}
 bool IdleDispatcher(Address system, Address &manager, Address &job) {
     Address fw = 0;
     if (!Connected(&fw) || !Object(system, 0x32C) || At<Address>(fw + 0x1C) != system ||
@@ -252,6 +258,21 @@ bool Available() {
     return wired.Get() && !exchange.Stopped() && !exchange.Pending() && FieldStable() &&
         IslandMode(At<unsigned>(IslandKind)) && Connected(&fw) && !At<std::uint8_t>(fw+0x30);
 }
+bool ConnectedForList() {
+    return wired.Get() && !exchange.Stopped() && ListState(status) &&
+        !connection_closing && CurrentBrowseContext();
+}
+bool Refresh() {
+    if (!CanRefresh(status,ConnectedForList(),exchange.Pending(),connection_closing)) return false;
+    // Start時の所有・場面を再取得しない。同じコンテキストの純正jobだけ再要求する。
+    const auto system=At<Address>(start_framework+0x1C);
+    Address mgr=0, job=0;
+    if (!IdleDispatcher(system,mgr,job) || mgr!=start_manager || !CurrentBrowseContext() ||
+        !exchange.Request()) return false;
+    status=Status::Searching;
+    elapsed=drain_elapsed=0;
+    return true;
+}
 bool CanStart() {
     if (!wired.Get() || exchange.Stopped() || exchange.Pending() || connection_closing || status==Status::Connecting ||
         !FieldStable() || !IslandMode(At<unsigned>(IslandKind))) return false;
@@ -313,11 +334,8 @@ void Step() {
         if (Available() && !StartBrowse()) status=Status::Error;
         return;
     }
-    if (status != Status::Searching && status != Status::Ready && status != Status::Empty) return;
-    Address fw = 0;
-    if (!Connected(&fw) || fw != start_framework || At<Address>(SessionManager) != start_manager ||
-        !OwnField() || At<unsigned>(IslandKind) != start_mode ||
-        At<std::uint8_t>(fw + 0x30)) {
+    if (!ListState(status)) return;
+    if (!CurrentBrowseContext()) {
         exchange.Cancel(); status = Status::Error; return;
     }
     if (status == Status::Ready || status == Status::Empty) return;
@@ -337,12 +355,12 @@ bool Busy() {
     // 画面を戻す待ちは有限。nativeの排出が遅れてもAvailableは拒否する。
     return exchange.Pending() && drain_elapsed < DrainFrames;
 }
+bool Drained() {
+    return NativeDrained(status,exchange.Pending(),connection_closing);
+}
 Status State() { return exchange.Stopped() ? Status::Cancelled : status; }
 std::span<const island_sessions::Session> Results() {
-    Address fw = 0;
-    if (State() != Status::Ready || exchange.State() != Phase::Ready || !OwnField() ||
-        !Connected(&fw) || fw != start_framework || At<Address>(SessionManager) != start_manager ||
-        At<unsigned>(IslandKind) != start_mode || At<std::uint8_t>(fw + 0x30)) return {};
+    if (State() != Status::Ready || exchange.State() != Phase::Ready || !ConnectedForList()) return {};
     const auto &value = exchange.Value(); return {value.rows.data(), value.count};
 }
 unsigned Limit() {

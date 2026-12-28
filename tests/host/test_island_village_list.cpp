@@ -53,7 +53,8 @@ int main() {
         assert(!r.id.back() && !r.population.back());
     }
     rows.Clear();
-    assert(!rows.Set({}));
+    assert(rows.Set({}) && rows.initialized && rows.count==0 && !rows.Set(source));
+    rows.Clear();
     std::array<shared::Session,shared::MaxSessions+1> excess{};
     assert(!rows.Set(excess) && rows.Set(source));
     // 閲覧中にスクロールや項目選択が起きても、閲覧または純正の退場にしか遷移させない。
@@ -136,5 +137,45 @@ int main() {
     assert(!model::RestoreSlot(current,reused,0x1234,0x1234));
     assert(!model::RestoreSlot(current,current,0x5678,0x1234));
     assert(!model::RestoreSlot(current,{},0x1234,0x1234));
-    std::puts("island village list: rows/ticket/confirmation/identity OK");
+    // 空一覧も操作可能。更新結果は旧IDの相対順序を保ち、入替と新規を区別。
+    model::Rows refresh;
+    const std::array<shared::Session,3> before{{{1,1,4,shared::Reception::Open},{2,2,4,shared::Reception::Open},{3,1,4,shared::Reception::Unknown}}};
+    const std::array<shared::Session,3> after{{{3,3,4,shared::Reception::Open},{1,4,4,shared::Reception::Closed},{4,1,4,shared::Reception::Open}}};
+    assert(!refresh.Replace(after));
+    assert(refresh.Set({}) && refresh.Replace(before));
+    assert(refresh.count==3 && refresh.values[1].id==2);
+    assert(refresh.Replace(after) && refresh.count==3);
+    assert(refresh.values[0].id==1 && refresh.values[0].players==4 && !shared::CanJoin(refresh.values[0]));
+    assert(refresh.values[1].id==3 && refresh.values[2].id==4);
+    auto duplicate=after; duplicate[2]=duplicate[0];
+    assert(!refresh.Replace(duplicate) && refresh.values[2].id==4);
+    assert(!refresh.Replace(excess) && refresh.count==3);
+    assert(refresh.Replace({}) && refresh.initialized && refresh.count==0);
+    assert(!ticket.Select(refresh,0) && refresh.Replace(before) && ticket.Select(refresh,0));
+    ticket.Entered();
+    using model::Footer;
+    model::FooterInput footer;
+    footer.Reset(true); // 開く前から押していたタッチ
+    footer.Touch(true,160,223);
+    assert(footer.Decide(false,true,false,1,-1)==Footer::None);
+    footer.Touch(false,0,0); footer.Touch(true,160,223);
+    assert(footer.Decide(true,true,false,1,1)==Footer::Close); // Bを優先
+    assert(footer.Decide(false,true,true,1,-1)==Footer::None); // 更新中の新規要求は出さない
+    assert(footer.Decide(false,true,true,0,-1)==Footer::Close); // 更新中でもやめる
+    assert(footer.Decide(false,true,false,-1,1)==Footer::None);
+    assert(footer.Decide(false,false,false,1,-1)==Footer::None);
+    footer.Touch(false,0,0);
+    assert(footer.Decide(false,true,false,1,-1)==Footer::New); // 純正の決定アニメ後
+    footer.Reset(false); footer.Touch(true,259,223);
+    assert(footer.Decide(false,true,false,1,1)==Footer::Search); // 2制御の同時決定でもタッチで識別
+    footer.Reset(false); footer.Touch(true,259,100);
+    assert(footer.Decide(false,true,false,1,1)==Footer::None); // 行タッチやAの持越し
+    assert(model::CanRefresh(true,true,true,true,true,true));
+    for (unsigned i=0;i<6;++i) {
+        bool args[]={true,true,true,true,true,true}; args[i]=false;
+        assert(!model::CanRefresh(args[0],args[1],args[2],args[3],args[4],args[5]));
+    }
+    // チケット表示中や選択アニメ中、取消・他画面では更新開始不可。
+    assert(ticket.phase==model::TicketPhase::Detail && !model::CanRefresh(true,false,true,true,true,true));
+    std::puts("island village list: rows/ticket/confirmation/identity, refresh and three footer choices OK");
 }

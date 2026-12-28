@@ -1,0 +1,73 @@
+#pragma once
+#include <array>
+#include <cstdint>
+
+namespace gohan::game::best_friend::detail {
+struct Owner {
+    std::uintptr_t manager = 0, save = 0;
+    std::uint32_t resident = 0;
+    unsigned slot = 4;
+    bool Valid() const { return manager && save && resident && slot < 4; }
+    bool operator==(const Owner &) const = default;
+};
+
+enum class Service { Unknown, Busy, Disconnected, Connected };
+using Services = std::array<std::uint8_t, 10>;
+constexpr Service Inspect(const Services &q) {
+    for (unsigned i = 0; i < 9; ++i)
+        if (q[i]) return Service::Busy;
+    return q[9] == 0 ? Service::Disconnected : q[9] == 8 ? Service::Connected : Service::Busy;
+}
+
+enum class Reason { None, Startup, NetworkError };
+enum class StopAction { Ignore, Cancel, Recover };
+constexpr StopAction ClassifyStop(unsigned service, bool own, bool error, bool enabled, bool island) {
+    if (service!=3 || !own) return StopAction::Ignore;
+    return error && enabled && !island ? StopAction::Recover : StopAction::Cancel;
+}
+struct Observation {
+    Owner owner{};
+    Service service = Service::Unknown;
+    bool safe = false, error = false, island = false;
+};
+
+// 起動補完または、純正が通信エラーで接続を止めた時にだけ候補を持つ。
+class Recovery {
+  public:
+    static constexpr unsigned StartupDelay = 30, ErrorDelay = 150, Expiry = 9000;
+    void Cancel() { *this = {}; }
+    void CancelError() { if (reason_ == Reason::NetworkError) Cancel(); }
+    void Arm(Reason reason, Owner owner) {
+        if (!owner.Valid() || reason == Reason::None) return;
+        if (owner_ == owner && reason_ == reason) return; // 純正の繰り返す停止要求で期限を延ばさない。
+        owner_ = owner; reason_ = reason; age_ = stable_ = 0;
+    }
+    Reason Pending() const { return reason_; }
+    Reason Step(const Observation &s, bool enabled) {
+        if (!enabled) CancelError();
+        if (reason_ == Reason::None) return Reason::None;
+        if (++age_ > Expiry || (s.owner.Valid() && s.owner != owner_)) {
+            Cancel(); return Reason::None;
+        }
+        if (s.island || !s.owner.Valid() || s.error) {
+            stable_ = 0; return Reason::None;
+        }
+        // 純正が自分で再接続した場合は、こちらから次の要求を出さない。
+        if (s.service == Service::Connected) {
+            Cancel(); return Reason::None;
+        }
+        if (!s.safe || s.service != Service::Disconnected) {
+            stable_ = 0; return Reason::None;
+        }
+        const unsigned delay = reason_ == Reason::Startup ? StartupDelay : ErrorDelay;
+        if (++stable_ < delay) return Reason::None;
+        const auto reason = reason_;
+        Cancel();
+        return reason;
+    }
+  private:
+    Owner owner_{};
+    Reason reason_ = Reason::None;
+    unsigned age_ = 0, stable_ = 0;
+};
+} // namespace gohan::game::best_friend::detail

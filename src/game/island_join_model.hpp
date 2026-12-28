@@ -1,6 +1,7 @@
 #pragma once
 #include "core/signal.hpp"
 #include "game/island_join.hpp"
+#include "game/island_search.hpp"
 #include <span>
 
 namespace gohan::game::island_join::detail {
@@ -31,7 +32,11 @@ enum class Phase : unsigned {
     Idle, Validating, Armed, Departing, Checking, Joining, Accepted, Rejecting,
     Done, Unavailable, Error, Cancelled
 };
-enum class Route { Stock, Reject, Target };
+constexpr bool CanReserveNew(island_search::Status state, bool available, bool sameList) {
+    return available && sameList && (state==island_search::Status::Ready || state==island_search::Status::Empty);
+}
+enum class Intent { Selected, New };
+enum class Route { Stock, Reject, Target, Create };
 constexpr bool Protected(Phase p) {
     return p == Phase::Armed || p == Phase::Departing || p == Phase::Checking ||
            p == Phase::Joining || p == Phase::Accepted || p == Phase::Rejecting;
@@ -69,7 +74,7 @@ public:
         auto p = Phase::Armed;
         state_.CompareExchange(p, Phase::Departing);
     }
-    Route Claim(bool matches) {
+    Route Claim(bool matches, Intent intent = Intent::Selected) {
         auto p = State();
         if (!Protected(p)) return Route::Stock;
         if (p != Phase::Armed && p != Phase::Departing) return Route::Reject;
@@ -77,7 +82,8 @@ public:
             state_.CompareExchange(p, Phase::Rejecting);
             return Route::Reject;
         }
-        return state_.CompareExchange(p, Phase::Checking) ? Route::Target : Route::Reject;
+        if (!state_.CompareExchange(p, Phase::Checking)) return Route::Reject;
+        return intent == Intent::New ? Route::Create : Route::Target;
     }
     bool Commit() {
         auto p = Phase::Checking;

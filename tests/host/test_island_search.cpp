@@ -43,6 +43,19 @@ int main() {
     for (unsigned i = 3; i <= 18; ++i) assert(many.Add({33, i, 1, 1, 4, 1}, 33));
     assert(many.count == 18 && !many.Add({33, 19, 2, 1, 4, 1}, 33));
 
+    // 一覧表示中の新たな検索は完了したReady/Emptyだけから開始する。
+    using gohan::game::island_search::Status;
+    for (auto state : {Status::Idle, Status::Connecting, Status::Searching, Status::Ready,
+                       Status::Empty, Status::Error, Status::Cancelled}) {
+        assert(ListState(state) == (state==Status::Searching || state==Status::Ready || state==Status::Empty));
+        assert(CanRefresh(state,true,false,false) == (state==Status::Ready || state==Status::Empty));
+        assert(!CanRefresh(state,false,false,false));
+        assert(!CanRefresh(state,true,true,false));
+        assert(!CanRefresh(state,true,false,true));
+        assert(NativeDrained(state,false,false)==(state!=Status::Connecting && state!=Status::Searching));
+        assert(!NativeDrained(state,true,false));
+        assert(!NativeDrained(state,false,true));
+    }
     Exchange e;
     assert(!e.Pending() && !e.Claim());
     assert(e.Request() && e.Pending() && !e.Request());
@@ -51,8 +64,12 @@ int main() {
     assert(e.Request() && e.Claim() && !e.Claim() && !e.Request());
     e.Cancel();
     assert(e.Pending() && e.Cancelled() && !e.Request());
+    // UIの排出期限に関係なく、nativeの完了が返るまでは通信の再利用不可。
+    assert(!NativeDrained(Status::Cancelled,e.Pending(),false));
     e.Finish(true, many); // 遅れて到着しても表示しない
     assert(e.State() == Phase::Failed && !e.Pending());
+    assert(NativeDrained(Status::Cancelled,e.Pending(),false));
+    assert(!NativeDrained(Status::Cancelled,e.Pending(),true));
     assert(e.Request() && e.Claim() && !e.Cancelled());
     e.Finish(false);
     assert(e.State() == Phase::Failed);
@@ -64,6 +81,11 @@ int main() {
     assert(e.Request() && e.Claim());
     e.Finish(true, single);
     assert(e.State() == Phase::Ready && e.Value().count == 1 && e.Value().rows[0].id == 0x12345678);
+    // 更新で空になる場合も成功。旧結果を使う状態(Ready)ではない間は二重要求しない。
+    assert(e.Request() && e.State()==Phase::Requested && !e.Request());
+    assert(e.Claim() && e.State()==Phase::Running && !e.Request());
+    e.Finish(true,empty);
+    assert(e.State()==Phase::Ready && e.Value().count==0);
     assert(e.Request() && e.Claim());
     e.Stop();
     e.Finish(true, many);

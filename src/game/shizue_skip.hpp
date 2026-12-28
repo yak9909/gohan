@@ -36,6 +36,8 @@ bool Wire();
 void Shutdown();
 Result Set(bool on);
 void SetGate(Gate (*gate)()); // nullptr = 待たない
+// 実際に退場を要求する直前の知らせ。通常のしずえ会話には作用しない。
+void SetExitObserver(void (*observer)());
 bool IsActive();
 // 描画側は完了通知だけを受け取る。ゲームの関数は呼ばない。
 bool TakeNotice();

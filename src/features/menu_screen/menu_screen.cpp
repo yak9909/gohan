@@ -21,6 +21,7 @@
 #include "ui/candidate_bar.hpp"
 #include "ui/pick_bar.hpp"
 #include "ui/feet_label.hpp"
+#include "ui/island_overlay.hpp"
 #include "ui/renderer/renderer.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cstdint>
@@ -234,17 +235,28 @@ void FrameStep() {
     const bool menu_need = shell.NeedsDraw(now) || desktop.Active();
     const bool menu_content = shell.ContentNeedsDraw(now) || desktop.Active();
     const bool label_need = !menu_content && ui::feet_label::Visible();
-    const bool need = menu_need || label_need;
+    const bool island_need = !menu_content && ui::island_overlay::Visible();
+    const bool need = menu_need || label_need || island_need;
     // 足元名は通知の背面で維持する。一覧・窓が出ている間だけ上画面の枠を譲る。
-    static bool label_drawn = false, menu_drawn = false;
+    static bool label_drawn = false, menu_drawn = false, island_drawn = false;
     static auto label_revision = ui::feet_label::Revision();
+    static auto island_revision = ui::island_overlay::Revision();
     const auto revision = ui::feet_label::Revision();
-    if (menu_need || menu_drawn || (label_need && (!label_drawn || revision != label_revision)) || (!need && drawn)) {
+    const auto island_rev = ui::island_overlay::Revision();
+    if (menu_need || menu_drawn || label_drawn != label_need || island_drawn != island_need ||
+        (label_need && revision != label_revision) || (island_need && island_rev != island_revision) || (!need && drawn)) {
         // 自分の画面だけを描いて確定する（もう一方の画面を使う別の呼び出し元に触れない）。
         canvas.Begin(kScreen);
-        const bool label_painted = label_need && ui::feet_label::Paint(canvas);
+        bool label_painted = label_need && ui::feet_label::Paint(canvas);
         // 書体準備などで途中までしか描けなかったら、その指示を捨てて通知は通常どおりに進める。
         if (label_need && !label_painted) canvas.Begin(kScreen);
+        const bool island_painted = island_need && ui::island_overlay::Paint(canvas);
+        // 島表示が途中失敗しても足元名と通知を残す。失敗側だけ次のフレームで再試行。
+        if (island_need && !island_painted) {
+            canvas.Begin(kScreen);
+            label_painted = label_need && ui::feet_label::Paint(canvas);
+            if (label_need && !label_painted) canvas.Begin(kScreen);
+        }
         if (menu_need) {
             desktop.DrawTop(canvas, engine); // 窓は通知・一覧の下
             CanvasSurface surface(canvas, kScreen);
@@ -252,10 +264,12 @@ void FrameStep() {
         }
         // 確定に失敗（競合）したら、次のフレームでもう一度描いて確定する。
         if (renderer::Commit(canvas, kScreen)) {
-            drawn = menu_need || label_painted;
+            drawn = menu_need || label_painted || island_painted;
             label_drawn = label_painted;
             menu_drawn = menu_need;
             label_revision = revision;
+            island_drawn = island_painted;
+            island_revision = island_rev;
         }
     }
     // 下画面: 数値の入力の数字のキー（一覧では入力の枠と一緒に、デスクトップでは入力欄のクリックで出る）と、長押しの進み具合のバー（マップエディター）、

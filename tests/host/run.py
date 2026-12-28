@@ -255,6 +255,9 @@ def main() -> int:
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
     run(['tests/host/test_feet_name.cpp', 'src/features/feet_name/feet_name.cpp', 'src/ui/feet_label.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp',
          'src/core/utf.cpp', 'src/menu/notices.cpp', 'src/menu/surface.cpp', *renderer], 'test_feet_name', ('src', 'build/host/gen-sample', 'tests/host'))
+    run(['tests/host/test_island_overlay.cpp', 'src/features/island_overlay/island_overlay.cpp', 'src/ui/island_overlay.cpp',
+         'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer], 'test_island_overlay',
+        ('src', 'build/host/gen-sample', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
            'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',
@@ -340,13 +343,14 @@ def main() -> int:
     run(['tests/host/test_unlock_machine.cpp'], 'test_unlock_machine')
     run(['tests/host/test_unlock_boat.cpp'], 'test_unlock_boat')
     run(['tests/host/test_reaction_book.cpp'], 'test_reaction_book')
+    run(['tests/host/test_best_friend.cpp'], 'test_best_friend')
     run(['tests/host/test_island_search.cpp'], 'test_island_search')
     run(['tests/host/test_island_join.cpp'], 'test_island_join')
     run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')
     run(['tests/host/test_island_matching.cpp'], 'test_island_matching')
     island_entry = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
          'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry', ('src', 'build/host/gen-sample'))
-    for mode in ((), ('shutdown',), ('stalled',), ('joining',)):
+    for mode in ((), ('shutdown',), ('stalled',), ('joining',), ('refresh',)):
         executions.append([str(island_entry), *mode])
     island_entry_dev = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
          'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry_dev',
@@ -360,7 +364,7 @@ def main() -> int:
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
     game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
-                 'src/ui/feet_label.cpp',
+                 'src/ui/feet_label.cpp', 'src/ui/island_overlay.cpp',
                  'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'tests/host/menu/sample_items.cpp', *renderer,

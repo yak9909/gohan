@@ -11,6 +11,13 @@ using island_sessions::MaxSessions;
 // 取得対象は純正の島の種類、または既存のPretendo対応で使う種類のみ。
 constexpr bool IslandMode(unsigned mode) { return mode == 3002 || mode == 33; }
 constexpr bool ListLimit(unsigned capacity) { return capacity == 1 || capacity == MaxSessions; }
+// 既存の一覧を保持した更新だけ。検索中は古い結果の確定を許さない。
+constexpr bool ListState(Status state) {
+    return state == Status::Searching || state == Status::Ready || state == Status::Empty;
+}
+constexpr bool CanRefresh(Status state, bool connected, bool pending, bool closing) {
+    return (state == Status::Ready || state == Status::Empty) && connected && !pending && !closing;
+}
 // 純正接続要求キュー8枠、処理中1枠、接続済みビット。3はインターネットのフレンド通信サービス。
 struct Services {
     std::array<std::uint8_t, 10> value{};
@@ -31,6 +38,9 @@ struct Services {
     bool Connected() const { return Quiet() && value[9]==8u; }
     bool Disconnected() const { return Quiet() && !value[9]; }
 };
+constexpr bool NativeDrained(Status state, bool pending, bool closing) {
+    return state!=Status::Connecting && state!=Status::Searching && !pending && !closing;
+}
 struct Found {
     std::uint32_t mode, id, count, least, most;
     std::uint8_t opened;

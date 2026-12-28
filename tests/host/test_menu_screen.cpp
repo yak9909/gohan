@@ -9,6 +9,7 @@
 #include "menu/notice.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/feet_label.hpp"
+#include "ui/island_overlay.hpp"
 #include "font_fixture.hpp"
 #include "ui/native_panel_input.hpp"
 #include <CTRPluginFramework.hpp>
@@ -121,6 +122,18 @@ int main() {
     assert(lyt::Last().top.count == 0);
     gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
     assert(TopHasText("あい"));
+    // 島の表示と足元名は同じCanvasでも独立して更新・消去される。
+    gohan::game::island_identity::Snapshot identity{};
+    identity.session=0x11223344;
+    identity.players[0].id=0xABCD0123;
+    identity.players[0].name={u'T',u'e',u's',u't',0};
+    gohan::ui::island_overlay::Set(identity); Frames(3);
+    assert(TopHasText("11223344") && TopHasText("ABCD0123") && TopHasText("あい"));
+    gohan::ui::feet_label::Set(false, 0, 0, {}); Frames(3);
+    assert(TopHasText("11223344") && !TopHasText("あい"));
+    gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
+    gohan::ui::island_overlay::Set({}); Frames(3);
+    assert(!TopHasText("11223344") && TopHasText("あい"));
     // 複数の通知中も左下の足元名を先に描き、通知の退場だけを消す。
     assert(gohan::menu::PostText("通知A", "足元の確認")); Frames(1);
     assert(gohan::menu::PostText("通知B", "足元の確認"));
@@ -141,6 +154,8 @@ int main() {
     assert(TopHasText("漢字") && !TopHasText("通知A") && !TopHasText("通知B") && TopHasText("(8000)") && TopHasText("002B") && lyt::Last().top.count == 4);
     gohan::ui::feet_label::Set(true, 0x002B, 0, "あい"); Frames(3);
 
+    gohan::ui::island_overlay::Set(identity); Frames(3);
+    assert(TopHasText("11223344") && TopHasText("あい"));
     // 上画面にだけ描き、下画面へのタッチは何も変えない。
     // 開くフレームで Set が Busy なら古い要求が残り、次のフレームで置き直す。
     mutex.Lock(); Fake::keys = CTRPluginFramework::Key::Select; Frames(1); mutex.Unlock();
@@ -150,7 +165,7 @@ int main() {
     assert(top.count > 0 && lyt::Last().bottom.count == 0);
     assert(top.commands[0].kind == lyt::Kind::Image && top.commands[0].bounds.x == 4);
     assert(TopHasText("GOHAN") && TopHasText("見本"));
-    assert(!TopHasText("あい")); // 既存メニューに描画容量を譲る
+    assert(!TopHasText("あい") && !TopHasText("11223344")); // 既存メニューに描画容量を譲る
     gohan::ui::feet_label::Set(true, 0x002B, 0x8000, "漢字"); // 開いている間に足元が変わっても一覧に混ぜない
     assert(gohan::ui::native_panels::PanelInput().Blocked());
     Press(CTRPluginFramework::Key::A); Frames(15);
@@ -186,6 +201,9 @@ int main() {
     Blocked(false); // 退場の描画中も要求は外れる。
     assert(!gohan::ui::native_panels::PanelInput().Blocked());
     Frames(40);
+    assert(TopHasText("11223344") && TopHasText("漢字"));
+    gohan::ui::island_overlay::Set({}); Frames(3);
+    assert(!TopHasText("11223344"));
     assert(TopHasText("漢字") && TopHasText("(8000)") && TopHasText("002B") && lyt::Last().top.count == 4 && lyt::Last().bottom.count == 0);
     gohan::ui::feet_label::Set(false, 0, 0, {}); Frames(3);
     gohan::game::SetLoadedUiFontForHost(nullptr);

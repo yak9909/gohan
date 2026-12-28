@@ -1,5 +1,5 @@
 #pragma once
-#include "game/island_session_types.hpp"
+#include "game/island_village_list.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -56,13 +56,33 @@ constexpr Row MakeRow(island_sessions::Session session) {
 struct Rows {
     std::array<island_sessions::Session, island_sessions::MaxSessions> values{};
     std::size_t count = 0;
+    bool initialized = false;
     bool Set(std::span<const island_sessions::Session> source) {
-        if (count || source.empty() || source.size() > values.size()) return false;
+        if (initialized || source.size() > values.size()) return false;
         std::copy(source.begin(), source.end(), values.begin());
-        count = source.size();
+        count = source.size(); initialized = true;
         return true;
     }
-    void Clear() { count = 0; values = {}; }
+    bool Replace(std::span<const island_sessions::Session> source) {
+        if (!initialized || source.size()>values.size()) return false;
+        // 取得順が変わっても、消えなかったIDは前と同じ並びを保つ。
+        Rows next;
+        std::array<bool,island_sessions::MaxSessions> used{};
+        for (std::size_t i=0;i<source.size();++i) {
+            if (!source[i].id) return false;
+            for (std::size_t j=0;j<i;++j) if (source[j].id==source[i].id) return false;
+        }
+        for (std::size_t i=0;i<count;++i)
+            for (std::size_t j=0;j<source.size();++j)
+                if (!used[j] && values[i].id==source[j].id) {
+                    next.values[next.count++]=source[j]; used[j]=true; break;
+                }
+        for (std::size_t j=0;j<source.size();++j)
+            if (!used[j]) next.values[next.count++]=source[j];
+        next.initialized=true;
+        *this=next; return true;
+    }
+    void Clear() { *this = {}; }
 };
 
 struct Identity {
@@ -146,6 +166,33 @@ struct Ticket {
 constexpr bool ConfirmRetired(bool ownerGone, bool nativeGone, bool closing, bool cancel, bool failed,
                               bool stopping, unsigned nativeResult, std::uint32_t nativeSelection) {
     return ownerGone && nativeGone && closing && !cancel && !failed && !stopping && nativeResult==0 && nativeSelection==0xFFFFFFFFu;
+}
+// ボタンのnative決定と明示タッチを一致させる。Aの共通キーや前画面の残留決定だけで新規/検索しない。
+enum class Footer { None, Close, New, Search };
+struct FooterInput {
+    Footer target=Footer::None;
+    bool held=false;
+    void Reset(bool touching) { target=Footer::None; held=touching; }
+    void Touch(bool touching, int x, int y) {
+        if (touching && !held) {
+            target=Footer::None;
+            if (y>=205 && y<240) {
+                if (x>=118 && x<202) target=Footer::New;
+                if (x>=217 && x<301) target=Footer::Search;
+            }
+        }
+        held=touching;
+    }
+    Footer Decide(bool cancel, bool accepting, bool refreshing, int common, int extra) const {
+        if (cancel || (accepting && common==0)) return Footer::Close;
+        if (!accepting || refreshing) return Footer::None;
+        if (target==Footer::New && common==1) return Footer::New;
+        if (target==Footer::Search && extra==1) return Footer::Search;
+        return Footer::None;
+    }
+};
+constexpr bool CanRefresh(bool owned, bool browsing, bool accepting, bool neutral, bool noSelection, bool noDecision) {
+    return owned && browsing && accepting && neutral && noSelection && noDecision;
 }
 struct Confirmation {
     island_sessions::Session value{};

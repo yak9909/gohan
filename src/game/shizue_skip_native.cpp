@@ -33,7 +33,11 @@ bool Resolve(Exit &exit) {
 }
 bool Prepared() { return *reinterpret_cast<const generated::g_VillagerDailyUpdateGuard_t *>(generated::g_VillagerDailyUpdateGuard_addr) != 0; }
 void Prepare() { reinterpret_cast<generated::Villager_RunDailyUpdateOnce_t>(generated::Villager_RunDailyUpdateOnce_addr)(); }
-void UseExit(const Exit &exit) { reinterpret_cast<generated::Room_UseExit_t>(generated::Room_UseExit_addr)(exit.manager, exit.slot, 1, 0, 1, 1); }
+core::AtomicValue<void(*)()> exit_observer;
+void UseExit(const Exit &exit) {
+    if (const auto observer = exit_observer.Get()) observer();
+    reinterpret_cast<generated::Room_UseExit_t>(generated::Room_UseExit_addr)(exit.manager, exit.slot, 1, 0, 1, 1);
+}
 Gate (*other_gate)() = nullptr;
 Gate AskGate() { return other_gate ? other_gate() : Gate::Open; }
 Sequence sequence({Room, Resolve, Prepared, Prepare, UseExit, AskGate});
@@ -63,6 +67,7 @@ void Shutdown() {
 }
 Result Set(bool on) { if (!ready) return Result::Unsupported; active.Set(on); return Result::Ok; }
 void SetGate(Gate (*gate)()) { other_gate = gate; }
+void SetExitObserver(void (*observer)()) { exit_observer.Set(observer); }
 bool IsActive() { return active.Get(); }
 bool TakeNotice() { return notice.Take(); }
 // この入口は ASM からだけ呼ぶ。Sequence とゲームの関数はメインスレッド専用。

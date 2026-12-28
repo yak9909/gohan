@@ -43,3 +43,9 @@ def test_game_hooks_fit():
             used += len(re.findall(r'(?:reinterpret_cast<[\w:]+>|\bAddr)\(', spec))
     assert used > 40
     assert used <= limit('GameHooks')
+
+
+def test_island_search_checks_before_friend_hook():
+    """純正の停止関数を照合してから、その入口に観測フックを付ける。終了は逆順。"""
+    main = (SRC / 'main.cpp').read_text(encoding='utf-8')
+    assert main.index('features.Add(gohan::features::island_sessions::Feature())') < main.index('features.Add(gohan::features::best_friend::Feature())')

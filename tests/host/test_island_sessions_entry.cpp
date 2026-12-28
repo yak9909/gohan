@@ -4,6 +4,8 @@
 #include "game/bottom_screen.hpp"
 #include "game/input_hook.hpp"
 #include "game/island_search.hpp"
+#include "game/island_session_clock.hpp"
+#include "game/best_friend.hpp"
 #include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
 #include "game/reaction_exit.hpp"
@@ -47,6 +49,11 @@ std::array<types::Session, types::MaxSessions> data{}, copy{};
 std::size_t size = 0, copied = 0;
 types::Session confirmation{}, join_target{};
 bool confirmed = false, join_wire = false;
+bool refreshing = false, deny_refresh = false, delay_finish = false, reject_refresh = false;
+bool friend_busy = false;
+list::Choice choice = list::Choice::None;
+std::uint32_t clock_ms = 0;
+unsigned refresh_starts = 0, refresh_finishes = 0, new_starts = 0;
 join::Status join_status = join::Status::Idle;
 unsigned join_starts = 0, join_steps = 0, join_cancels = 0, join_shutdown = 0, join_exits = 0;
 unsigned limit = 18, pending_polls = 0;
@@ -124,10 +131,23 @@ bool ReleaseExclusive(std::uint32_t bit) {
     return true;
 }
 }
+namespace gohan::game::island_sessions {
+std::uint32_t Milliseconds() { return clock_ms; }
+}
+namespace gohan::game::best_friend {
+void SetIslandBusy(bool busy) { friend_busy = busy; }
+}
 namespace gohan::game::island_search {
 bool Wire() { search_wired = wire_search; return search_wired; }
 bool CanStart() { return search_wired && network && !native_pending; }
 bool Available() { return CanStart() && connected; }
+bool ConnectedForList() { return search_wired && network && connected; }
+bool Refresh() {
+    assert(owner && refreshing && (status==Status::Ready || status==Status::Empty));
+    if (reject_refresh || !Available()) return false;
+    ++refresh_starts; status=Status::Searching; size=0;
+    return true;
+}
 bool CloseConnection() {
     if (!connect_owned) return true;
     if (native_pending) return false;
@@ -155,9 +175,10 @@ void Step() {
     }
 }
 bool Busy() { return (native_pending && pending_polls < 120) || status == Status::Connecting || status == Status::Searching; }
+bool Drained() { return !native_pending && status!=Status::Connecting && status!=Status::Searching; }
 Status State() { return status; }
 unsigned Limit() { return limit; }
-std::span<const island_sessions::Session> Results() { return {data.data(), size}; }
+std::span<const island_sessions::Session> Results() { return status==Status::Ready ? std::span<const island_sessions::Session>(data.data(), size) : std::span<const island_sessions::Session>(); }
 void Cancel() { ++search_cancels; status = Status::Cancelled; size = 0; }
 void StopForExit() { ++exit_signal; }
 void Shutdown() { search_wired = false; ++search_shutdown; status = Status::Idle; }
@@ -167,7 +188,7 @@ bool Wire() { list_wired = wire_list; return list_wired; }
 bool CanPrepare() { return list_wired && station; }
 bool Available() { return CanPrepare() && (bottom.room==2 || module_owned); }
 Preparation Prepare() {
-    assert(owner && lease_state.hidden && connected && search::State()==search::Status::Ready);
+    assert(owner && lease_state.hidden && connected && (search::State()==search::Status::Ready || search::State()==search::Status::Empty));
     ++prepare_calls;
     list_failure=Failure::None;
     if (!CanPrepare()) { list_failure=Failure::Scene; return Preparation::Error; }
@@ -195,17 +216,36 @@ bool Start(std::span<const island_sessions::Session> rows) {
     AllBlock(); ++list_starts;
     copied = rows.size();
     for (std::size_t i = 0; i < rows.size(); ++i) copy[i] = rows[i];
-    list_busy = true; list_close = false; list_accepting = false; confirmed = false;
+    list_busy = true; list_close = false; list_accepting = false; confirmed = refreshing = false; choice=Choice::None;
     return true;
 }
 void Step() { ++list_steps; }
 bool Busy() { return list_busy; }
 bool AcceptingInput() { return list_busy && list_accepting && !list_close; }
+Choice TakeChoice() {
+    if (list_busy) return Choice::None;
+    const auto result=choice; choice=Choice::None;
+    return result;
+}
+bool BeginRefresh() {
+    if (!AcceptingInput() || confirmed || refreshing || deny_refresh || choice!=Choice::None) return false;
+    refreshing=true; return true;
+}
+bool FinishRefresh(std::span<const island_sessions::Session> rows) {
+    assert(refreshing && list_busy);
+    if (delay_finish) return false;
+    copied=rows.size();
+    for (std::size_t i=0; i<rows.size(); ++i) copy[i]=rows[i];
+    refreshing=false; confirmed=false; ++refresh_finishes;
+    return true;
+}
+void AbortRefresh() { refreshing=confirmed=false; }
+bool Refreshing() { return refreshing; }
 bool TakeConfirmed(island_sessions::Session &value) {
-    if (!confirmed) return false;
+    if (!confirmed || refreshing) return false;
     value = confirmation; confirmed = false; list_close = true; return true;
 }
-void Cancel() { confirmed = false; if (list_busy) { ++list_cancels; list_close = true; } }
+void Cancel() { confirmed = refreshing = false; choice=Choice::None; if (list_busy) { ++list_cancels; list_close = true; } }
 void StopForExit() { ++list_exit_signal; }
 void Shutdown() { list_wired = false; list_busy = false; ++list_shutdown; }
 }
@@ -219,6 +259,12 @@ bool Start(island_sessions::Session value) {
     AllBlock(); ++join_starts; join_target = value;
     if (!island_sessions::CanJoin(value)) return false;
     join_status = Status::Validating;
+    return true;
+}
+bool StartNew() {
+    assert(join_wire && !list_busy && owner && lease_state.hidden && bottom.screen_gone);
+    AllBlock(); ++new_starts;
+    join_status=Status::Armed;
     return true;
 }
 void Step() { ++join_steps; }
@@ -256,6 +302,67 @@ int main(int argc, char **argv) {
     wire_list = false; assert(feature.Wire());
     assert(search_shutdown == 1 && !search_wired && run() == menu::Result::Unsupported);
     wire_list = true; assert(feature.Wire());
+    if (argc > 1 && std::string_view(argv[1]) == "refresh") {
+        const types::Session a{0x12345678, 2, 4, Reception::Open};
+        const types::Session b{0x87654321, 1, 4, Reception::Open};
+        // 32bitの時計の周回を挟んで5秒。初回は空の一覧も表示する。
+        clock_ms=0xfffff000u;
+        Start(); assert(friend_busy); size=0; status=search::Status::Empty; Frame(); Frame();
+        assert(list_busy && copied==0 && owner);
+        list_accepting=true; Frame();
+        clock_ms+=4999; Frame(); assert(refresh_starts==0);
+        deny_refresh=true; ++clock_ms; Frame(); assert(refresh_starts==0);
+        deny_refresh=false; Frame(); assert(refreshing && refresh_starts==1 && status==search::Status::Searching);
+        clock_ms+=10000; Frame(); assert(refresh_starts==1 && copied==0 && !join_starts);
+        size=1; data[0]=a; SetResults(); delay_finish=true; Frame();
+        assert(refreshing && copied==0 && refresh_finishes==0);
+        delay_finish=false; Frame(); assert(!refreshing && copied==1 && copy[0].id==a.id && refresh_finishes==1);
+        Frame(); assert(refresh_starts==1);
+        clock_ms+=5000; Frame(); assert(refresh_starts==2 && refreshing);
+        // 古い行に対する確定が遅れて届いても処理しない。
+        confirmation=a; confirmed=true; Frame(); assert(!join_starts);
+        size=1; data[0]=b; SetResults(); Frame(); Frame();
+        assert(!refreshing && copied==1 && copy[0].id==b.id && !join_starts);
+        clock_ms+=5000; Frame(); assert(refresh_starts==3);
+        input_buttons=block::part::B; Frame(); input_buttons=0;
+        assert(list_close && status==search::Status::Cancelled && !refreshing && owner && friend_busy);
+        list_busy=false; FinishCancel(); Frame(); assert(!friend_busy);
+        // 検索要求が始まらなければ、同じ接続と旧結果を保持し、次の間隔で再試行。
+        Start(); size=1; data[0]=a; SetResults(); Frame(); Frame(); list_accepting=true;
+        clock_ms+=5000; reject_refresh=true; Frame(); reject_refresh=false;
+        assert(!list_close && owner && friend_busy && !refreshing && copied==1 && copy[0].id==a.id);
+        const auto before_retry=refresh_starts;
+        clock_ms+=4999; Frame(); assert(refresh_starts==before_retry);
+        ++clock_ms; Frame(); assert(refreshing && refresh_starts==before_retry+1);
+        // 一度開始した検索の失敗は旧結果を無効化するので、安全に退場。
+        status=search::Status::Error; Frame(); assert(list_close && owner && !refreshing);
+        list_busy=false; FinishCancel(); Frame(); assert(!friend_busy);
+        // 借りた接続の取消時は画面が復帰しても純正jobの実排出までフレンド再接続を抑える。
+        Start(); native_pending=true; assert(run()==menu::Result::Ok); Frame(); FinishCancel();
+        for (unsigned i=0;i<130;++i) Frame();
+        assert(!owner && friend_busy && !search::Busy() && !search::Drained());
+        native_pending=false; Frame(); assert(!friend_busy);
+        // 参加者情報が取得できない検索は案内のみ。自動入退室も新規通信も起こさない。
+        Start(); size=1; data[0]=a; SetResults(); Frame(); Frame(); list_accepting=true;
+        const auto browse_count=search_starts, before_new=new_starts, before_join=join_starts;
+        choice=list::Choice::Search; list_busy=false; Frame();
+        assert(message=="参加前にはプレイヤーIDを確認できません" && owner);
+        AllBlock(); Frame();
+        assert(list_busy && copied==1 && copy[0].id==a.id && search_starts==browse_count &&
+               new_starts==before_new && join_starts==before_join);
+        list_busy=false; Frame(); FinishCancel(); Frame(); assert(!friend_busy);
+        // 空の一覧から新規を明示選択。旧行の参加とは分離し純正の退場を待つ。
+        Start(); size=0; status=search::Status::Empty; Frame(); Frame();
+        list_accepting=true; choice=list::Choice::New; Frame(); assert(!new_starts);
+        list_busy=false; Frame(); assert(!new_starts && owner); Frame();
+        assert(new_starts==1 && !join_starts && join_status==join::Status::Armed && friend_busy);
+        Frame(); assert(!owner); Restore(); assert(friend_busy);
+        assert(message.find("新しいオンライン島")!=std::string::npos);
+        assert(run()==menu::Result::Ok); Frame(); Frame(); NoBlock(); Frame(); assert(!friend_busy);
+        feature.Shutdown();
+        std::puts("island refresh and new entry: monotonic interval, empty, deferred replace, stale, cancel, new reservation and friend gate OK");
+        return 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "joining") {
         const types::Session a{0x12345678, 2, 4, Reception::Open};
         const types::Session b{0x000000ff, 1, 4, Reception::Open};
@@ -462,8 +569,9 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i <= 180; ++i) Frame();
     FinishCancel(); assert(search_starts == 1);
 
-    // 0件、通信エラー、上限内の一覧。通常の検索結果を流用せず、表示中に再検索しない。
-    Start(); status = search::Status::Empty; Frame(); FinishCancel(); assert(!list_starts);
+    // 0件でも新規と検索へ進める。通信失敗は一覧を出さない。
+    Start(); size=0; status = search::Status::Empty; Frame(); Frame();
+    assert(list_busy && copied==0); list_busy=false; Frame(); FinishCancel(); list_starts=0;
     Start(); status = search::Status::Error; Frame(); FinishCancel(); assert(!list_starts);
     Start(); size = data.size();
     for (std::size_t i = 0; i < size; ++i) data[i] = {std::uint32_t(i + 0x10000000u), 2, 4, Reception::Open};
