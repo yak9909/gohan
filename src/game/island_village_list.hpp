@@ -7,6 +7,8 @@ namespace gohan::game::island_village_list {
 // Wire/Available/Start/Step/Cancel は通常のプラグインのフレーム接続から使用する。
 bool Wire();
 enum class Preparation { Waiting, Ready, Error };
+enum class Failure : unsigned char { None, Scene, Registry, Load, Relocation, Matching, Screen, Heap, Request, Profile, Actor, Install };
+Failure LastFailure();
 bool CanPrepare();
 Preparation Prepare(); // 必要時だけゲーム自身の駅モジュールを一つ読み込む
 bool Available();

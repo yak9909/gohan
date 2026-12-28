@@ -14,6 +14,10 @@
 #include "ui/native_panel_input.hpp"
 
 namespace gohan::features::island_sessions {
+#ifdef GOHAN_DEV
+// 停止ダンプから読む単一書き手の診断。終了処理で上書きしない。
+[[gnu::used]] FailureSnapshot island_entry_failure{};
+#endif
 namespace {
 namespace search = game::island_search;
 namespace list = game::island_village_list;
@@ -33,6 +37,12 @@ std::uint32_t room = 0;
 unsigned waited = 0;
 bool held = false, searched = false, shown = false, cancel = false, b_held = true;
 bool join_wired = false, joining = false;
+// 復帰待ちの上限後も自分の読み込み・通信の返却が済むまでは次の試行を受けない。
+bool cleanup_pending = false;
+enum class FailureReason : unsigned char { Other, Connect, Search, Prepare, StartList, WaitList };
+#ifdef GOHAN_DEV
+unsigned result_count = 0;
+#endif
 Session selected{};
 game::reaction_exit::Session reaction_session{};
 block::Owner input_owner;
@@ -65,10 +75,28 @@ void Reset() {
     waited = 0;
     held = searched = shown = cancel = joining = false;
     selected = {};
+#ifdef GOHAN_DEV
+    result_count = 0;
+#endif
     b_held = true; reaction_session={};
 }
-void Cancel(const char *reason = nullptr, bool red = false) {
+void Cancel(const char *reason = nullptr, bool red = false, FailureReason kind = FailureReason::Other) {
     if (phase == Phase::Idle || phase == Phase::Cancelling || phase == Phase::Restoring) return;
+#ifdef GOHAN_DEV
+    if (red) {
+        island_entry_failure.phase = static_cast<unsigned>(phase);
+        island_entry_failure.reason = static_cast<unsigned>(kind);
+        island_entry_failure.search_state = static_cast<unsigned>(search::State());
+        island_entry_failure.list_reason = (kind == FailureReason::Prepare || kind == FailureReason::StartList)
+            ? static_cast<unsigned>(list::LastFailure()) : 0;
+        island_entry_failure.room = room;
+        island_entry_failure.rows = result_count;
+        island_entry_failure.flags = (held ? 1u : 0u) | (searched ? 2u : 0u) | (shown ? 4u : 0u) | (joining ? 8u : 0u);
+        island_entry_failure.frames = waited;
+    }
+#else
+    (void)kind;
+#endif
     // 検索/一覧を取り下げる。純正資源の排出後に自分の接続だけ返す。
     if (joining) join::Cancel();
     if (searched) search::Cancel();
@@ -78,6 +106,22 @@ void Cancel(const char *reason = nullptr, bool red = false) {
     phase = Phase::Cancelling;
     waited = 0;
     if (reason && !stopping.Get()) Tell(reason, red);
+}
+const char *ListFailure(bool prepare) {
+    switch (list::LastFailure()) {
+    case list::Failure::Scene: return "一覧: 画面の状態が違います";
+    case list::Failure::Registry: return "一覧: 駅の登録に失敗";
+    case list::Failure::Load: return "一覧: 駅の読み込みに失敗";
+    case list::Failure::Relocation: return "一覧: 駅の読み込み後の確認に失敗";
+    case list::Failure::Matching: return "一覧: 駅の通信準備に失敗";
+    case list::Failure::Screen: return "一覧: 画面を使えません";
+    case list::Failure::Heap: return "一覧: メモリ不足";
+    case list::Failure::Request: return "一覧: 画面要求に失敗";
+    case list::Failure::Profile: return "一覧: 画面の種類が違います";
+    case list::Failure::Actor: return "一覧: 画面生成に失敗";
+    case list::Failure::Install: return "一覧: 画面の設定に失敗";
+    default: return prepare ? "一覧を準備できませんでした" : "一覧を開けませんでした";
+    }
 }
 void ReturnScreen() {
     // 純正の退場が終わるまでは貸出を返さない。通信の残りは一覧資源に依存しない。
@@ -90,7 +134,9 @@ void ReturnScreen() {
 void StepLocked() {
     if (phase == Phase::Idle) {
         // フレームが止まりかけても貸出は長時間保持しない。遅れた純正資源だけ排出を続ける。
-        search::CloseConnection(); list::ReleaseModule();
+        const bool module_done = list::ReleaseModule();
+        const bool connection_done = search::CloseConnection();
+        cleanup_pending = !module_done || !connection_done;
         if (stopping.Get()) drained.Set();
         return;
     }
@@ -138,13 +184,13 @@ void StepLocked() {
         }
         break;
     case Phase::Hiding:
-        if (!screen.screen_gone || screen.menu_open || !list::CanPrepare()) {
+        if (!screen.screen_gone || screen.menu_open) {
             Cancel("画面が変わったため中止しました", true);
         } else if (++waited > HideWait) {
             Cancel("下画面を借りられませんでした", true);
         } else if (!stopping.Get() && state.hidden && !menu_open) {
             if (!search::CanStart() || !search::Start()) {
-                Cancel("インターネット接続を開始できませんでした",true);
+                Cancel("インターネット接続を開始できませんでした",true,FailureReason::Connect);
                 break;
             }
             searched = true; phase = Phase::Searching; waited = 0;
@@ -153,7 +199,7 @@ void StepLocked() {
         break;
     case Phase::Searching:
         // 先に場面と画面の所有を確かめ、別の通信や画面へ結果を渡さない。
-        if (!screen.screen_gone || screen.menu_open || !state.hidden || !list::CanPrepare()) {
+        if (!screen.screen_gone || screen.menu_open || !state.hidden) {
             Cancel("画面が変わったため中止しました", true);
             break;
         }
@@ -165,6 +211,9 @@ void StepLocked() {
         switch (search::State()) {
         case Status::Connecting: case Status::Searching: break;
         case Status::Ready:
+#ifdef GOHAN_DEV
+            result_count = static_cast<unsigned>(search::Results().size());
+#endif
             phase = Phase::Results; waited = 0;
             break;
         case Status::Empty:
@@ -174,7 +223,8 @@ void StepLocked() {
             Cancel("中止しました");
             break;
         default:
-            Cancel(before==Status::Connecting ? "インターネットに接続できませんでした" : "検索できませんでした",true);
+            Cancel(before==Status::Connecting ? "インターネットに接続できませんでした" : "検索できませんでした",true,
+                   before==Status::Connecting ? FailureReason::Connect : FailureReason::Search);
             break;
         }
         }
@@ -183,20 +233,27 @@ void StepLocked() {
         // 表示するのは同じ場面で接続後に得た結果だけ。Startが内容をコピーするまで保持。
         // Readyの間にも接続・部屋・通信状態の変化を確認する。
         search::Step();
-        if (!search::Available() || !screen.screen_gone || screen.menu_open || !state.hidden || !list::CanPrepare() ||
+        if (!search::Available() || !screen.screen_gone || screen.menu_open || !state.hidden ||
             search::State() != Status::Ready) {
             Cancel("画面が変わったため中止しました", true);
         } else if (++waited > MenuWait) {
-            Cancel("メニューを閉じてから実行してください", true);
+            Cancel(menu_open ? "メニューを閉じてから実行してください" : "一覧準備が終わりませんでした", true, FailureReason::WaitList);
         } else if (!stopping.Get() && !menu_open) {
             const auto rows = search::Results();
+#ifdef GOHAN_DEV
+            result_count = static_cast<unsigned>(rows.size());
+#endif
             if (rows.empty()) Cancel("セッションは見つかりませんでした");
             else if (rows.size() > game::island_sessions::MaxSessions) Cancel("検索結果が正しくありません", true);
             else if (InputFree() && SetBlock(block::group::Everything)) {
                 const auto preparation=list::Prepare();
                 if (preparation==list::Preparation::Waiting) break;
-                if (preparation==list::Preparation::Error || !list::Start(rows)) {
-                    Cancel("一覧を開けませんでした", true);
+                if (preparation==list::Preparation::Error) {
+                    Cancel(ListFailure(true), true, FailureReason::Prepare);
+                } else if (!list::Start(rows)) {
+                    // 初期化が途中で失敗しても純正actorが存在するなら退場を完了する。
+                    shown = list::Busy();
+                    Cancel(ListFailure(false), true, FailureReason::StartList);
                 } else {
                     // 開く途中は入力を保留。選択・スクロール・取消はゲーム自身へ任せる。
                     shown = true; phase = Phase::Viewing; waited = 0;
@@ -225,14 +282,18 @@ void StepLocked() {
                 break;
             }
             phase = Phase::ClosingForJoin; waited = 0;
-        } else if (!list::Busy()) Cancel();
+        } else if (!list::Busy()) {
+            if (list::LastFailure() != list::Failure::None) Cancel(ListFailure(false), true, FailureReason::StartList);
+            else Cancel();
+        }
         else SetBlock(list::AcceptingInput() ? 0 : block::group::Everything);
         break;
     }
     case Phase::ClosingForJoin:
         SetBlock(block::group::Everything);
         if (list::Busy()) list::Step();
-        if (++waited > MenuWait || !state.hidden || !search::Available()) {
+        search::Step();
+        if (++waited > MenuWait || !state.hidden || !search::Available() || search::State()!=Status::Ready) {
             Cancel("参加の準備ができませんでした", true);
         } else if (!list::Busy() && TicketClosed(screen) && !menu_open) {
             // 一覧の退場完了後にだけ通信を再確認する。検索の所有を参加処理へ渡す。
@@ -301,6 +362,7 @@ void StepLocked() {
         {
         const bool module_done=list::ReleaseModule(), connection_done=search::CloseConnection();
         const bool timeout=++waited>ReturnWait;
+        cleanup_pending = !module_done || !connection_done;
         if ((LeaseFree(state) || !same || timeout) && SetBlock(0) &&
             (!searched || !search::Busy()) && (!joining || !join::Busy()) &&
             ((module_done && connection_done) || timeout)) Reset();
@@ -329,7 +391,7 @@ menu::Result Run() {
             Tell("通常画面で使ってください",true);
             return menu::Result::Told;
         }
-        if (!LeaseFree(lease::Status()) || search::Busy() || list::Busy() ||
+        if (cleanup_pending || !LeaseFree(lease::Status()) || search::Busy() || list::Busy() ||
             (join_wired && join::Busy())) return menu::Result::Busy;
         if (!search::CanStart()) {
             Tell("通信中または接続できない状態です",true);
@@ -373,7 +435,7 @@ bool Wire() {
     }
     const auto result = core::frame::Global().Add(Step, 120).result;
     const bool ok = result == core::frame::Result::Queued || result == core::frame::Result::Unchanged;
-    if (ok) { Reset(); stopping.Set(false); drained.Set(false); wired.Set(); }
+    if (ok) { Reset(); cleanup_pending=false; stopping.Set(false); drained.Set(false); wired.Set(); }
     else {
         block::Global().Release(input_owner);
         if (join_wired) join::Shutdown();

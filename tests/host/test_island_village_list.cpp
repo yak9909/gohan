@@ -6,6 +6,26 @@
 namespace model=gohan::game::island_village_list::detail;
 namespace shared=gohan::game::island_sessions;
 int main() {
+    // 村の画面管理者と、同時にプロセス表に存在する別個体を区別する。
+    assert(model::CanParentMenu(533,1,0));
+    assert(!model::CanParentMenu(524,1,0));
+    assert(!model::CanParentMenu(533,2,0));
+    assert(!model::CanParentMenu(533,1,1));
+    using model::LoadResult;
+    assert(model::AfterLoad(0,0,0,0)==LoadResult::Waiting);
+    assert(model::AfterLoad(1,0,0,0)==LoadResult::Waiting);
+    assert(model::AfterLoad(2,0,0,0)==LoadResult::Waiting);
+    assert(model::AfterLoad(3,0,0,0)==LoadResult::RelocationError);
+    assert(model::AfterLoad(3,0xB00000,0xB00180,0)==LoadResult::RelocationError);
+    assert(model::AfterLoad(3,0xB00000,0xB00180,0xB02180)==LoadResult::RelocationError);
+    assert(model::AfterLoad(3,0xB00000,0xB00180,0xB00180)==LoadResult::Ready);
+    for (unsigned file=4;file<=6;++file)
+        assert(model::AfterLoad(file,0xB00000,0xB00180,0xB00180)==LoadResult::FileError);
+    for (unsigned open=0;open<5;++open) {
+        assert(model::WaitForNative(true,true,open));
+        assert(model::WaitForNative(true,false,open)==(open!=1));
+        assert(!model::WaitForNative(false,true,open));
+    }
     model::Rows rows;
     std::array<shared::Session,shared::MaxSessions> source{};
     for (unsigned i=0;i<source.size();++i)

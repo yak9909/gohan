@@ -32,7 +32,10 @@ game::BottomScreenSnapshot bottom;
 ui::LeaseStatus lease_state;
 bool wire_search = true, wire_list = true, network = true, station = true, input_ready = true;
 bool connected=true, connect_owned=false, connect_finish=false, connect_error=false;
-bool module_wait=false, module_error=false, module_owned=false;
+bool module_wait=false, module_error=false, module_owned=false, deny_module_release=false;
+list::Failure list_failure=list::Failure::None;
+unsigned prepare_calls=0;
+bool partial_actor=false;
 unsigned net_starts=0, net_closes=0, module_starts=0, module_closes=0;
 game::reaction_exit::State reaction=game::reaction_exit::State::Clear;
 bool native_pending = false, list_busy = false, list_close = false, list_accepting = false, deny_list = false;
@@ -165,17 +168,29 @@ bool CanPrepare() { return list_wired && station; }
 bool Available() { return CanPrepare() && (bottom.room==2 || module_owned); }
 Preparation Prepare() {
     assert(owner && lease_state.hidden && connected && search::State()==search::Status::Ready);
-    if (!CanPrepare()) return Preparation::Error;
+    ++prepare_calls;
+    list_failure=Failure::None;
+    if (!CanPrepare()) { list_failure=Failure::Scene; return Preparation::Error; }
     if (bottom.room!=2 && !module_owned) { ++module_starts; module_owned=true; }
-    if (module_error) return Preparation::Error;
+    if (module_error) { list_failure=Failure::Matching; return Preparation::Error; }
     return module_wait ? Preparation::Waiting : Preparation::Ready;
 }
 bool ReleaseModule() {
-    if (module_owned) { assert(!list_busy); ++module_closes; module_owned=false; }
+    if (module_owned) {
+        assert(!list_busy);
+        if (deny_module_release) return false;
+        ++module_closes; module_owned=false;
+    }
     return true;
 }
+Failure LastFailure() { return list_failure; }
 bool Start(std::span<const island_sessions::Session> rows) {
-    if (deny_list) return false;
+    list_failure=Failure::None;
+    if (deny_list) {
+        list_failure=partial_actor ? Failure::Install : Failure::Profile;
+        if (partial_actor) { list_busy=true; list_close=false; }
+        return false;
+    }
     assert(owner && lease_state.hidden && !list_busy && rows.size() <= copy.size());
     AllBlock(); ++list_starts;
     copied = rows.size();
@@ -361,12 +376,14 @@ int main(int argc, char **argv) {
         assert(run()==menu::Result::Ok); Frame(); assert(!owner);
         reaction=game::reaction_exit::State::Clear; Frame(); Hide(); Frame();
         assert(status==search::Status::Connecting && !list_busy);
+        const auto calls=prepare_calls;
         for (unsigned i=0;i<5;++i) Frame();
-        assert(status==search::Status::Connecting && !module_owned);
+        assert(status==search::Status::Connecting && !module_owned && prepare_calls==calls);
         connect_finish=true; Frame(); assert(status==search::Status::Searching);
-        size=1; SetResults(); Frame(); module_wait=true; Frame(); Frame();
-        assert(module_owned && !list_busy);
-        module_wait=false; Frame(); assert(list_busy);
+        size=1; data[0]={0xabcd1234u, 1, 4, Reception::Open}; SetResults(); Frame(); module_wait=true; Frame(); Frame();
+        assert(module_owned && !list_busy && size==1 && status==search::Status::Ready);
+        const auto searches=search_starts;
+        module_wait=false; Frame(); assert(list_busy && copied==1 && copy[0].id==0xabcd1234u && search_starts==searches);
         list_busy=false; Frame(); FinishCancel();
         assert(!connected && !connect_owned && !module_owned && net_starts==net_closes);
     }
@@ -374,11 +391,52 @@ int main(int argc, char **argv) {
     bottom.room=0; connected=false; connect_finish=false; connect_error=true;
     assert(run()==menu::Result::Ok); Frame(); Hide(); Frame(); Frame(); FinishCancel();
     assert(!connect_owned && !connected && !list_busy);
+    assert(message=="インターネットに接続できませんでした");
     connect_error=false; assert(run()==menu::Result::Ok); Frame(); Hide(); Frame();
     Frame(); input_buttons=block::part::B; Frame(); input_buttons=0; FinishCancel();
     assert(!connect_owned && net_starts==net_closes);
     connected=true; module_error=true; Start(); size=1; SetResults(); Frame(); Frame(); FinishCancel();
     module_error=false; assert(connected && !module_owned && module_starts==module_closes);
+    assert(message=="一覧: 駅の通信準備に失敗");
+#ifdef GOHAN_DEV
+    const auto &failure=features::island_sessions::island_entry_failure;
+    assert(failure.phase==4 && failure.reason==3 && failure.search_state==static_cast<unsigned>(search::Status::Ready) &&
+           failure.list_reason==static_cast<unsigned>(list::Failure::Matching) && failure.rows==1 && failure.room==0 && failure.flags==3);
+#endif
+    // Startが部分生成後失敗しても、純正actorを先に閉じてから借りたモジュールを返す。
+    deny_list=true; partial_actor=true;
+    Start(); size=1; SetResults(); Frame(); Frame();
+    assert(list_busy && owner && module_owned && list_close && message=="一覧: 画面の設定に失敗");
+    Frame(); assert(list_busy && owner && module_owned); AllBlock();
+    list_busy=false; FinishCancel();
+    deny_list=false; partial_actor=false;
+    assert(!owner && !module_owned && connected);
+#ifdef GOHAN_DEV
+    assert(failure.phase==4 && failure.reason==4 && failure.list_reason==static_cast<unsigned>(list::Failure::Install) && failure.flags==7);
+#endif
+    // 読み込み待ちの取消と、返却が遅い時の再実行拒否。入力は有限待ち後に戻る。
+    Start(); size=1; SetResults(); Frame(); module_wait=true; Frame();
+    assert(module_owned && !list_busy);
+    deny_module_release=true;
+    assert(run()==menu::Result::Ok); Frame(); assert(!owner);
+    Restore();
+    for (unsigned i=0;i<181;++i) Frame();
+    NoBlock(); assert(module_owned && run()==menu::Result::Busy);
+    deny_module_release=false; module_wait=false; Frame();
+    assert(!module_owned && module_starts==module_closes);
+    Start(); size=1; SetResults(); Frame(); Frame(); assert(list_busy && owner);
+    list_busy=false; Frame(); FinishCancel();
+#ifdef GOHAN_DEV
+    // 取消、復帰、正常な再実行は直前の失敗証跡を消さない。
+    assert(failure.phase==4 && failure.reason==4 && failure.list_reason==static_cast<unsigned>(list::Failure::Install));
+#endif
+    // Start成功後に異常で純正actorを失った時も、通常取消と区別する。
+    Start(); size=1; SetResults(); Frame(); Frame(); assert(list_busy && owner);
+    list_failure=list::Failure::Actor; list_busy=false; Frame(); FinishCancel();
+    assert(message=="一覧: 画面生成に失敗");
+#ifdef GOHAN_DEV
+    assert(failure.phase==5 && failure.reason==4 && failure.list_reason==static_cast<unsigned>(list::Failure::Actor));
+#endif
     bottom.room=2; search_starts=list_starts=search_steps=list_steps=search_cancels=list_cancels=0;
     // メニューにいる間は通信しない。再実行で予約を取り消す。押しっぱなしも次の操作にならない。
     Menu(true); assert(run() == menu::Result::Ok);
@@ -435,7 +493,7 @@ int main(int argc, char **argv) {
     Start(); size = 1; SetResults(); Frame(); network = false; Frame(); network = true;
     FinishCancel(); assert(list_starts == 2);
     Start(); size = 1; SetResults(); Frame(); deny_list = true; Frame(); deny_list = false;
-    FinishCancel(); assert(list_starts == 2);
+    FinishCancel(); assert(list_starts == 2 && message=="一覧: 画面の種類が違います");
 
     // 取消済み旧ジョブの排出前は、新たな接続を開始しない。
     Start(); native_pending = true; assert(run() == menu::Result::Ok); Frame(); FinishCancel();

@@ -19,6 +19,9 @@ inline constexpr std::uint32_t DictionaryHandleBytes = 64, DictionaryWorkBytes =
 inline constexpr std::uint32_t DictionaryUpperBytes = DictionaryBytes + 6*7 + 3 + 6*DictionaryHandleBytes + 3*DictionaryWorkBytes;
 // 第三配置でも不足する時は上限に4 KiBの余白を残す。辞書の中身・作業欄は変えない。
 inline constexpr std::uint32_t TightDictionaryBytes = (DictionaryUpperBytes + 4096 + 15) & ~15u;
+// さらに不足する場合も、全辞書と作業欄の計算上限から256B以上の余白は残す。
+inline constexpr std::uint32_t LeanDictionaryBytes = (DictionaryUpperBytes + 256 + 15) & ~15u;
+static_assert(LeanDictionaryBytes >= DictionaryUpperBytes + 256 && LeanDictionaryBytes < TightDictionaryBytes);
 static_assert(TightDictionaryBytes >= DictionaryUpperBytes && TightDictionaryBytes < CompactDictionaryBytes &&
               CompactDictionaryBytes < ImageOffset);
 inline constexpr std::uint32_t ContextOffset = ImageOffset + ImageBytes, ContextBytes = 0x100000;
@@ -76,17 +79,10 @@ inline constexpr RegionRequest SplitRequests[] = {
     {ImageOffset, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
     {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
 };
-inline constexpr RegionRequest CompactRequests[] = {
-    {CompactDictionaryBytes, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
-    {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
-};
-inline constexpr RegionRequest TightRequests[] = {
-    {TightDictionaryBytes, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
-    {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
-};
 inline constexpr std::uint32_t ResidentBytes = ImageOffset + ContextBytes + ImageBytes + StackBytes + sizeof(Output);
 inline constexpr std::uint32_t CompactResidentBytes = ResidentBytes - ImageOffset + CompactDictionaryBytes;
 inline constexpr std::uint32_t TightResidentBytes = ResidentBytes - ImageOffset + TightDictionaryBytes;
+inline constexpr std::uint32_t LeanResidentBytes = ResidentBytes - ImageOffset + LeanDictionaryBytes;
 struct Allocator {
     void *context;
     Region (*allocate)(void *, std::uint32_t bytes, std::uint32_t alignment);
@@ -101,21 +97,22 @@ class Storage {
     bool Acquire(const Allocator &allocator) {
         if (used_) return false;
         peak_ = 0;
-        return AcquireLayout(allocator, Layout::Combined) == Allocation::Ok;
+        return AcquireLayout(allocator, false, ImageOffset) == Allocation::Ok;
     }
     // 通常4領域、同容量の5領域、辞書の余白だけを段階的に減らした5領域の順。
     // 容量不足以外の異常では再試行しない。各失敗で全領域を返してから次を確保する。
     bool AcquireForInput(const Allocator &allocator) {
         if (used_) return false;
         peak_ = 0;
-        auto result = AcquireLayout(allocator, Layout::Combined);
-        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Split);
-        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Compact);
-        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Tight);
+        auto result = AcquireLayout(allocator, false, ImageOffset);
+        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, true, ImageOffset);
+        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, true, CompactDictionaryBytes);
+        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, true, TightDictionaryBytes);
+        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, true, LeanDictionaryBytes);
         return result == Allocation::Ok;
     }
     void Release(const Allocator &allocator) {
-        const auto requests = Requests(layout_);
+        const auto requests = Requests(split_);
         for (std::size_t i = requests.size(); i; --i) {
             auto &region = arena_.*requests[i - 1].member;
             if (region.bytes) allocator.release(allocator.context, region);
@@ -123,43 +120,41 @@ class Storage {
         }
         arena_.stack = {};
         used_ = 0;
-        layout_ = Layout::Combined;
+        split_ = false;
         arena_.dictionary_capacity = ImageOffset;
     }
     Arena View() const { return arena_; }
     std::uint32_t Used() const { return used_; }
     std::uint32_t Peak() const { return peak_; }
-    unsigned Blocks() const { return used_ ? (layout_ == Layout::Combined ? 4u : 5u) : 0u; }
+    unsigned Blocks() const { return used_ ? (split_ ? 5u : 4u) : 0u; }
   private:
     enum class Allocation { Ok, NoSpace, Invalid };
-    enum class Layout { Combined, Split, Compact, Tight };
-    static std::span<const RegionRequest> Requests(Layout layout) {
-        if (layout == Layout::Tight) return TightRequests;
-        if (layout == Layout::Compact) return CompactRequests;
-        if (layout == Layout::Split) return SplitRequests;
+    // 分離配置は辞書の容量だけが異なる。割当順・解放順は共通。
+    static std::span<const RegionRequest> Requests(bool split) {
+        if (split) return SplitRequests;
         return RegionRequests;
     }
-    Allocation AcquireLayout(const Allocator &allocator, Layout layout) {
-        layout_ = layout;
-        arena_.dictionary_capacity = layout == Layout::Tight ? TightDictionaryBytes :
-            layout == Layout::Compact ? CompactDictionaryBytes : ImageOffset;
-        for (const auto &request : Requests(layout)) {
+    Allocation AcquireLayout(const Allocator &allocator, bool split, std::uint32_t dictionary_bytes) {
+        split_ = split;
+        arena_.dictionary_capacity = dictionary_bytes;
+        for (const auto &request : Requests(split)) {
             auto &region = arena_.*request.member;
-            region = allocator.allocate(allocator.context, request.bytes, request.alignment);
+            const auto bytes = request.member == &Arena::dictionary ? dictionary_bytes : request.bytes;
+            region = allocator.allocate(allocator.context, bytes, request.alignment);
             if (!region.bytes) { Release(allocator); return Allocation::NoSpace; }
-            used_ += request.bytes;
+            used_ += bytes;
             if (used_ > peak_) peak_ = used_;
             if (!region.address || (region.address & (request.alignment - 1)) ||
                 (reinterpret_cast<std::uintptr_t>(region.bytes) & (request.alignment - 1)) ||
-                region.address > UINT32_MAX - request.bytes) { Release(allocator); return Allocation::Invalid; }
+                region.address > UINT32_MAX - bytes) { Release(allocator); return Allocation::Invalid; }
         }
         // 通常配置は細かい空き（CTRPFの予約跡など）を分断しない。失敗した時だけ独立したスタックを使う。
-        if (layout == Layout::Combined) arena_.stack = {arena_.context.bytes + ContextBytes, arena_.context.address + ContextBytes};
+        if (!split) arena_.stack = {arena_.context.bytes + ContextBytes, arena_.context.address + ContextBytes};
         return Allocation::Ok;
     }
     Arena arena_{};
     std::uint32_t used_ = 0, peak_ = 0;
-    Layout layout_ = Layout::Combined;
+    bool split_ = false;
 };
 struct Usage {
     std::uint32_t dictionary_bytes = 0, stack_peak_bytes = 0;

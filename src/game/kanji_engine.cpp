@@ -18,7 +18,7 @@ constexpr std::uint32_t StackGuardBytes = 0x1000;
 constexpr std::uint32_t HandleBytes = DictionaryHandleBytes, WorkBytes = DictionaryWorkBytes;
 // 元の6ファイルは辞書内の非重複範囲。4B前置+3Bまでの整列と最終整列、
 // 最大6個の見出し、3個の作業欄を全部加えた上限を保持する。
-static_assert(TightDictionaryBytes >= DictionaryBytes + 6 * 7 + 3 + 6 * HandleBytes + 3 * WorkBytes);
+static_assert(LeanDictionaryBytes >= DictionaryBytes + 6 * 7 + 3 + 6 * HandleBytes + 3 * WorkBytes);
 constexpr std::uint32_t FullDictionary = 0x50000;
 // 文脈の中の、辞書の表の位置と、日本語の辞書を使う旗。
 constexpr std::uint32_t DictionarySet = 236, DictionaryEntry = 36, RuleDictionaries = 720, ReadyFlag = 2476;

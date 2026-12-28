@@ -1,4 +1,5 @@
 #include "game/island_village_list.hpp"
+#include "game/island_matching.hpp"
 #include "game/island_village_list_model.hpp"
 #include "core/crc32.hpp"
 #include "core/input_block.hpp"
@@ -14,16 +15,26 @@
 #include <cstring>
 
 namespace gohan::game::island_village_list {
+#ifdef GOHAN_DEV
+// 失敗したフレームでだけ記録し、返却時には上書きしない。
+// globals: import, MatchingListの2ポインタ, StageHeap, menu manager,
+// head, tail, menu state/idを含む語, flags。ro/fileは下のCapture欄を参照。
+struct ListDebug {
+    unsigned reason, globals[9], roManager, node, parent, actor;
+    unsigned ro[3], file[3], actorInit, listInit, profile, heapFree, heapLargest, heapKind;
+};
+[[gnu::used]] ListDebug list_debug{};
+#endif
 namespace {
 using namespace generated;
 using detail::Identity;
+namespace matching = island_matching;
 using Address = std::uintptr_t;
 constexpr unsigned Station = 2, Menu = 0x77, Profile = 595;
 constexpr Address StationImport = 0x001504F8, Unloaded = 0x007B1428;
-constexpr Address Request = Menu_RequestOpen_addr, OpenProfile = 0x00528C60;
-constexpr Address Allocator = 0x00569170, CurrentHeap = 0x0096F350, SetHeap = 0x0012CD44;
+constexpr Address Request = Menu_RequestOpen_addr, OpenProfile = 0x00528C60, PollOpen = 0x006D10A8;
 constexpr Address CanPoll = 0x005CDAE4, MenuId = 0x00949D1F, SelectedResult = 0x00949D58;
-constexpr Address MenuProfiles = 0x009863E4, NetObject = 0x0094D63C;
+constexpr Address MenuProfiles = 0x009863E4, MenuTail = 0x00986504;
 constexpr Address Scene = 0x0094A3D8, RoomRequest = 0x0094A3D0, NextRoom = 0x0095133B;
 constexpr Address RoManager = 0x0094B698, DllHeap = 0x0094CCB4, SafeString = 0x008FEC00, RoTable = 0x008F3074;
 constexpr Address RegisterModule = 0x006A388C, CreateModules = 0x006A459C,
@@ -53,8 +64,8 @@ constexpr unsigned ActorCalcAt = 0x22C8, FillAt = 0x9D00, WaitAt = 0xA14, NoWait
 constexpr unsigned SetStateAt = 0x6D78, LeaveAt = 0xD24, Descriptor = 0xB5C;
 
 constexpr CodeCheck StaticChecks[] = {
-    {Request,32,0xC172B928}, {OpenProfile,32,0x791DA831}, {SetHeap,32,0x6121285D},
-    {Allocator,32,0x27DEF9D4}, {CanPoll,32,0x1F7B5F5D},
+    {Request,32,0xC172B928}, {OpenProfile,32,0x791DA831}, {PollOpen,32,0x2125EF78},
+    {CanPoll,32,0x1F7B5F5D},
     {ButtonActionControl_IsDecided_addr,32,0xA618B24B}, {Actor_RequestDestroy_addr,32,0x10F29CAE},
     {ButtonCount,32,0x4425F2C6}, {ButtonText,32,0x2D79A8AC}, {ButtonKeys,32,0x22066718},
     {ButtonAttach,32,0x9D49DA41}, {ButtonSound,32,0x45758E96}, {ButtonShow,32,0x00790117},
@@ -94,12 +105,12 @@ struct SessionState {
     std::uint8_t oldResult = 0;
     unsigned frames = 0;
     bool cancel = false, closing = false, requested = false;
-    bool installed = false, failed = false, accepting = false, destroyRequested = false, bHeld = false;
+    bool installed = false, failed = false, accepting = false, destroyRequested = false, bHeld = false, unknownActor = false;
 };
 SessionState state;
 detail::Confirmation confirmed;
 struct ModuleLoan {
-    Address manager=0, node=0, scene=0;
+    Address manager=0, node=0, scene=0, heap=0;
     std::uint8_t room=0;
     bool releasing=false;
 };
@@ -107,6 +118,8 @@ ModuleLoan module_loan;
 std::array<Address, ActorSlots + 2> actorCopy{};
 std::array<Address, ListSlots + 2> listCopy{};
 core::Signal ready, stopping;
+Failure failure=Failure::None;
+
 core::ActivityCount callbacks;
 struct CallbackScope { CallbackScope(){callbacks.Enter();} ~CallbackScope(){callbacks.Leave();} };
 
@@ -134,6 +147,42 @@ template<class T> bool Write(Address address, const T &value) {
     return true;
 }
 bool Writable(Address at, std::size_t bytes) { return Area(at,bytes,MEMPERM_READ|MEMPERM_WRITE); }
+#ifdef GOHAN_DEV
+// 読み取りを共通化。32bit語で採取し、デバッガで個別のバイトを確認できる。
+[[gnu::noinline]] void Capture(Address base,const unsigned *offsets,unsigned *dest,unsigned count) {
+    for (unsigned i=0;i<count;++i) dest[i]=Read<unsigned>(base+offsets[i]);
+}
+void DebugHeap(unsigned kind,unsigned free,unsigned largest) {
+    list_debug.heapKind=kind; list_debug.heapFree=free; list_debug.heapLargest=largest;
+}
+#endif
+bool Fail(Failure f) {
+    failure=f;
+#ifdef GOHAN_DEV
+    constexpr unsigned globals[]={StationImport,0x0094D63C,0x0094D640,g_ParentHeap_addr,
+        g_BsMenuMgr_addr,g_MenuScreenListHead_addr,MenuTail,MenuId-3,vc_MENU_FLAGS_addr};
+    constexpr unsigned ro[]={24,3048,3620}, file[]={280,232,288};
+    list_debug.reason=unsigned(f);
+    list_debug.roManager=Read<Address>(RoManager); list_debug.node=module_loan.node;
+    Capture(0,globals,list_debug.globals,9);
+    Capture(list_debug.roManager,ro,list_debug.ro,3);
+    Capture(list_debug.node,file,list_debug.file,3);
+    if (f==Failure::Matching) {
+        auto *heap=reinterpret_cast<SeadExpHeapPrefix *>(list_debug.globals[3]);
+        DebugHeap(4,0,0);
+        if (Area(reinterpret_cast<Address>(heap),sizeof(SeadExpHeapPrefix),MEMPERM_READ) &&
+            reinterpret_cast<Address>(heap->vptr)==vtbl_sead_ExpHeap_addr) {
+            DebugHeap(4,CALL(sead_ExpHeap_getFreeSize)(heap),CALL(sead_ExpHeap_getMaxAllocatableSize)(heap,4));
+        }
+    }
+    list_debug.profile=Read<std::uint16_t>(MenuProfiles+2*Menu);
+    list_debug.actor=state.owner.actor;
+    list_debug.actorInit=Read<unsigned>(state.owner.actor+76);
+    list_debug.listInit=Read<unsigned>(state.owner.actor+ListOffset+SetupAt);
+#endif
+    return false;
+}
+Preparation PrepFail(Failure f) { Fail(f); return Preparation::Error; }
 
 Address Module(bool verify) {
     const Address slot = Read<Address>(StationImport);
@@ -172,24 +221,28 @@ bool IsStationNode(Address node) {
 // 純正の10個のpoolにある実体からだけ探す。リンク・件数が異常なら追加しない。
 bool FindStation(Address manager, Address &node) {
     auto link=Read<Address>(manager+20);
+    Address next=manager+16;
     const auto count=Read<unsigned>(manager+24);
     node=0;
     for (unsigned i=0;i<count;++i) {
-        if (link<292 || !PoolNode(manager,link-292) || Read<Address>(link-292)!=RoTable) return false;
+        if (link<292 || !PoolNode(manager,link-292) || Read<Address>(link-292)!=RoTable ||
+            Read<Address>(link)!=next) return false;
         auto candidate=link-292;
         if (IsStationNode(candidate)) {
             if (node) return false;
             node=candidate;
         }
         if (Read<std::uint8_t>(candidate+288)!=2 && candidate!=module_loan.node) return false;
+        next=link;
         link=Read<Address>(link+4);
     }
-    return link==manager+16;
+    return link==manager+16 && Read<Address>(manager+16)==next;
 }
 bool LoanIdentity() {
     const auto manager=module_loan.manager, node=module_loan.node;
     return node && Read<Address>(RoManager)==manager && Writable(manager,3624) &&
-        Read<Address>(Scene)==module_loan.scene && Read<std::uint8_t>(g_CurrentRoomId_addr)==module_loan.room &&
+        Read<Address>(Scene)==module_loan.scene && Read<Address>(DllHeap)==module_loan.heap &&
+        Read<std::uint8_t>(g_CurrentRoomId_addr)==module_loan.room &&
         PoolNode(manager,node) && IsStationNode(node);
 }
 bool SameLoan() {
@@ -202,37 +255,72 @@ bool ModuleRoom() {
     if (!Area(reinterpret_cast<Address>(heap),sizeof(SeadExpHeapPrefix),MEMPERM_READ) ||
         reinterpret_cast<Address>(heap->vptr)!=vtbl_sead_ExpHeap_addr) return false;
     // CRO本体 0x15000、データとBSS 0x260、整列と管理用の余裕。
-    return CALL(sead_ExpHeap_getFreeSize)(heap)>=0x18000 &&
-        CALL(sead_ExpHeap_getMaxAllocatableSize)(heap,4096)>=0x15000;
+    const auto free=CALL(sead_ExpHeap_getFreeSize)(heap), largest=CALL(sead_ExpHeap_getMaxAllocatableSize)(heap,4096);
+#ifdef GOHAN_DEV
+    DebugHeap(3,free,largest);
+#endif
+    return free>=0x18000 && largest>=0x15000;
 }
 bool RequestModule() {
     const auto mgr=RoMgr();
     Address found=0;
     const auto pending=Read<Address>(mgr+3052);
-    if (!mgr || Read<unsigned>(mgr+24)>=10 || !PoolNode(mgr,Read<Address>(mgr+28)) ||
+    if (!mgr || Read<unsigned>(mgr+24)>=10 || Read<unsigned>(mgr+36)!=10 ||
+        Read<unsigned>(mgr+3060)!=10 || !PoolNode(mgr,Read<Address>(mgr+28)) ||
         pending<mgr+3064 || pending>=mgr+3064+520 || (pending-mgr-3064)%52 ||
-        !FindStation(mgr,found) || found || !ModuleRoom()) return false;
+        !FindStation(mgr,found) || found) return Fail(Failure::Registry);
+    if (!ModuleRoom()) return Fail(Failure::Heap);
     const Address name[]={SafeString,reinterpret_cast<Address>("Station")};
-    if (!reinterpret_cast<bool (*)(Address,const Address *)>(RegisterModule)(mgr,name)) return false;
+    if (!reinterpret_cast<bool (*)(Address,const Address *)>(RegisterModule)(mgr,name)) return Fail(Failure::Registry);
     reinterpret_cast<void (*)(Address)>(CreateModules)(mgr);
     // 新しいノードだけ state1。FindStation は通常の読み込み済みだけを通すため、
     // 追加先の純正先頭を照合し、所有を設定してから一覧全体を再確認する。
     const auto head=Read<Address>(mgr+16);
     if (head<292 || !PoolNode(mgr,head-292) || !IsStationNode(head-292) ||
-        Read<std::uint8_t>(head-292+288)!=1) return false;
-    module_loan={mgr,head-292,Read<Address>(Scene),Read<std::uint8_t>(g_CurrentRoomId_addr)};
-    return SameLoan();
+        Read<std::uint8_t>(head-292+288)!=1) return Fail(Failure::Registry);
+    module_loan={mgr,head-292,Read<Address>(Scene),Read<Address>(DllHeap),Read<std::uint8_t>(g_CurrentRoomId_addr)};
+    return SameLoan() || Fail(Failure::Registry);
 }
-Identity Actor(Address self) {
+Identity Process(Address self, unsigned expected=0) {
     std::uint32_t serial = 0;
     std::uint16_t profile = 0;
     const Address mgr = Read<Address>(g_BaseMgr_addr);
     if (!self || !memory::IsHeapPointer(self) || !mgr || !Load(self+4,serial) ||
-        !Load(self+12,profile) || profile != Profile ||
+        !Load(self+12,profile) || (expected && profile != expected) ||
         Read<Address>(mgr + detail::ProcessSlot(serial)*20) != self) return {};
     return {self,serial};
 }
+Identity Actor(Address self) { return Process(self,Profile); }
 bool Owned() { return detail::Same(state.owner,Actor(state.owner.actor)); }
+// 純正PollOpenは画面一覧の末尾があればそのactor、なければメニュー管理者
+// を親にする。この機能は一覧が空のときだけ開く。
+Address ProfileParent() {
+    const auto parent=Manager();
+#ifdef GOHAN_DEV
+    list_debug.parent=parent;
+#endif
+    std::uint8_t phase, destroying;
+    std::uint16_t profile;
+    return Process(parent).actor && Load(parent+12,profile) &&
+        Load(parent+14,phase) && Load(parent+15,destroying) &&
+        detail::CanParentMenu(profile,phase,destroying) ? parent : 0;
+}
+// OpenById は生成済みでも破棄予約があると0を返す。要求前に同profileが
+// 存在しないことを確認し、失敗時も自分の生成した個体の寿命を見届ける。
+bool FindProfile(Address &found) {
+    const auto m=Read<Address>(g_BaseMgr_addr);
+    found=0;
+    if (!Area(m,1024*20,MEMPERM_READ)) return false;
+    for (unsigned i=0;i<1024;++i) {
+        Address self;
+        std::memcpy(&self,reinterpret_cast<const void *>(m+i*20),sizeof(self));
+        if (self && Actor(self).actor) {
+            if (found && found!=self) { found=0; return false; }
+            found=self;
+        }
+    }
+    return true;
+}
 bool IsOpenRequest() {
     return Read<std::uint8_t>(MenuId) == Menu && Read<std::uint8_t>(g_MenuOpenState_addr) == 2;
 }
@@ -263,6 +351,7 @@ void ClearResult() {
     Write(state.owner.actor+ResultIndex,std::int32_t(-1));
 }
 bool Destroy(bool stopped) {
+    if (!stopped && !stopping.Get() && !state.cancel && failure==Failure::None) Fail(Failure::Install);
     confirmed.Clear(); state.pending.Clear(); state.ticket.Invalidate();
     if (!Owned()) { state.installed=false; return true; }
     const auto self=state.owner.actor;
@@ -284,27 +373,33 @@ bool Destroy(bool stopped) {
     state.closing=true;
     return RestoreTables();
 }
-bool NativeGone() {
-    Address head=0;
-    std::uint8_t open=0,menu=0;
-    return SameScene() && Load(g_MenuScreenListHead_addr,head) && !head &&
-        Load(g_MenuOpenState_addr,open) && open==1 && Load(MenuId,menu) && menu==Menu;
+enum class NativeScreen { Other, Pending, Gone };
+NativeScreen ScreenState() {
+    if (Manager()!=state.manager || Read<Address>(Scene)!=state.scene) return NativeScreen::Other;
+    Address head,tail;
+    std::uint8_t open,menu;
+    if (state.unknownActor || !Load(g_MenuScreenListHead_addr,head) || !Load(MenuTail,tail) ||
+        !Load(g_MenuOpenState_addr,open) || !Load(MenuId,menu)) return NativeScreen::Pending;
+    if (menu!=Menu) return NativeScreen::Other;
+    return detail::WaitForNative(true,head||tail,open) ? NativeScreen::Pending : NativeScreen::Gone;
 }
-void Finish() {
-    if (!RestoreTables()) return;
+bool Finish() {
+    const auto screen=ScreenState();
+    if (screen==NativeScreen::Pending || !RestoreTables()) return false;
     // 自分の要求の取り消しだけを戻し、別の画面の結果は変えない。
-    if (NativeGone()) {
+    if (screen==NativeScreen::Gone && SameScene()) {
         const auto result = Read<std::uint8_t>(g_MenuInputResult_addr);
         if (result == 0 || result == 2) {
             island_sessions::Session selected;
             // 一覧が完全に戻り、通常の村訪問の決定値が出ていないことも確かめる。
-            if (detail::ConfirmRetired(!Owned(),true,state.closing,state.cancel,state.failed,stopping.Get(),
+            if (detail::ConfirmRetired(true,true,state.closing,state.cancel,state.failed,stopping.Get(),
                                        result,Read<std::uint32_t>(SelectedResult)) && state.pending.Take(selected)) confirmed.Publish(selected);
             Write(g_MenuInputResult_addr,state.oldResult);
             if (Read<std::uint32_t>(SelectedResult) == 0xFFFFFFFFu) Write(SelectedResult,state.oldSelection);
         }
     }
     state={};
+    return true;
 }
 bool TextRecord(Address address, unsigned cap) {
     // 構築済みのWordPtrが自己的な末尾配列を参照していることを確かめる。
@@ -487,13 +582,19 @@ bool StepTicket(Address self, const InputSnapshot &snapshot, bool freshB) {
     }
     return false;
 }
+bool MustDestroy() {
+    if (stopping.Get()) return true;
+    const auto f=state.failed?Failure::Install:!SameScene()?Failure::Scene:
+        !matching::Available()?Failure::Matching:Failure::None;
+    if (f==Failure::None) return false;
+    if (!state.cancel && failure==Failure::None) Fail(f);
+    return true;
+}
 int Calc(void *object) {
     CallbackScope scope;
     const Address self = reinterpret_cast<Address>(object);
     if (!TablesLive() || self != state.owner.actor) return 2;
-    if (stopping.Get() || state.failed || !SameScene()) {
-        Destroy(false); return 2;
-    }
+    if (MustDestroy()) { Destroy(false); return 2; }
     const auto local = state.module;
     const bool wait = Read<Address>(self+MainState) == local+WaitAt && !Read<std::uint32_t>(self+MainAdjust);
     // 純正の閲覧待ちは「選択→村詳細」「更新→ネット検索」を行う。この個体だけその
@@ -557,34 +658,25 @@ bool Install(Address self) {
     if (Write(list,ListTable()) && Write(self,ActorTable())) return true;
     RestoreTables(); return false;
 }
-Address ProfileOpen() {
-    const Address alloc=reinterpret_cast<Address (*)()>(Allocator)();
-    const Address heap=Read<Address>(alloc+4), mgr=Read<Address>(CurrentHeap);
-    if (!heap || !mgr || !Area(heap,4,MEMPERM_READ)) return 0;
-    // 通常の Menu_PollOpen と同じく画面のヒープを選んでから、同じ画面番号の生成を要求。
-    // 直接戻り値を受け、他の画面または既に稼働した個体を取り違えない。
-    auto change=reinterpret_cast<Address (*)(Address,Address)>(SetHeap);
-    const Address saved=change(mgr,heap);
-    if (!IsOpenRequest() || !Write(g_MenuOpenState_addr,std::uint8_t(3))) {
-        if (saved!=1) change(mgr,saved);
-        return 0;
-    }
-    const auto instance=reinterpret_cast<Address (*)(unsigned,Address,unsigned,unsigned)>(OpenProfile)(Profile,0,Menu,0);
-    if (saved!=1) change(mgr,saved);
-    if (!instance && Read<std::uint8_t>(g_MenuOpenState_addr)==3) Write(g_MenuOpenState_addr,std::uint8_t(1));
-    return instance;
+bool HeapRoom(heap::Kind kind, unsigned total, unsigned contiguous, int alignment=4) {
+    const auto room=heap::Measure(kind,alignment);
+#ifdef GOHAN_DEV
+    DebugHeap(unsigned(kind),room.free_bytes,room.contiguous_bytes);
+#endif
+    return room.Allows(total,contiguous);
 }
 bool RoomReady() {
-    return RoomStable() && Read<Address>(NetObject) && Module(true) &&
+    return RoomStable() && Module(true) && matching::Available() &&
         Read<std::uint16_t>(MenuProfiles+2*Menu)==Profile;
 }
 } // namespace
 
 bool Wire() {
-    ready.Set(VerifyNative(StaticChecks));
+    ready.Set(VerifyNative(StaticChecks) && matching::Wire());
     stopping.Set(false);
     return ready.Get();
 }
+Failure LastFailure() { return failure; }
 bool Available() {
     return ready.Get() && !stopping.Get() && RoomReady();
 }
@@ -592,26 +684,40 @@ bool CanPrepare() {
     return ready.Get() && !stopping.Get() && !module_loan.releasing && RoomStable();
 }
 Preparation Prepare() {
-    if (!CanPrepare()) return Preparation::Error;
-    if (module_loan.node && !SameLoan()) return Preparation::Error;
-    // 駅でロード済みの純正moduleは借りるだけ。既存のmoduleに解放要求は出さない。
-    if (!module_loan.node) {
-        if (Available()) return Preparation::Ready;
-        if (Module(false) || Read<std::uint8_t>(g_CurrentRoomId_addr)==Station || !RequestModule())
-            return Preparation::Error;
+    failure=Failure::None;
+    if (!CanPrepare()) return PrepFail(Failure::Scene);
+    if (module_loan.node && !SameLoan()) return PrepFail(Failure::Registry);
+    // 既に純正ロード済みなら借用だけ。MatchingList の準備とは区別する。
+    if (!module_loan.node && !Module(false)) {
+        if (Read<std::uint8_t>(g_CurrentRoomId_addr)==Station) return PrepFail(Failure::Relocation);
+        if (!RequestModule()) return Preparation::Error;
     }
-    const auto node=module_loan.node;
-    if (Read<std::uint8_t>(node+232)==6) return Preparation::Error;
-    const Address name[]={SafeString,reinterpret_cast<Address>("ModuleStation.cro")};
-    // 純正非同期FileResはパスを個体のバッファにコピーするためpluginのポインタは残らない。
-    if (!reinterpret_cast<bool (*)(Address,const Address *,Address,unsigned)>(LoadModule)(
-            node,name,Read<Address>(DllHeap),4096)) return Preparation::Waiting;
-    if (!Write(node+288,std::uint8_t(2))) return Preparation::Error;
-    return Available() && Read<Address>(node+280) ? Preparation::Ready : Preparation::Error;
+    if (module_loan.node) {
+        const auto node=module_loan.node;
+        auto file=Read<std::uint8_t>(node+232);
+        if (file==6) return PrepFail(Failure::Load);
+        if (Read<std::uint8_t>(node+288)!=2) {
+            const Address name[]={SafeString,reinterpret_cast<Address>("ModuleStation.cro")};
+            // 非同期FileResはpathを個体内へコピーする。完了通知には失敗も含まれる。
+            if (!reinterpret_cast<bool (*)(Address,const Address *,Address,unsigned)>(LoadModule)(
+                    node,name,module_loan.heap,4096)) return Preparation::Waiting;
+            file=Read<std::uint8_t>(node+232);
+        }
+        core::AcquireFence();
+        const auto header=Read<Address>(node+280);
+        const auto status=detail::AfterLoad(file,header,Read<Address>(header+0xB0),Module(false));
+        if (status==detail::LoadResult::FileError) return PrepFail(Failure::Load);
+        if (status==detail::LoadResult::RelocationError) return PrepFail(Failure::Relocation);
+        if (status!=detail::LoadResult::Ready || !Write(node+288,std::uint8_t(2))) return PrepFail(Failure::Load);
+    }
+    if (!Module(true)) return PrepFail(Failure::Relocation);
+    if (Read<std::uint16_t>(MenuProfiles+2*Menu)!=Profile) return PrepFail(Failure::Profile);
+    if (!matching::Prepare() || !matching::Available()) return PrepFail(Failure::Matching);
+    return Preparation::Ready;
 }
 bool ReleaseModule() {
+    if (Busy() || !matching::Release()) return false;
     if (!module_loan.node) return true;
-    if (Busy()) return false;
     module_loan.releasing=true;
     // 実際の場面/読み込み段階の交代は純正DLL管理が引き取る。要求が一瞬出ただけで
     // 同じ場面が続く時は所有を捨てず、触れる状態になるまで保留する。
@@ -632,53 +738,78 @@ bool ReleaseModule() {
     return true;
 }
 bool Start(std::span<const island_sessions::Session> sessions) {
-    if (Busy() || !Available() || Read<std::uint8_t>(g_MenuOpenState_addr)!=1 ||
-        Read<Address>(g_MenuScreenListHead_addr) ||
-        !(Read<std::uint32_t>(vc_MENU_FLAGS_addr)&MenuFlags_MapOutDone) ||
-        reinterpret_cast<bool (*)()>(CanPoll)() ||
-        !heap::Measure(heap::Kind::Layout).Allows(0x50000,0x8000) ||
-        !heap::Measure(heap::Kind::Resource,0x80).Allows(0x28000,0x18000) ||
-        !heap::Measure(heap::Kind::Command,0x80).Allows(0x50000,0x20000) ||
-        !state.rows.Set(sessions)) return false;
-    state.module=Module(true); state.manager=Manager(); state.scene=Read<Address>(Scene);
+    failure=Failure::None;
+    if (!ready.Get() || stopping.Get() || !RoomStable()) return Fail(Failure::Scene);
+    if (!matching::Available()) return Fail(Failure::Matching);
+    if (Busy() || Read<std::uint8_t>(g_MenuOpenState_addr)!=1 || Read<Address>(g_MenuScreenListHead_addr) ||
+        Read<Address>(MenuTail) || !(Read<std::uint32_t>(vc_MENU_FLAGS_addr)&MenuFlags_MapOutDone) ||
+        reinterpret_cast<bool (*)()>(CanPoll)()) return Fail(Failure::Screen);
+    if (!HeapRoom(heap::Kind::Layout,0x50000,0x8000) ||
+        !HeapRoom(heap::Kind::Resource,0x28000,0x18000,0x80) ||
+        !HeapRoom(heap::Kind::Command,0x50000,0x20000,0x80)) return Fail(Failure::Heap);
+    Address previous=0;
+    const auto parent=ProfileParent(), module=Module(true);
+    if (!module) return Fail(Failure::Relocation);
+    if (!parent || Read<std::uint16_t>(MenuProfiles+2*Menu)!=Profile) return Fail(Failure::Profile);
+    if (!FindProfile(previous) || previous || !state.rows.Set(sessions)) return Fail(Failure::Actor);
+    state.module=module; state.manager=Manager(); state.scene=Read<Address>(Scene);
     state.room=Read<std::uint8_t>(g_CurrentRoomId_addr);
     state.oldResult=Read<std::uint8_t>(g_MenuInputResult_addr);
     state.oldSelection=Read<std::uint32_t>(SelectedResult);
     confirmed.Clear();
     state.bHeld=(ReadInputSnapshot().buttons & input::B) != 0;
-    if (!state.module || !reinterpret_cast<Menu_RequestOpen_t>(Request)(Menu,0)) { state={}; return false; }
+    if (!reinterpret_cast<Menu_RequestOpen_t>(Request)(Menu,0)) { state={}; return Fail(Failure::Request); }
     state.requested=true;
     Write(g_MenuInputResult_addr,std::uint8_t(2));
-    auto self=ProfileOpen();
-    if (!self) {
-        // 生成が途中で断られたとき、リスト中の当該個体が残っていれば破棄要求。
-        const auto head=Read<Address>(g_MenuScreenListHead_addr);
-        if (head && Read<std::uint8_t>(MenuId)==Menu) {
-            const auto candidate=Read<Address>(head+12);
-            if (Actor(candidate).actor && Read<std::uint8_t>(candidate+36)==Menu &&
-                Read<Address>(candidate)==Read<Address>(state.module+ActorTableAt)) self=candidate;
-        }
+    // 純正の生成入口をそのまま実行する。親・UI heap・生成状態を純正が扱う。
+    // この同期呼出でCreatePrepareが画面一覧へattachするので、次のCreate/Calcより先に捕捉する。
+    if (IsOpenRequest() && !Read<Address>(MenuTail))
+        reinterpret_cast<void (*)(Address)>(PollOpen)(parent);
+    const auto head=Read<Address>(g_MenuScreenListHead_addr);
+    auto self=head?Read<Address>(head+12):0;
+    if (!Actor(self).actor) {
+        // 途中で破棄予約が立ちattachしなかった場合でも、事前に存在しなかった
+        // 同profileを探し、純正の破棄完了まで貸出を保持する。
+        state.unknownActor=!FindProfile(self);
     }
     state.owner=Actor(self);
-    if (!state.owner.actor || !Install(self)) {
+    const bool created=state.owner.actor && !Read<std::uint8_t>(self+15);
+    if (!created || !Install(self)) {
+        Fail(!created?Failure::Profile:Failure::Install);
+        state.failed=true;
         if (state.owner.actor) Destroy(false);
         if (IsOpenRequest()) Write(g_MenuOpenState_addr,std::uint8_t(1));
-        if (!state.owner.actor) { Finish(); return false; }
-        return true; // 生成された個体の退場を見届けてから貸出を返す
+        if (!Owned()) Finish();
+        return false;
     }
     return true;
 }
 void Step() {
     if (!Busy()) return;
     if (!Owned()) {
-        // プロセス一覧と画面一覧の破棄時刻が異なる場合、元の画面要求が戻るまで短く待つ。
-        if (state.pending.valid && !state.cancel && !stopping.Get() && SameScene() && !NativeGone() && ++state.frames<=180) return;
-        Finish(); return;
+        if (state.unknownActor && Manager()==state.manager && Read<Address>(Scene)==state.scene) {
+            Address found=0;
+            if (!FindProfile(found)) return;
+            state.unknownActor=false;
+            state.owner=Actor(found);
+            if (state.owner.actor) { Destroy(false); return; }
+        }
+        if (!state.cancel && !state.closing && !stopping.Get() && failure==Failure::None) Fail(Failure::Actor);
+        // 成功・取消・生成途中失敗の全部で画面一覧の退場も見届ける。
+        // 退場が遅いときは確定だけ破棄し、純正資源はまだ返却しない。
+        if (!Finish() && state.frames<=180 && ++state.frames>180) {
+            state.pending.Clear();
+            if (!state.cancel && failure==Failure::None) Fail(Failure::Actor);
+        }
+        return;
     }
-    if (stopping.Get() || !SameScene() || state.failed) { Destroy(false); return; }
+    if (MustDestroy()) { Destroy(false); return; }
     if (!state.installed) return;
     if (state.accepting) state.frames=0;
-    else if (++state.frames>600) Destroy(false); // 資源準備や退場が止まったときだけ、安全側へ
+    else if (++state.frames>600) {
+        if (!state.cancel && failure==Failure::None) Fail(Failure::Actor);
+        Destroy(false);
+    } // 資源準備や退場が止まったときだけ、安全側へ
 }
 bool Busy() { return state.requested; }
 bool AcceptingInput() { return Busy() && state.accepting && !state.closing && !stopping.Get(); }

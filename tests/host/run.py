@@ -343,10 +343,15 @@ def main() -> int:
     run(['tests/host/test_island_search.cpp'], 'test_island_search')
     run(['tests/host/test_island_join.cpp'], 'test_island_join')
     run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')
+    run(['tests/host/test_island_matching.cpp'], 'test_island_matching')
     island_entry = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
          'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry', ('src', 'build/host/gen-sample'))
     for mode in ((), ('shutdown',), ('stalled',), ('joining',)):
         executions.append([str(island_entry), *mode])
+    island_entry_dev = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
+         'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry_dev',
+         ('src', 'build/host/gen-sample'), defines=('-DGOHAN_DEV',))
+    executions.append([str(island_entry_dev)])
     run(['tests/host/test_bottom_screen_lease.cpp', 'src/ui/lease/bottom_screen_lease.cpp',
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/core/frame.cpp'],
         'test_bottom_screen_lease')

@@ -8,6 +8,23 @@
 
 namespace gohan::game::island_village_list {
 namespace detail {
+// BsMenuMgr 本体のプロファイルと純正の子画面生成条件。
+constexpr bool CanParentMenu(unsigned profile, unsigned phase, unsigned destroying) {
+    return profile==533 && phase!=2 && !destroying;
+}
+// FileRes の完了通知と CRO の実体を区別する。3 は読み込み完了、
+// 4/5 は失敗、6 は解除中。CROのtextと取り込み先の一致が別途必要。
+enum class LoadResult { Waiting, FileError, RelocationError, Ready };
+constexpr LoadResult AfterLoad(unsigned file, std::uintptr_t header,
+                               std::uintptr_t text, std::uintptr_t importedText) {
+    if (file<3) return LoadResult::Waiting;
+    if (file!=3) return LoadResult::FileError;
+    return header && text && text==importedText ? LoadResult::Ready : LoadResult::RelocationError;
+}
+// プロセス表の消失だけでは画面管理の退場完了にならない。
+constexpr bool WaitForNative(bool ownMenu, bool head, unsigned menuOpen) {
+    return ownMenu && (head || menuOpen!=1);
+}
 // ゲームの一覧が保持する文字列の末尾に合わせた値の準備。
 // ネットワークの一覧や個人名を複製せず、表示に必要な数値だけ持つ。
 struct Row {

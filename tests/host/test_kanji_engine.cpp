@@ -384,12 +384,41 @@ void TightFallback() {
             assert(heap.Free()==initial && heap.live.empty() && !storage.Used());
         }
     }
-    // 4/5/5領域の最初の各3要求が不足、第四配置の5要求のいずれも失敗させて全返却を確認。
+    // 第四配置の5要求のどこで失敗しても、その分を全返却して第五配置だけ再試行。
     for(int fail=9;fail<14;++fail) {
         ModelHeap heap(true,126*1024); Storage storage; const auto initial=heap.Free(); heap.failAt=fail;
-        assert(!storage.AcquireForInput(heap.Api()) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+        assert(storage.AcquireForInput(heap.Api()) && storage.Used()==LeanResidentBytes);
+        storage.Release(heap.Api()); assert(heap.Free()==initial && heap.live.empty() && !storage.Used());
     }
     std::puts("tight kanji: fourth-layout coexist, full candidates, allocation rollback: OK");
+}
+void LeanFallback() {
+    // 130 KiB控除: 前4配置が入らない時も辞書全体と作業欄を維持する。
+    static_assert(LeanDictionaryBytes >= DictionaryUpperBytes + 256);
+    for (bool idle : {false,true}) {
+        ModelHeap heap(idle,130*1024); Storage storage; const auto initial=heap.Free(); const auto api=heap.Api();
+        for (unsigned i=0;i<2;++i) {
+            assert(storage.AcquireForInput(api)==idle);
+            if (idle) {
+                const auto arena=storage.View();
+                assert(storage.Blocks()==5 && heap.live.size()==5 && storage.Used()==LeanResidentBytes);
+                assert(arena.dictionary_capacity==LeanDictionaryBytes);
+                Rig r; r.external=arena; r.Fill(); rig=&r; Usage usage;
+                assert(Prepare(arena,r.Want(),Fake,&usage)==Failure::None && usage.dictionary_bytes<=DictionaryUpperBytes);
+                r.candidates=1000;
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None);
+                assert(Results(arena).count==MaxCandidates && !Results(arena).complete && usage.stack_peak_bytes==256);
+            }
+            storage.Release(api); storage.Release(api);
+            assert(heap.Free()==initial && heap.live.empty() && !storage.Used());
+        }
+    }
+    // 前4配置の各3要求で容量不足。第五配置の各確保を失敗させ完全返却する。
+    for(int fail=12;fail<17;++fail) {
+        ModelHeap heap(true,130*1024); Storage storage; const auto initial=heap.Free(); heap.failAt=fail;
+        assert(!storage.AcquireForInput(heap.Api()) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+    }
+    std::puts("lean kanji: fifth-layout full dictionary coexist and rollback OK");
 }
 void RealTable() {
     static_assert(std::size(Relocations) == 315);
@@ -402,4 +431,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); TightFallback(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); TightFallback(); LeanFallback(); RealTable(); }
