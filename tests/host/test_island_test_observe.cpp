@@ -116,5 +116,9 @@ int main() {
     observe::SetScanning(false);
     now = 104; observe::Step();
     assert(requests == 5 && observe::island_test_trace.count == 8);
+    observe::Trace copy{};
+    assert(observe::CopyTrace(copy) && copy.count==8);
+    observe::Clear();
+    assert(observe::CopyTrace(copy) && !copy.count);
     std::puts("island observe: verified roster, explicit session restriction, anonymous timeline, cancel/exit, ring wrap OK");
 }

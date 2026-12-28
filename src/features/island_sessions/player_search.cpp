@@ -276,7 +276,10 @@ void Step() {
     case Phase::Port:
         join::Step();
         if (trip_phase==trip::Phase::Travelling || trip_phase==trip::Phase::Island) travelled=true;
-        if (join::State()==join::Status::Started) { SetPhase(Phase::Observe); watch.Reset(); }
+        if (join::State()==join::Status::Started) {
+            obs::Mark(Event::JoinAccepted);
+            SetPhase(Phase::Observe); watch.Reset();
+        }
         else if (!join::Busy() && join::State()!=join::Status::Armed) {
             if (trip_phase==trip::Phase::Island) Return(false,"予約した島を確認できません。通常の手順で帰ってください",true);
             else { Tell("参加予約を完了できませんでした"); Drain(true); }

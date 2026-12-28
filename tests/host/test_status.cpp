@@ -17,6 +17,11 @@ void AppendInputStatus(core::TextWriter &writer) {
 }
 } // namespace gohan::game
 #ifdef GOHAN_DEV
+#include "game/island_test_observe.hpp"
+namespace gohan::game::island_test_observe {
+Trace sample{};
+bool CopyTrace(Trace &out) { out=sample; return true; }
+}
 namespace gohan::game::kanji {
 void AppendStatus(core::TextWriter &writer) { writer.Append("漢字変換: 確保測定済み"); }
 }
@@ -69,6 +74,14 @@ int main() {
     assert(StatusFake::files.at(name).find('\0') == std::string::npos);
     assert(StatusFake::message == "SD: /luma/plugins/gohan/" + name);
     assert(StatusFake::closes == 1);
+    namespace obs = gohan::game::island_test_observe;
+    StatusFake::Reset();
+    obs::sample.count=2; obs::sample.next=1;
+    obs::sample.entries.back()={15,obs::Event::JoinAccepted,0,0,0};
+    obs::sample.entries.front()={320,obs::Event::Entered,17,17,3};
+    status::Export(nullptr);
+    assert(StatusFake::files.at(StatusFake::created).ends_with("15 JoinAccepted 00 00 00\n320 Entered 11 11 03\n"));
+    obs::sample={};
 
     StatusFake::Reset();
     StatusFake::collisions = 2;

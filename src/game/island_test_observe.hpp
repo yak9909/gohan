@@ -5,7 +5,8 @@
 namespace gohan::game::island_test_observe {
 enum class Event : std::uint8_t {
     None, Start, Reserved, CancelRequested, ExitRequested, ExitComplete, Error, Match, NotFound,
-    Entered, Received, PeerMaskReduced, IdentityUnavailable, PeerMaskAdded, ReadinessLost
+    Entered, Received, PeerMaskReduced, IdentityUnavailable, PeerMaskAdded, ReadinessLost,
+    JoinAccepted
 };
 // DEVのみ、8B/件の匿名記録。時刻は最初の観測/Clearからの単調時計ms。
 // roster: 下位4bit=登録枠、上位4bit=成立枠。readyOwn: 下位4bit=受信済、上位4bit=自己枠。
@@ -25,6 +26,7 @@ struct Trace {
 };
 #ifdef GOHAN_DEV
 extern Trace island_test_trace;
+bool CopyTrace(Trace &out);
 // 同じゲームのフレームスレッドでのみ呼ぶ。停止ダンプでentries/count/nextを読む。
 // ExitCompleteは単なる表示消失ではなく純正退出・排出確認後、呼出側だけが記録する。
 void Clear();

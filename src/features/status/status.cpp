@@ -9,6 +9,7 @@
 #include <CTRPluginFramework.hpp>
 #ifdef GOHAN_DEV
 #include "game/kanji_service.hpp"
+#include "game/island_test_observe.hpp"
 #include <cstdio>
 #include <ctime>
 #endif
@@ -56,9 +57,32 @@ void Failed(const char *step, const std::string &path = {}) {
 
 void Export(CTRPluginFramework::MenuEntry *) {
     using CTRPluginFramework::File;
-    char text[core::limits::StatusText];
+    namespace obs = game::island_test_observe;
+    char text[core::limits::StatusText + 128 + obs::Capacity * 48];
     core::TextWriter writer(text, sizeof(text));
     Compose(writer);
+    if (writer.Size() >= core::limits::StatusText) {
+        Failed("状態の文字列が容量を超えました。");
+        return;
+    }
+    obs::Trace trace{};
+    if (!obs::CopyTrace(trace)) {
+        Failed("記録を更新中です。もう一度お試しください。");
+        return;
+    }
+    if (trace.count) {
+        constexpr const char *events[]={"None","Start","Reserved","CancelRequested","ExitRequested",
+            "ExitComplete","Error","Match","NotFound","Entered","Received","PeerMaskReduced",
+            "IdentityUnavailable","PeerMaskAdded","ReadinessLost","JoinAccepted"};
+        static_assert(std::size(events)==unsigned(obs::Event::JoinAccepted)+1);
+        writer.Append("\nIsland: ms event roster readyOwn flags (hex)\n");
+        for (unsigned i=0;i<trace.count;++i) {
+            const auto &e=trace.entries[(trace.next+obs::Capacity-trace.count+i)%obs::Capacity];
+            writer.Unsigned(e.elapsed).Append(" ").Append(events[unsigned(e.event)]).Append(" ")
+                .Unsigned(e.roster,16,2).Append(" ").Unsigned(e.readyOwn,16,2).Append(" ")
+                .Unsigned(e.flags,16,2).Append("\n");
+        }
+    }
     if (!writer.Complete()) {
         Failed("状態の文字列が容量を超えました。");
         return;
