@@ -4,6 +4,7 @@
 #include "game/bottom_screen.hpp"
 #include "game/input_hook.hpp"
 #include "game/island_search.hpp"
+#include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
@@ -20,6 +21,7 @@
 using namespace gohan;
 namespace search = game::island_search;
 namespace list = game::island_village_list;
+namespace join = game::island_join;
 namespace types = game::island_sessions;
 namespace lease = ui::bottom_screen_lease;
 namespace block = core::input_block;
@@ -35,6 +37,10 @@ std::uint16_t input_buttons = 0;
 search::Status status = search::Status::Idle;
 std::array<types::Session, types::MaxSessions> data{}, copy{};
 std::size_t size = 0, copied = 0;
+types::Session confirmation{}, join_target{};
+bool confirmed = false, join_wire = false;
+join::Status join_status = join::Status::Idle;
+unsigned join_starts = 0, join_steps = 0, join_cancels = 0, join_shutdown = 0, join_exits = 0;
 unsigned limit = 18, pending_polls = 0;
 std::atomic<bool> stall{false}, entered{false}, release_stall{false};
 unsigned search_starts = 0, search_steps = 0, search_cancels = 0, search_shutdown = 0, exit_signal = 0;
@@ -145,15 +151,35 @@ bool Start(std::span<const island_sessions::Session> rows) {
     AllBlock(); ++list_starts;
     copied = rows.size();
     for (std::size_t i = 0; i < rows.size(); ++i) copy[i] = rows[i];
-    list_busy = true; list_close = false; list_accepting = false;
+    list_busy = true; list_close = false; list_accepting = false; confirmed = false;
     return true;
 }
 void Step() { ++list_steps; }
 bool Busy() { return list_busy; }
 bool AcceptingInput() { return list_busy && list_accepting && !list_close; }
-void Cancel() { if (list_busy) { ++list_cancels; list_close = true; } }
+bool TakeConfirmed(island_sessions::Session &value) {
+    if (!confirmed) return false;
+    value = confirmation; confirmed = false; list_close = true; return true;
+}
+void Cancel() { confirmed = false; if (list_busy) { ++list_cancels; list_close = true; } }
 void StopForExit() { ++list_exit_signal; }
 void Shutdown() { list_wired = false; list_busy = false; ++list_shutdown; }
+}
+namespace gohan::game::island_join {
+bool Wire() { join_wire = true; return true; }
+bool Start(island_sessions::Session value) {
+    assert(join_wire && !list_busy && owner && lease_state.hidden && bottom.screen_gone);
+    AllBlock(); ++join_starts; join_target = value;
+    if (!island_sessions::CanJoin(value)) return false;
+    join_status = Status::Validating;
+    return true;
+}
+void Step() { ++join_steps; }
+bool Busy() { return join_status == Status::Validating || join_status == Status::Armed; }
+Status State() { return join_status; }
+void Cancel() { ++join_cancels; join_status = Status::Cancelled; }
+void StopForExit() { ++join_exits; }
+void Shutdown() { join_wire = false; ++join_shutdown; join_status = Status::Idle; }
 }
 namespace gohan::menu {
 bool PostText(const char *, const char *text, bool) { message = text; return true; }
@@ -183,6 +209,80 @@ int main(int argc, char **argv) {
     wire_list = false; assert(feature.Wire());
     assert(search_shutdown == 1 && !search_wired && run() == menu::Result::Unsupported);
     wire_list = true; assert(feature.Wire());
+    if (argc > 1 && std::string_view(argv[1]) == "joining") {
+        const types::Session a{0x12345678, 2, 4, Reception::Open};
+        const types::Session b{0x000000ff, 1, 4, Reception::Open};
+        const types::Session full{0xabcafede, 4, 4, Reception::Open};
+        assert(types::CanJoin(a) && !types::CanJoin(full));
+        assert(!types::CanJoin({0, 1, 4, Reception::Open}) &&
+               !types::CanJoin({1, 0, 4, Reception::Open}) &&
+               !types::CanJoin({1, 1, 5, Reception::Open}) &&
+               !types::CanJoin({1, 1, 4, Reception::Closed}) &&
+               !types::CanJoin({1, 1, 4, Reception::Unknown}));
+        const auto view = [&] {
+            Start(); size = 3; data[0] = a; data[1] = b; data[2] = full;
+            SetResults(); Frame(); Frame();
+            assert(list_busy && owner);
+            list_accepting = true; Frame(); NoBlock();
+        };
+        const auto confirm = [&](types::Session row) {
+            confirmed = true; confirmation = row; Frame();
+            AllBlock();
+        };
+        // 一覧の操作や詳細取消だけでは参加を開始しない。
+        view(); Frame(); Frame(); assert(!join_starts);
+        list_busy = false; Frame(); FinishCancel(); assert(!join_starts);
+        // 一覧にないID、満員、通信失効時の選択を拒む。
+        view(); confirm({999, 1, 4, Reception::Open});
+        list_busy = false; FinishCancel(); assert(!join_starts);
+        view(); confirm(full); list_busy = false; FinishCancel(); assert(!join_starts);
+        view(); network = false; confirm(a); network = true;
+        list_busy = false; FinishCancel(); assert(!join_starts);
+        // 真の決定でも純正一覧退場と画面復帰の前に再確認を呼ばない。
+        view(); confirm(b); Frame(); assert(!join_starts);
+        list_busy = false; bottom.screen_gone = false; Frame(); assert(!join_starts);
+        bottom.screen_gone = true; Frame();
+        assert(join_starts == 1 && join_target.id == b.id && join_status == join::Status::Validating);
+        AllBlock(); Frame(); assert(join_starts == 1 && owner);
+        // Bによる再確認中止。新規操作が可能になるまで画面復帰を待つ。
+        input_buttons = block::part::B; Frame(); input_buttons = 0;
+        assert(join_cancels == 1); FinishCancel();
+        // 受付再確認するが、満員/消滅時は港への予約を残さない。
+        view(); confirm(a); list_busy = false; Frame();
+        assert(join_starts == 2);
+        join_status = join::Status::Unavailable; Frame(); FinishCancel(); assert(join_cancels == 2);
+        // Armed でも貸出復帰まで入力を解放しない。港へ移動後は駅条件では取消しない。
+        view(); confirm(b); list_busy = false; Frame();
+        join_status = join::Status::Armed; Frame();
+        assert(!owner && lease_state.restoring); AllBlock();
+        Restore();
+        assert(message.find("かっぺい") != std::string::npos);
+        bottom.room = 0; Frame(); NoBlock();
+        assert(join_status == join::Status::Armed && join_cancels == 2);
+        assert(run() == menu::Result::Ok); Frame(); Frame(); NoBlock();
+        assert(join_cancels == 3 && join_status == join::Status::Cancelled);
+        bottom.room = 2;
+        // 純正出発で受理された選択だけ、一度で終了。別の島や再実行を発生させない。
+        view(); confirm(a); list_busy = false; Frame();
+        join_status = join::Status::Armed; Frame(); Restore();
+        bottom.room = 0; join_status = join::Status::Started; Frame();
+        assert(join_starts == 4 && join_target.id == a.id && join_cancels == 3);
+        NoBlock(); Frame(); assert(join_starts == 4);
+        bottom.room = 2;
+        // 退場後に確認が公開される実際の境界。Busy=falseより先に決定を取得する。
+        view(); list_busy = false; confirm(b); Frame();
+        assert(join_starts == 5 && join_target.id == b.id);
+        join_status = join::Status::Unavailable; Frame(); FinishCancel();
+        // 予約中プラグイン終了の合図とフレーム停止時の後始末。
+        view(); confirm(b); list_busy = false; Frame();
+        join_status = join::Status::Armed; Frame(); Restore();
+        features::island_sessions::StopForExit();
+        assert(join_exits == 1 && !wait_calls);
+        feature.Shutdown(); assert(join_shutdown == 1 && !join_wire && !owner);
+        NoBlock();
+        std::puts("island session ticket entry: explicit confirmation, stale/full rejection, native return, revalidation, armed/exit OK");
+        return 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "shutdown") {
         Start(); size = 1; SetResults(); Frame(); Frame();
         assert(list_busy && owner);

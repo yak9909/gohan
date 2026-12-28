@@ -1,0 +1,286 @@
+#include "game/island_join.hpp"
+#include "game/island_join_model.hpp"
+#include "game/island_search.hpp"
+#include "game/hook_batch.hpp"
+#include "core/signal.hpp"
+#include <3ds.h>
+#include <array>
+#include <cstring>
+#include <limits>
+
+extern "C" void gohan_island_join_callback();
+namespace gohan::game::island_join {
+namespace {
+using namespace detail;
+using Address = std::uintptr_t;
+namespace search = island_search;
+constexpr Address IslandMatch = 0x005122D4, JoinById = 0x00513510, Search = 0x00510114;
+constexpr Address NetMgr = 0x0094D644, NetInstance = 0x00A1C000, SessionManager = 0x0096EA7C;
+constexpr Address IslandKind = 0x00513420, Room = 0x002F75CC, OwnSave = 0x00AA914C, SaveSlot = 0x00AA7990;
+constexpr Address Region = 0x0094D678;
+constexpr Address MakeCriteria = 0x0040A8F0, SetMode = 0x00409F78, SetLeast = 0x0040A058,
+    SetMost = 0x0040A038, SetUnknown = 0x0040A01C, SetOpened = 0x00409FE4,
+    SetMatch = 0x0040A000, SetAttribute = 0x00409F94;
+constexpr Address SessionList = 0x0044AD88, EndMatchLayer = 0x0044B4BC, NexMatchTable = 0x008F9530,
+    NexListTable = 0x008FAADC, NexInfoTable = 0x008F9230, CriteriaTable = 0x008F9A48;
+constexpr unsigned CriteriaBytes = 0xA18, ReservationFrames = 36000, QuietFrames = 120;
+Gate gate;
+core::Signal wired;
+core::ActivityCount active;
+// ゲームのフレーム処理でだけ更新。Armed公開後は予約が消えるまで読み取りだけ。
+Address owner = 0, own_save = 0;
+std::uint32_t wanted = 0;
+unsigned mode_at_selection = 0, own_slot = 4, frames = 0, quiet = 0;
+bool search_owned = false;
+
+template<class R, class... A> R Call(Address fn, A... a) {
+    return reinterpret_cast<R(*)(A...)>(fn)(a...);
+}
+bool Readable(Address addr, std::size_t n) {
+    if (!addr || !n || n - 1 > std::numeric_limits<Address>::max() - addr) return false;
+    MemInfo m{}; PageInfo p{};
+    if (svcQueryMemory(&m, &p, addr) < 0 || m.state == MEMSTATE_FREE || !(m.perm & MEMPERM_READ)) return false;
+    return addr >= m.base_addr && addr - m.base_addr < m.size && n <= m.size - (addr - m.base_addr);
+}
+template<class T> T At(Address at) {
+    T value{};
+    if (Readable(at, sizeof(T))) {
+        std::memcpy(&value, reinterpret_cast<const void *>(at), sizeof value);
+        core::AcquireFence();
+    }
+    return value;
+}
+bool Object(Address at, unsigned n) { return at >= 0x100000 && at < 0x40000000 && !(at & 3) && Readable(at,n); }
+unsigned Mode(Address mgr) {
+    return Object(mgr,0x132B1) ? At<std::uint8_t>(mgr + 0x13266) : 255;
+}
+bool SameOwner() {
+    return owner && owner == At<Address>(NetMgr) && own_save && own_save == At<Address>(OwnSave) &&
+        own_slot < 4 && Readable(SaveSlot,1) && own_slot == At<std::uint8_t>(SaveSlot);
+}
+unsigned CurrentRoom() { return unsigned(Call<int>(Room)); }
+bool NormalArea() { const auto room = CurrentRoom(); return room == 0 || room == 2; }
+bool IslandMode(unsigned mode) { return mode == 3002 || mode == 33; }
+bool NativeTrip(Address self) {
+    const auto mgr = At<Address>(NetMgr), fw = At<Address>(NetInstance + 0xB8);
+    if (!SameOwner() || Mode(mgr) != 2 || At<std::uint8_t>(mgr + 0x132B0) != 1 ||
+        !Object(fw,0x156)) return false;
+    const auto system = At<Address>(fw + 0x1C);
+    if (!Object(system,0x32C) || self != system + 0xC || At<std::uint8_t>(system + 0x2D0) != 6) return false;
+    const auto command = At<Address>(system + 0x2B8);
+    return Object(command,0x32) && At<std::uint8_t>(command) == 6 &&
+        At<Address>(NetMgr) == mgr && At<Address>(NetInstance + 0xB8) == fw;
+}
+Address List(Address mgr) {
+    // 純正一覧の型・選択欄を照合する。別サービスのリストを読まない。
+    if (!Object(mgr,0xC4) || At<std::uint8_t>(mgr + 0xB5) > 2) return 0;
+    const auto entry = At<Address>(mgr + 0xB8 + 4 * At<std::uint8_t>(mgr + 0xB5));
+    if (!Object(entry,4) || At<Address>(entry) != NexMatchTable ||
+        At<Address>(NexMatchTable + 28) != 0x003FC8CC) return 0;
+    const auto list = Call<Address>(SessionList,mgr);
+    return Object(list,16) && At<Address>(list) == NexListTable ? list : 0;
+}
+// 純正の港の自動マッチ入口が作る検索条件を保つ。定員・受付・地域等を広げない。
+// 変えるのは実際の一覧の容量と、結果から選ぶIDだけ。自動作成の関数は呼ばない。
+bool ConfirmAtPort(Address self, unsigned country, std::uint32_t id, Address &queried) {
+    const auto mgr = At<Address>(SessionManager);
+    const auto list = List(mgr);
+    const auto capacity = list ? At<unsigned>(list + 8) : 0u;
+    if ((capacity != 1 && capacity != island_sessions::MaxSessions) || !NativeTrip(self) ||
+        !IslandMode(mode_at_selection) || At<unsigned>(IslandKind) != mode_at_selection ||
+        !Object(self,0x8C)) return false;
+    alignas(8) std::array<std::uint8_t, CriteriaBytes> criteria{};
+    const auto rules = reinterpret_cast<Address>(criteria.data());
+    if (Call<Address>(MakeCriteria,rules) != rules) return false;
+    std::uint32_t table = CriteriaTable;
+    std::memcpy(criteria.data(), &table, sizeof table);
+    criteria[4] = 2;
+    std::memcpy(criteria.data() + 12, &capacity, 4);
+    // 接続設定が選んだ種類だけを使う。途中で設定が変われば拒否。
+    Call<void>(SetMode,rules,mode_at_selection);
+    Call<void>(SetLeast,rules,1u);
+    Call<void>(SetMost,rules,4u);
+    Call<void>(SetUnknown,rules,0u);
+    criteria[2516] = 0;
+    Call<void>(SetOpened,rules,1u);
+    Call<void>(SetMatch,rules,1u);
+    Call<void>(SetAttribute,rules,3u,(32u * At<std::uint8_t>(Region)) | 8u);
+    Call<void>(SetAttribute,rules,4u,2u);
+    Call<void>(SetAttribute,rules,5u,At<unsigned>(self + 0x60));
+    Call<void>(SetAttribute,rules,2u,1u);
+    Call<void>(SetAttribute,rules,1u,country);
+    if (gate.State() != Phase::Checking || gate.Stopped() || !NativeTrip(self) ||
+        mgr != At<Address>(SessionManager)) return false;
+    // 純正ネットワークのスレッドでのみ、純正の検索を実行する。ゲーム自身の待機・エラー処理を使う。
+    std::array<Address,island_sessions::MaxSessions> found{};
+    queried = mgr;
+    const auto n = Call<unsigned>(Search,self,rules,found.data(),capacity);
+    if (n > capacity || !NativeTrip(self) || mgr != At<Address>(SessionManager) ||
+        At<unsigned>(IslandKind) != mode_at_selection || gate.State() != Phase::Checking || gate.Stopped())
+        return false;
+    std::array<Session,island_sessions::MaxSessions> rows{};
+    unsigned count = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        const auto info = found[i];
+        if (!Object(info,0x19) || At<Address>(info) != NexInfoTable) return false;
+        const auto actual = At<unsigned>(info + 8);
+        if (actual != id) continue;
+        const auto players = At<unsigned>(info + 0xC), least = At<unsigned>(info + 0x10), most = At<unsigned>(info + 0x14);
+        if (At<unsigned>(info + 4) != mode_at_selection || !least || least > most ||
+            !players || players >= most || most > 4 || At<std::uint8_t>(info + 0x18) != 1) return false;
+        rows[count++] = {actual,std::uint8_t(players),std::uint8_t(most),island_sessions::Reception::Open};
+    }
+    return FindExact({rows.data(),count},id);
+}
+
+void EndRejectedSearch(Address self, Address mgr) {
+    // 検索が先に成功したが一致しなかった場合、純正の自動マッチ失敗時と同じ後始末。
+    // 自分が検索した実体と同一、命令6のまま、結果欄が完了済みの場合だけ。
+    if (!mgr || mgr != At<Address>(SessionManager) || !NativeTrip(self) ||
+        At<std::uint8_t>(self + 0x69) != 1 || !Object(mgr,0xC4) ||
+        At<std::uint8_t>(mgr + 0xA4) != 2 || At<std::uint8_t>(mgr + 0x90) < 2 ||
+        At<std::uint8_t>(mgr + 0x90) > 4) return;
+    const auto job = At<Address>(mgr + 0x18);
+    if (!Object(job,0x68) || At<Address>(job) != 0x008F98E4 || At<Address>(job + 0x40)) return;
+    MemInfo m{}; PageInfo p{};
+    if (svcQueryMemory(&m,&p,self + 0x68) < 0 || !(m.perm & MEMPERM_WRITE) ||
+        self + 0x69 < m.base_addr || self + 0x69 - m.base_addr >= m.size) return;
+    Call<void>(EndMatchLayer,mgr);
+    if (NativeTrip(self)) {
+        // この二つの印を消すのは純正の失敗側の処理と同じ。
+        auto *flags = reinterpret_cast<std::uint8_t *>(self + 0x68);
+        flags[0] = flags[1] = 0;
+    }
+}
+
+const CodeCheck checks[] = {
+    {0x00512394,212,0x0A97C706}, {JoinById,76,0x5244B376}, {0x00513250,216,0x0D30A7DC},
+    {0x0050F798,320,0x6485CF43}, {Search,32,0x3BF2316A}, {MakeCriteria,32,0x7BF01A36},
+    {SetMode,32,0x5D220D61}, {SetLeast,32,0x3E19B0DD}, {SetMost,32,0x3EDA8C73},
+    {SetUnknown,32,0x2D45B6AF}, {SetOpened,32,0x931A69CC}, {SetMatch,32,0x48C10885},
+    {SetAttribute,32,0xEF18508E}, {SessionList,32,0xD1D5AE56}, {Room,32,0xD9B97DB2},
+    {EndMatchLayer,32,0xB848230B},
+    {0x00617E74,32,0xEBBD7AB5}, {0x00516128,32,0x4B82C41C}, {0x003FB1A8,32,0x5F507247}
+};
+const HookSpec hooks[] = {{{IslandMatch,32,0xB38C7892},
+    reinterpret_cast<Address>(&gohan_island_join_callback),HookKind::Redirect}};
+HookBatch batch(NativeHookBackend(),hooks);
+
+void ReleaseSearch() {
+    if (!search_owned) return;
+    search::Cancel();
+    if (!search::Busy()) search_owned = false;
+}
+}
+extern "C" int gohan_island_join_route(Address self,unsigned country) {
+    active.Enter();
+    const auto p = gate.State();
+    // 予約がない時は元の入口へ戻る。元の通信の待ち時間をプラグインの呼び出し枠に含めない。
+    if (!Protected(p)) { active.Leave(); return -1; }
+    const auto route = gate.Claim(NativeTrip(self));
+    if (route != Route::Target) { active.Leave(); return 0; }
+    const std::uint32_t id = wanted;
+    Address queried = 0;
+    if (!id || !ConfirmAtPort(self,country,id,queried) || !NativeTrip(self) ||
+        At<unsigned>(IslandKind) != mode_at_selection || !gate.Commit()) {
+        EndRejectedSearch(self,queried); gate.CheckedFailure(); active.Leave(); return 0;
+    }
+    // 自動募集ではなく、ゲーム自身の固定ID参加の入口。失敗しても他室に移らない。
+    // 元の入口を飛ばすので、成功後にIDを自動募集の選択欄で上書きすることもない。
+    const int result = Call<int>(JoinById,self,id);
+    const bool ok = result == 0 && At<unsigned>(self + 0x1C) == id && At<std::uint8_t>(self + 0x6B) == 1;
+    gate.Joined(ok);
+    active.Leave();
+    return ok ? 1 : 0;
+}
+bool Wire() {
+    if (wired.Get()) return true;
+    if (gate.Stopped()) return false;
+    wired.Set(VerifyNative(checks) && batch.Wire() == Result::Ok);
+    return wired.Get();
+}
+bool Start(Session selected) {
+    if (!wired.Get() || gate.Stopped() || gate.Busy() || active.Get() || search_owned ||
+        !CanJoin(selected) || CurrentRoom() != 2 || search::State() != search::Status::Ready ||
+        !FindExact(search::Results(),selected.id)) return false;
+    const auto mgr = At<Address>(NetMgr), save = At<Address>(OwnSave);
+    const auto mode = At<unsigned>(IslandKind);
+    const auto slot = At<std::uint8_t>(SaveSlot);
+    if (!Readable(SaveSlot,1) || slot >= 4 || !Object(mgr,0x132B1) || Mode(mgr) != 6 || !Object(save,4) ||
+        (mode != 3002 && mode != 33) || !gate.Begin()) return false;
+    owner = mgr; own_save = save; own_slot = slot; wanted = selected.id; mode_at_selection = mode; frames = quiet = 0;
+    if (!search::Start()) { gate.ValidationFailed(false); return false; }
+    search_owned = true;
+    return true;
+}
+void Step() {
+    const auto p = gate.State();
+    if (search_owned) {
+        search::Step();
+        if (p == Phase::Validating) {
+            if (!SameOwner() || CurrentRoom() != 2 || At<unsigned>(IslandKind) != mode_at_selection || gate.Stopped()) {
+                gate.ValidationFailed(false); ReleaseSearch(); return;
+            }
+            switch (search::State()) {
+            case search::Status::Connecting: case search::Status::Searching: return;
+            case search::Status::Ready:
+                if (FindExact(search::Results(),wanted)) { gate.Arm(); frames = 0; }
+                else gate.ValidationFailed(true);
+                break;
+            case search::Status::Empty: gate.ValidationFailed(true); break;
+            default: gate.ValidationFailed(false); break;
+            }
+            ReleaseSearch();
+        } else if (!search::Busy()) search_owned = false;
+        else if (p != Phase::Armed) search::Cancel();
+    }
+    if (!Protected(gate.State())) return;
+    const auto mode = Mode(At<Address>(NetMgr));
+    if (gate.State() == Phase::Armed) {
+        if (mode == 2) { gate.Departing(); quiet = 0; }
+        else if (mode != 6 || !SameOwner() || !NormalArea() || ++frames >= ReservationFrames ||
+            At<unsigned>(IslandKind) != mode_at_selection || gate.Stopped())
+            gate.Cancel(true);
+    } else if (gate.State() == Phase::Departing || gate.State() == Phase::Checking) {
+        if (!SameOwner() || gate.Stopped() || mode != 2) gate.Cancel(true);
+    }
+    // 参加処理中は純正の中止・セーブ・遷移に任せる。元の通常状態へ戻った時だけ再予約可能。
+    const auto now = gate.State();
+    if (!active.Get() && (now == Phase::Accepted || now == Phase::Rejecting || now == Phase::Departing)) {
+        const auto room = CurrentRoom();
+        if (now == Phase::Accepted && room >= 0x68 && room <= 0x7F) gate.Retire();
+        else if (mode == 6 || (mode != 2 && !SameOwner() && At<Address>(NetMgr) != owner)) {
+            if (++quiet >= QuietFrames) gate.Retire();
+        } else quiet = 0;
+    }
+}
+bool Busy() { return gate.Busy() || (search_owned && search::Busy()) || active.Get(); }
+Status State() { return Public(gate.State()); }
+void Cancel() {
+    gate.Cancel(true);
+    if (search_owned) ReleaseSearch();
+}
+void StopForExit() { gate.Stop(); }
+void Shutdown() {
+    StopForExit();
+    Cancel();
+    // 純正通信から戻るまで待つ。ただし終了を無制限には保留しない。
+    // 凍結中のネイティブ通信や出航スクリプトが永久停止する場合の完全な排出は実機確認を要する。
+    unsigned idle = 0;
+    for (unsigned i = 0; i < 300; ++i) {
+        {
+            PausedGame pause;
+            const auto current = At<Address>(NetMgr);
+            const auto mode = Mode(current);
+            if (!active.Get() && (mode == 6 || (mode != 2 && current != owner))) ++idle;
+            else idle = 0;
+            if (!active.Get() && (!Protected(gate.State()) || idle >= QuietFrames)) {
+                batch.ShutdownStopped(); wired.Set(false); return;
+            }
+        }
+        svcSleepThread(10000000);
+    }
+    batch.Shutdown();
+    wired.Set(false);
+}
+}

@@ -11,9 +11,9 @@ inline constexpr std::size_t FrameSteps = 46;
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。P7d の内装と複製で 21 本。
 // P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。ドロップ方法で 35 本。通信の守りの通知で 36 本、ソパカの専用入力で 37 本。足元名表示と呼び寄せで 39 本。地図収納と商店街の選択で 41 本。オンライン島一覧で 42 本。
 inline constexpr std::size_t RegisteredFrameSteps = 42;
-// CTRPF のフック（hook_native の枠）。あふれると、後から入れる機能が黙って使えなくなる。ソースの HookSpec は開発版を入れて 61 本。
+// CTRPF のフック（hook_native の枠）。あふれると、後から入れる機能が黙って使えなくなる。ソースの HookSpec は開発版を入れて 62 本。
 // 数は tests/tools/test_registration_limits.py が見る。CTRPF の側の上限は 341 本。
-inline constexpr std::size_t GameHooks = 61;
+inline constexpr std::size_t GameHooks = 62;
 // 村の物体の描画ノードのコールバック2欄。CTRPF のコードフックとは別枠。
 inline constexpr std::size_t WorldCallbackSlots = 2;
 inline constexpr std::size_t WorldResidentBytes = 256;

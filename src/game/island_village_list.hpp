@@ -11,6 +11,8 @@ bool Start(std::span<const island_sessions::Session> sessions);
 void Step();
 bool Busy();
 bool AcceptingInput();
+// 詳細で参加を決めた時だけ一度返す。一覧と画面の完全な退場は Busy() で待つ。
+bool TakeConfirmed(island_sessions::Session &session);
 void Cancel();
 // 退出通知からは合図だけを出す。通常終了でゲームを止めて仮想表を取り外し、
 // 純正のプロセスへ破棄要求を残す。ゲームが資源の後始末を行う。

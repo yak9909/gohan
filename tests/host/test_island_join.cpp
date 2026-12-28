@@ -1,0 +1,66 @@
+#include "game/island_join_model.hpp"
+#include <cassert>
+#include <cstdio>
+
+using namespace gohan::game::island_join;
+using namespace gohan::game::island_join::detail;
+using gohan::game::island_sessions::Reception;
+
+int main() {
+    const Session chosen{0x101,2,4,Reception::Open};
+    const Session other{0x202,1,4,Reception::Open};
+    const Session full{0x101,4,4,Reception::Open};
+    const Session closed{0x101,1,4,Reception::Closed};
+    const Session unknown{0x101,1,4,Reception::Unknown};
+    const Session rows[]{other,chosen};
+    const Session dup[]{chosen,chosen};
+    const Session stale[]{other,full};
+    assert(FindExact(rows,chosen.id) && FindExact(rows,other.id));
+    assert(!FindExact(rows,0) && !FindExact(rows,3));
+    assert(!FindExact(dup,chosen.id) && !FindExact(stale,chosen.id));
+    assert(!FindExact({&closed,1},chosen.id) && !FindExact({&unknown,1},chosen.id));
+    assert(!FindExact({},chosen.id));
+    Gate gate;
+    assert(gate.Claim(true) == Route::Stock && !gate.Busy());
+    assert(gate.Begin() && !gate.Begin() && !gate.Commit());
+    assert(gate.Claim(true) == Route::Stock && Public(gate.State()) == Status::Validating);
+    gate.ValidationFailed(true);
+    assert(!gate.Busy() && Public(gate.State()) == Status::Unavailable);
+    assert(gate.Begin() && gate.Arm());
+    assert(gate.Busy() && Public(gate.State()) == Status::Armed && !gate.Begin());
+    gate.Cancel(true); // 出航直前の取消でも、同じ出航は純正ランダムへ流さない。
+    assert(gate.Claim(true) == Route::Reject && gate.Busy() && !gate.Begin());
+    gate.Retire();
+    assert(!gate.Busy() && gate.Claim(true) == Route::Stock);
+    assert(gate.Begin() && gate.Arm());
+    gate.Departing();
+    assert(gate.Claim(false) == Route::Reject);
+    assert(gate.Claim(true) == Route::Reject && !gate.Commit());
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm());
+    assert(gate.Claim(true) == Route::Target && gate.Claim(true) == Route::Reject);
+    gate.Cancel(true);
+    assert(!gate.Commit() && gate.State() == Phase::Rejecting);
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true) == Route::Target);
+    gate.CheckedFailure(); // 再検索で満員・閉鎖・消滅・条件不一致。
+    assert(!gate.Commit() && gate.Claim(true) == Route::Reject);
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true) == Route::Target && gate.Commit());
+    assert(!gate.Commit() && gate.Claim(true) == Route::Reject);
+    gate.Joined(false); // 通信の拒否から別IDへ行かない。
+    assert(gate.Busy() && gate.Claim(true) == Route::Reject);
+    gate.Retire();
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true) == Route::Target && gate.Commit());
+    gate.Cancel(true); // 固定ID通信をゲームに渡した後は純正の取消に任せる。
+    gate.Joined(true);
+    assert(gate.Busy() && Public(gate.State()) == Status::Started && gate.Claim(true) == Route::Reject);
+    gate.Retire();
+    assert(!gate.Busy() && Public(gate.State()) == Status::Started);
+    assert(gate.Begin() && gate.Arm() && gate.Claim(true) == Route::Target);
+    gate.Stop();
+    assert(!gate.Commit() && gate.Claim(true) == Route::Reject);
+    gate.CheckedFailure(); gate.Retire();
+    assert(!gate.Begin() && !gate.Arm() && !gate.Busy());
+    std::puts("island join: exact ID, full/closed/missing, cancel, claim, commit, duplicate and exit OK");
+}

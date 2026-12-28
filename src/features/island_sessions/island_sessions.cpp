@@ -5,6 +5,7 @@
 #include "game/bottom_screen.hpp"
 #include "game/input_hook.hpp"
 #include "game/island_search.hpp"
+#include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
@@ -15,17 +16,23 @@ namespace gohan::features::island_sessions {
 namespace {
 namespace search = game::island_search;
 namespace list = game::island_village_list;
+namespace join = game::island_join;
+using game::island_sessions::Session;
+using game::island_sessions::CanJoin;
 namespace block = core::input_block;
 namespace lease = ui::bottom_screen_lease;
 using Status = search::Status;
 constexpr const char *Title = "オンライン島";
 constexpr std::uint32_t LeaseOwner = 1u << 11;
 constexpr unsigned MenuWait = 600, HideWait = 180, ReturnWait = 180;
-enum class Phase { Idle, AwaitMenu, Hiding, Searching, Results, Viewing, Cancelling, Restoring };
+enum class Phase { Idle, AwaitMenu, Hiding, Searching, Results, Viewing, ClosingForJoin,
+                   ValidatingJoin, JoinRestoring, JoinArmed, Cancelling, Restoring };
 Phase phase = Phase::Idle;
 std::uint32_t room = 0;
 unsigned waited = 0;
 bool held = false, searched = false, shown = false, cancel = false, b_held = true;
+bool join_wired = false, joining = false;
+Session selected{};
 block::Owner input_owner;
 core::Signal wired, stopping, drained, exiting;
 core::SpinMutex execution;
@@ -50,15 +57,18 @@ void Reset() {
     phase = Phase::Idle;
     room = 0;
     waited = 0;
-    held = searched = shown = cancel = false;
+    held = searched = shown = cancel = joining = false;
+    selected = {};
     b_held = true;
 }
 void Cancel(const char *reason = nullptr, bool red = false) {
     if (phase == Phase::Idle || phase == Phase::Cancelling || phase == Phase::Restoring) return;
     // 純正一覧を開く前は検索の破棄だけ。通常の村リストや接続には触らない。
+    if (joining) join::Cancel();
     if (searched) search::Cancel();
     if (shown && list::Busy()) list::Cancel();
-    if (held && shown) SetBlock(block::group::Everything);
+    if (held) SetBlock(block::group::Everything);
+    selected = {};
     phase = Phase::Cancelling;
     waited = 0;
     if (reason && !stopping.Get()) Tell(reason, red);
@@ -76,7 +86,7 @@ void StepLocked() {
         if (stopping.Get()) drained.Set();
         return;
     }
-    if (stopping.Get() || cancel) Cancel("中止しました");
+    if (stopping.Get() || cancel) Cancel(joining ? "参加予約の中止を要求しました" : "中止しました");
     const auto screen = game::ReadBottomScreen();
     const auto state = lease::Status();
     const bool menu_open = ui::native_panels::PanelInput().Blocked();
@@ -88,8 +98,12 @@ void StepLocked() {
     // Bを閉じる操作に使った時は、離してから新しいBだけを取る。検索・開く前だけが対象。
     if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results))
         Cancel("中止しました");
-    if (!same || state.stopping || !game::InputControllerReady())
+    // 港へ進む予約後は、純正の移動や会話を監視側だけの駅条件で止めない。
+    const bool travelling = phase == Phase::JoinRestoring || phase == Phase::JoinArmed;
+    if ((!travelling && (!same || !game::InputControllerReady())) || state.stopping)
         Cancel("画面が変わったため中止しました", true);
+    if (press && !menu_open && (phase == Phase::ClosingForJoin || phase == Phase::ValidatingJoin))
+        Cancel("中止しました");
 
     switch (phase) {
     case Phase::Idle: break;
@@ -170,13 +184,86 @@ void StepLocked() {
             }
         }
         break;
-    case Phase::Viewing:
+    case Phase::Viewing: {
+        // 通信失効した古い表示からは決定しない。結果の写しは選択IDと照合する。
+        search::Step();
+        if (search::State() != Status::Ready || !search::Available() || !state.hidden) {
+            Cancel("通信または画面が変わったため中止しました", true);
+            break;
+        }
         list::Step();
-        if (!list::Busy()) Cancel();
+        Session answer;
+        if (list::TakeConfirmed(answer)) {
+            bool found = false;
+            for (const auto &row : search::Results())
+                if (row.id == answer.id && CanJoin(row) && CanJoin(answer)) {
+                    selected = row; found = true; break;
+                }
+            if (!found || !join_wired || !SetBlock(block::group::Everything)) {
+                Cancel("この島への参加は開始できません", true);
+                break;
+            }
+            phase = Phase::ClosingForJoin; waited = 0;
+        } else if (!list::Busy()) Cancel();
         else SetBlock(list::AcceptingInput() ? 0 : block::group::Everything);
         break;
+    }
+    case Phase::ClosingForJoin:
+        SetBlock(block::group::Everything);
+        if (list::Busy()) list::Step();
+        if (++waited > MenuWait || !state.hidden || !search::Available()) {
+            Cancel("参加の準備ができませんでした", true);
+        } else if (!list::Busy() && Field(screen) && !menu_open) {
+            // 一覧の退場完了後にだけ通信を再確認する。検索の所有を参加処理へ渡す。
+            if (!CanJoin(selected) || !join::Start(selected)) {
+                Cancel("この島への参加は開始できません", true);
+                break;
+            }
+            searched = false; joining = true;
+            phase = Phase::ValidatingJoin; waited = 0;
+            Tell("選んだ島の受付を再確認します。Bで中止できます");
+        }
+        break;
+    case Phase::ValidatingJoin:
+        if (!state.hidden || !Field(screen) || menu_open) {
+            Cancel("画面が変わったため中止しました", true);
+            break;
+        }
+        join::Step();
+        if (join::State() == join::Status::Armed) {
+            // 純正の港の会話と出発をユーザー自身が操作できるように入力と下画面を返す。
+            if (!lease::ReleaseExclusive(LeaseOwner)) break;
+            held = false; phase = Phase::JoinRestoring; waited = 0;
+        } else if (join::State() != join::Status::Validating) {
+            Cancel("選んだ島は現在参加できません", true);
+        }
+        break;
+    case Phase::JoinRestoring:
+        join::Step();
+        if (join::State() != join::Status::Armed) {
+            Cancel("参加予約を続けられません", true);
+        } else if (LeaseFree(state) && SetBlock(0)) {
+            phase = Phase::JoinArmed;
+            Tell("かっぺいからオンライン島へ。再実行で予約取消");
+        } else if (++waited > ReturnWait) {
+            Cancel("画面が復帰できないため予約を中止しました", true);
+        }
+        break;
+    case Phase::JoinArmed:
+        join::Step();
+        if (join::State() == join::Status::Armed || join::State() == join::Status::Validating) break;
+        if (join::Busy()) break;
+        if (join::State() == join::Status::Started)
+            Tell("指定した島への参加処理をゲームに渡しました");
+        else if (join::State() == join::Status::Cancelled)
+            Tell("参加予約を中止しました");
+        else
+            Tell("選んだ島には参加できませんでした", true);
+        Reset();
+        break;
     case Phase::Cancelling:
-        if (held && shown) SetBlock(block::group::Everything);
+        if (held) SetBlock(block::group::Everything);
+        if (joining) join::Step();
         if (searched && search::Busy()) search::Step();
         if (shown && list::Busy()) {
             list::Step();
@@ -185,10 +272,11 @@ void StepLocked() {
         ReturnScreen();
         break;
     case Phase::Restoring:
+        if (joining && join::Busy()) join::Step();
         if (searched && search::Busy()) search::Step();
         // 画面の復帰を待つ。部屋が変わった時はゲーム自身の画面に任せ、入力を保留し続けない。
         if ((LeaseFree(state) || !same || ++waited > ReturnWait) && SetBlock(0) &&
-            (!searched || !search::Busy())) Reset();
+            (!searched || !search::Busy()) && (!joining || !join::Busy())) Reset();
         break;
     }
     if (phase == Phase::Idle && stopping.Get()) drained.Set();
@@ -213,7 +301,8 @@ menu::Result Run() {
             Tell("駅の通常画面で使ってください", true);
             return menu::Result::Told;
         }
-        if (!LeaseFree(lease::Status()) || search::Busy() || list::Busy()) return menu::Result::Busy;
+        if (!LeaseFree(lease::Status()) || search::Busy() || list::Busy() ||
+            (join_wired && join::Busy())) return menu::Result::Busy;
         if (!search::Available()) {
             Tell("ベストフレンド通信をONにして接続を待ってください", true);
             return menu::Result::Told;
@@ -245,10 +334,13 @@ bool Wire() {
         execution.Unlock();
         return true; // 対応しない版では、この項目だけ使えない。
     }
+    join_wired = join::Wire();
     if (exiting.Get()) {
+        if (join_wired) join::Shutdown();
         list::Shutdown(); search::Shutdown(); execution.Unlock(); return false;
     }
     if (block::Global().Acquire("island sessions", input_owner) != block::Result::Ok) {
+        if (join_wired) join::Shutdown();
         list::Shutdown(); search::Shutdown(); execution.Unlock(); return false;
     }
     const auto result = core::frame::Global().Add(Step, 120).result;
@@ -256,6 +348,7 @@ bool Wire() {
     if (ok) { Reset(); stopping.Set(false); drained.Set(false); wired.Set(); }
     else {
         block::Global().Release(input_owner);
+        if (join_wired) join::Shutdown();
         list::Shutdown(); search::Shutdown();
     }
     execution.Unlock();
@@ -270,6 +363,7 @@ void Finalize() {
         }
         if (wired.Take()) {
             RemoveFrame();
+            if (join_wired) join::Shutdown();
             list::Shutdown();
             search::Shutdown();
             // Busyの一覧を他の画面へ貸し出さない。ゲームの停止時は純正の破棄に任せる。
@@ -286,6 +380,7 @@ void Finalize() {
     // 退避中のゲーム処理を無理に破壊しない。終了の印は残し、新規操作は拒否する。
     exiting.Set();
     RemoveFrame();
+    join::StopForExit();
     search::StopForExit();
     list::StopForExit();
 }
@@ -303,6 +398,7 @@ std::span<const menu::Bound> Bindings() { return bindings; }
 void StopForExit() {
     stopping.Set();
     if (!exiting.RaiseOnce()) return;
+    join::StopForExit();
     search::StopForExit();
     list::StopForExit();
     // 読み取り・描画を止める通知のみ。接続解除は通常の終了が担当する。

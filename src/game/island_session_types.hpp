@@ -13,6 +13,12 @@ struct Session {
 };
 inline constexpr std::size_t MaxSessions = 18;
 
+// 参加可否の入口。表示時の値だけでは参加確定できないため、通信側で再確認する。
+constexpr bool CanJoin(Session value) {
+    return value.id && value.players && value.capacity <= 4 &&
+           value.players < value.capacity && value.reception == Reception::Open;
+}
+
 // 純正一覧へ渡す表示。個人名・持ち主の番号などは持たない。
 struct SessionText {
     std::array<char16_t, 9> id{};

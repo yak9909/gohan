@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace gohan::game::island_village_list {
 namespace detail {
@@ -57,13 +58,83 @@ constexpr unsigned ProcessSlot(std::uint32_t serial) {
     return serial >= 0x400 && low < 0x200 ? low + 0x200 : low;
 }
 
-// 閲覧待ちの間は純正一覧の項目入力を動かすが、その決定値を親の通信処理へ渡さない。
-// 退場の指示があれば元の退場だけを開始し、それ以外は表示を保つ。
-enum class Action { Draw, ReadOnly, Close, Destroy };
+// 親へ結果を渡すのは、一覧とは別の確認操作を通った時だけ。
+enum class Action { Draw, Browse, Close, Destroy };
 constexpr Action Decide(bool same, bool wait, bool cancel, bool close_button, bool failed) {
     if (!same || failed) return Action::Destroy;
     if (!wait) return Action::Draw;
-    return cancel || close_button ? Action::Close : Action::ReadOnly;
+    return cancel || close_button ? Action::Close : Action::Browse;
 }
+struct TicketText {
+    std::array<char16_t,13> title{};
+    std::array<char16_t,8> population{};
+    std::array<char16_t,4> reception{};
+    bool canJoin = false;
+};
+constexpr TicketText MakeTicket(island_sessions::Session session) {
+    TicketText ticket;
+    const auto text = island_sessions::Format(session);
+    std::copy_n(u"ID: ",4,ticket.title.begin());
+    std::copy(text.id.begin(),text.id.end(),ticket.title.begin()+4);
+    ticket.population=text.population;
+    ticket.reception=text.reception;
+    ticket.canJoin=island_sessions::CanJoin(session);
+    return ticket;
+}
+inline constexpr std::u16string_view NamesUnavailable = u"参加前は名前不明";
+enum class TicketPhase { List, Entering, Detail, Leaving };
+enum class TicketAction { Wait, Arm, Cancel, Confirm };
+struct Ticket {
+    island_sessions::Session chosen{};
+    TicketPhase phase = TicketPhase::List;
+    bool armed = false, confirm = false, gesture = false;
+    bool Select(const Rows &rows, int index) {
+        if (phase != TicketPhase::List || index < 0 || std::size_t(index) >= rows.count || std::size_t(index) >= rows.values.size() || !rows.values[index].id) return false;
+        chosen=rows.values[index]; phase=TicketPhase::Entering; armed=confirm=gesture=false;
+        return true;
+    }
+    void Entered() { if (phase==TicketPhase::Entering) phase=TicketPhase::Detail; }
+    TicketAction Input(bool neutral, bool freshB, bool confirmGesture, int nativeIndex, bool cancelAll) {
+        if (phase!=TicketPhase::Detail) return TicketAction::Wait;
+        if (cancelAll) { Close(false); return TicketAction::Cancel; }
+        if (!armed) {
+            if (!neutral) return TicketAction::Wait;
+            armed=true; return TicketAction::Arm; // 一覧の決定旗を持ち越さない
+        }
+        if (freshB || nativeIndex==0 || (nativeIndex==1 && !island_sessions::CanJoin(chosen))) {
+            Close(false); return TicketAction::Cancel;
+        }
+        if (confirmGesture) gesture=true;
+        // 接続先の決定旗だけでなく、このチケットに入ってからのAまたはタッチが必要。
+        if (nativeIndex==1 && gesture && island_sessions::CanJoin(chosen)) {
+            Close(true); return TicketAction::Confirm;
+        }
+        if (nativeIndex>=0) gesture=false;
+        return TicketAction::Wait;
+    }
+    void Close(bool yes) { phase=TicketPhase::Leaving; armed=false; confirm=yes; }
+    void Invalidate() { confirm=false; }
+    bool Departed(island_sessions::Session &out) {
+        if (phase!=TicketPhase::Leaving) return false;
+        const bool yes=confirm && island_sessions::CanJoin(chosen);
+        if (yes) out=chosen;
+        *this={};
+        return yes;
+    }
+};
+constexpr bool ConfirmRetired(bool ownerGone, bool nativeGone, bool closing, bool cancel, bool failed,
+                              bool stopping, unsigned nativeResult, std::uint32_t nativeSelection) {
+    return ownerGone && nativeGone && closing && !cancel && !failed && !stopping && nativeResult==0 && nativeSelection==0xFFFFFFFFu;
+}
+struct Confirmation {
+    island_sessions::Session value{};
+    bool valid = false;
+    void Publish(island_sessions::Session session) { if (island_sessions::CanJoin(session) && !valid) { value=session; valid=true; } }
+    void Clear() { *this={}; }
+    bool Take(island_sessions::Session &session) {
+        if (!valid) return false;
+        session=value; Clear(); return true;
+    }
+};
 } // namespace detail
 } // namespace gohan::game::island_village_list
