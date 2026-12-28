@@ -5,16 +5,35 @@
 namespace gohan::ui::bottom_screen_lease {
 namespace {
 // handover は手渡しの回数（増えたら一度だけ手渡す）。
-struct Request { std::uint32_t owners = 0, chat = 0, returned = 0, handover = 0; bool stop = false; };
+struct Request {
+    std::uint32_t owners = 0, chat = 0, returned = 0, handover = 0;
+    std::uint32_t exclusive = 0, serial = 0;
+    bool stop = false;
+};
 BottomScreenLease lease;
 Request desired;
 core::Mailbox<Request> requests;
 core::Mailbox<LeaseStatus> published;
 std::uint32_t request_generation = 0;
-std::uint32_t applied_owners = 0, applied_chat = 0, applied_handover = 0;
+std::uint32_t applied_owners = 0, applied_chat = 0, applied_handover = 0, applied_serial = 0;
 bool wired = false;
 core::SpinMutex request_mutex, status_mutex;
-bool Publish(const Request &next) {
+// ゲームのフレームや終了の合図から呼ぶ排他入口は、他スレッドを待たない。
+class TryRequestLock {
+  public:
+    TryRequestLock() : locked_(request_mutex.TryLock()) {}
+    ~TryRequestLock() { if (locked_) request_mutex.Unlock(); }
+    explicit operator bool() const { return locked_; }
+  private:
+    bool locked_;
+};
+void ClearExclusive(Request &next) {
+    if (!(next.owners & next.exclusive) && (next.returned & next.exclusive) == next.exclusive)
+        next.exclusive = 0;
+}
+bool Publish(Request next) {
+    next.serial = desired.serial + 1;
+    if (!next.serial) ++next.serial;
     if (!requests.TryPublish(next)) return false;
     desired = next; return true;
 }
@@ -28,7 +47,7 @@ void FrameStep() {
         lease.ResourcesReturned(request.returned);
         if (request.handover != applied_handover) { lease.HandOver(0); applied_handover = request.handover; }
         if (request.stop) lease.RequestStop();
-        applied_owners = request.owners; applied_chat = request.chat;
+        applied_owners = request.owners; applied_chat = request.chat; applied_serial = request.serial;
     }
     switch (lease.Step(game::ReadBottomScreen())) {
     case LeaseCommand::HideMap: case LeaseCommand::HideOther: case LeaseCommand::HideTab:
@@ -44,7 +63,9 @@ void FrameStep() {
     case LeaseCommand::None: break;
     }
     game::HoldFieldReturn(lease.Holding());
-    published.TryPublish(lease.Status());
+    auto status = lease.Status();
+    status.request_serial = applied_serial;
+    published.TryPublish(status);
 }
 }
 bool ConfigureCleanup(unsigned owner, BottomScreenLease::Cleanup cleanup) {
@@ -52,25 +73,46 @@ bool ConfigureCleanup(unsigned owner, BottomScreenLease::Cleanup cleanup) {
 }
 bool Acquire(std::uint32_t owners, bool over_chat) {
     core::LockGuard lock(request_mutex);
-    if (desired.stop) return false;
+    if (desired.stop || (desired.exclusive && (owners != desired.exclusive || over_chat))) return false;
     auto next = desired; next.owners |= owners; next.returned &= ~owners;
     if (over_chat) next.chat |= owners; else next.chat &= ~owners;
     return Publish(next);
 }
+bool AcquireExclusive(std::uint32_t owner) {
+    if (!owner || (owner & (owner - 1))) return false;
+    TryRequestLock lock;
+    if (!lock || !wired || desired.stop || desired.owners || desired.exclusive) return false;
+    LeaseStatus status;
+    std::uint32_t generation = 0;
+    if (published.ReadIfNew(status, generation) != core::MailRead::Updated ||
+        status.request_serial != desired.serial || !status.drained || !status.restored || status.requested || status.stopping) return false;
+    auto next = desired; next.exclusive = owner; next.owners = owner; next.returned &= ~owner; next.chat &= ~owner;
+    return Publish(next);
+}
+bool ReleaseExclusive(std::uint32_t owner) {
+    if (!owner || (owner & (owner - 1))) return false;
+    TryRequestLock lock;
+    if (!lock) return false;
+    if (!desired.exclusive) return !(desired.owners & owner);
+    if (desired.exclusive != owner) return false;
+    auto next = desired;
+    next.owners &= ~owner; next.chat &= ~owner; next.returned |= owner; next.exclusive = 0;
+    return Publish(next);
+}
 bool Release(std::uint32_t owners) {
     core::LockGuard lock(request_mutex);
-    auto next = desired; next.owners &= ~owners; next.chat &= ~owners; return Publish(next);
+    auto next = desired; next.owners &= ~owners; next.chat &= ~owners; ClearExclusive(next); return Publish(next);
 }
 bool HandOver(std::uint32_t owners) {
     core::LockGuard lock(request_mutex);
-    if (desired.stop) return false;
+    if (desired.stop || desired.exclusive) return false;
     auto next = desired;
     next.owners &= ~owners; next.chat &= ~owners; next.returned |= owners; ++next.handover;
     return Publish(next);
 }
 bool ResourcesReturned(std::uint32_t owners) {
     core::LockGuard lock(request_mutex);
-    auto next = desired; next.returned |= owners; return Publish(next);
+    auto next = desired; next.returned |= owners; ClearExclusive(next); return Publish(next);
 }
 bool Wire() {
     if (wired) return true;

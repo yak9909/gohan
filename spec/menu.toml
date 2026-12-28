@@ -507,6 +507,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "game.island_sessions"
+label = "オンライン島のセッション一覧"
+desc = "駅でベストフレンド通信をONにし、接続を確認してから使います。実行後はメニューを閉じます。通信設定により最大1件または18件です。検索はBまたは再実行で中止できます。島には入りません。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
 id = "game.keyboard"
 label = "キーボード"
 desc = "キーボードとチャットに関するチートです。"

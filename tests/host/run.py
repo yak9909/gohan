@@ -327,6 +327,12 @@ def main() -> int:
          'src/core/frame.cpp', 'src/world/unit_cursor.cpp'], 'test_p4a2')
     run(['tests/host/test_preview.cpp', 'src/world/preview.cpp', 'src/world/scene_resources.cpp',
          'src/core/jobs.cpp', 'src/core/frame.cpp'], 'test_preview')
+    run(['tests/host/test_island_search.cpp'], 'test_island_search')
+    run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')
+    island_entry = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
+         'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry', ('src', 'build/host/gen-sample'))
+    for mode in ((), ('shutdown',), ('stalled',)):
+        executions.append([str(island_entry), *mode])
     run(['tests/host/test_bottom_screen_lease.cpp', 'src/ui/lease/bottom_screen_lease.cpp',
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/core/frame.cpp'],
         'test_bottom_screen_lease')

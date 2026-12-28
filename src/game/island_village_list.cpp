@@ -1,0 +1,384 @@
+#include "game/island_village_list.hpp"
+#include "game/island_village_list_model.hpp"
+#include "core/crc32.hpp"
+#include "core/signal.hpp"
+#include "game/bottom_screen.hpp"
+#include "game/generated/api.hpp"
+#include "game/heap.hpp"
+#include "game/hook_batch.hpp"
+#include "game/input_hook.hpp"
+#include "game/memory.hpp"
+#include <3ds.h>
+#include <array>
+#include <cstring>
+
+namespace gohan::game::island_village_list {
+namespace {
+using namespace generated;
+using detail::Identity;
+using Address = std::uintptr_t;
+constexpr unsigned Station = 2, Menu = 0x77, Profile = 595;
+constexpr Address StationImport = 0x001504F8, Unloaded = 0x007B1428;
+constexpr Address Request = Menu_RequestOpen_addr, OpenProfile = 0x00528C60;
+constexpr Address Allocator = 0x00569170, CurrentHeap = 0x0096F350, SetHeap = 0x0012CD44;
+constexpr Address CanPoll = 0x005CDAE4, MenuId = 0x00949D1F, SelectedResult = 0x00949D58;
+constexpr Address MenuProfiles = 0x009863E4, NetObject = 0x0094D63C;
+constexpr unsigned ObjectBytes = 0x77B8, ListOffset = 0xF9C;
+constexpr unsigned CountAt = 0x9C4, SetupAt = 0x9DC, SelectedAt = 0xAE8;
+constexpr unsigned FirstText = 0x14C4, FirstStride = 68, SecondText = 0x2F54, SecondStride = 64;
+constexpr unsigned TextData = 24, PeopleAt = 0x4854, RowMax = 100;
+constexpr unsigned ActorCalcSlot = 9, FillSlot = 13;
+constexpr unsigned ActorSlots = 25, ListSlots = 26;
+constexpr unsigned MainState = 52, MainAdjust = 56, BackgroundShown = 954;
+constexpr unsigned ResultIndex = 0x77B0, ResultAccepted = 0x77B7;
+constexpr unsigned CommonButton = 0x609C;
+constexpr unsigned Constructor = 0x2938, ActorTableAt = 0x2BC4, ListTableAt = 0xA1AC;
+constexpr unsigned ActorCalcAt = 0x22C8, FillAt = 0x9D00, WaitAt = 0xA14, NoWaitAt = 0xA10;
+constexpr unsigned SetStateAt = 0x6D78, LeaveAt = 0xD24, Descriptor = 0xB5C;
+
+constexpr CodeCheck StaticChecks[] = {
+    {Request,32,0xC172B928}, {OpenProfile,32,0x791DA831}, {SetHeap,32,0x6121285D},
+    {Allocator,32,0x27DEF9D4}, {CanPoll,32,0x1F7B5F5D},
+    {ButtonActionControl_IsDecided_addr,32,0xA618B24B}, {Actor_RequestDestroy_addr,32,0x10F29CAE},
+};
+struct Check { unsigned offset; std::uint32_t crc; };
+constexpr Check ModuleChecks[] = {
+    {Constructor,0xF327867E}, {0x1E88,0x01FC3ABF}, {ActorCalcAt,0xCACEA2B1},
+    {0x24E8,0xC5BC5C02}, {FillAt,0xD67F1D1F}, {WaitAt,0xA69E6EB7},
+    {NoWaitAt,0x719F2350}, {SetStateAt,0x9B50D913}, {LeaveAt,0xD9A740B9},
+    {0xDD0,0xB3ACD25}, {0x6A5C,0x450A9531}, {0x2BEC,0xF6B1F94E},
+};
+static_assert(island_sessions::MaxSessions <= RowMax);
+static_assert(ListOffset + FirstText + RowMax * FirstStride <= ListOffset + SecondText);
+static_assert(ListOffset + SecondText + RowMax * SecondStride <= ListOffset + PeopleAt);
+static_assert(ListOffset + PeopleAt + RowMax < ObjectBytes);
+static_assert(SelectedAt + ListOffset == 0x1A84);
+
+struct SessionState {
+    detail::Rows rows;
+    Identity owner;
+    Address module = 0, actorTable = 0, listTable = 0, manager = 0;
+    std::uint32_t oldSelection = 0;
+    std::uint8_t oldResult = 0;
+    unsigned frames = 0;
+    bool cancel = false, closing = false, requested = false;
+    bool installed = false, failed = false, accepting = false, destroyRequested = false, bHeld = false;
+};
+SessionState state;
+std::array<Address, ActorSlots + 2> actorCopy{};
+std::array<Address, ListSlots + 2> listCopy{};
+core::Signal ready, stopping;
+core::ActivityCount callbacks;
+struct CallbackScope { CallbackScope(){callbacks.Enter();} ~CallbackScope(){callbacks.Leave();} };
+
+// 終了時にもフレーム用の読み取りキャッシュを使わず、対象の領域を確かめる。
+bool Area(Address address, std::size_t size, unsigned permissions) {
+    MemInfo info; PageInfo page;
+    return address && R_SUCCEEDED(svcQueryMemory(&info, &page, address)) &&
+        info.state != MEMSTATE_FREE && (info.perm & permissions) == permissions &&
+        address >= info.base_addr && address - info.base_addr <= info.size &&
+        size <= info.size - (address - info.base_addr);
+}
+template<class T> bool Load(Address address, T &out) {
+    if (!Area(address, sizeof(T), MEMPERM_READ)) return false;
+    std::memcpy(&out, reinterpret_cast<const void *>(address), sizeof(out));
+    return true;
+}
+template<class T> T Read(Address address) {
+    T value{};
+    Load(address,value);
+    return value;
+}
+template<class T> bool Write(Address address, const T &value) {
+    if (!Area(address,sizeof(value),MEMPERM_READ|MEMPERM_WRITE)) return false;
+    std::memcpy(reinterpret_cast<void *>(address), &value, sizeof(value));
+    return true;
+}
+bool Writable(Address at, std::size_t bytes) { return Area(at,bytes,MEMPERM_READ|MEMPERM_WRITE); }
+
+Address Module(bool verify) {
+    const Address slot = Read<Address>(StationImport);
+    if (slot == Unloaded || slot <= Constructor) return 0;
+    const auto base = slot - Constructor;
+    if (!verify) return base;
+    for (const auto &check : ModuleChecks) {
+        if (!Area(base + check.offset,16,MEMPERM_READ|MEMPERM_EXECUTE) ||
+            core::Crc32({reinterpret_cast<const std::uint8_t *>(base+check.offset),16}) != check.crc) return 0;
+    }
+    return base;
+}
+Address Manager() { return Read<Address>(g_BsMenuMgr_addr); }
+bool SameScene() {
+    return Read<std::uint8_t>(g_CurrentRoomId_addr) == Station && Manager() == state.manager &&
+        Module(false) == state.module;
+}
+Identity Actor(Address self) {
+    std::uint32_t serial = 0;
+    std::uint16_t profile = 0;
+    const Address mgr = Read<Address>(g_BaseMgr_addr);
+    if (!self || !memory::IsHeapPointer(self) || !mgr || !Load(self+4,serial) ||
+        !Load(self+12,profile) || profile != Profile ||
+        Read<Address>(mgr + detail::ProcessSlot(serial)*20) != self) return {};
+    return {self,serial};
+}
+bool Owned() { return detail::Same(state.owner,Actor(state.owner.actor)); }
+bool IsOpenRequest() {
+    return Read<std::uint8_t>(MenuId) == Menu && Read<std::uint8_t>(g_MenuOpenState_addr) == 2;
+}
+Address ActorTable() { return reinterpret_cast<Address>(actorCopy.data()+2); }
+Address ListTable() { return reinterpret_cast<Address>(listCopy.data()+2); }
+bool TablesLive() {
+    auto self = state.owner.actor;
+    return Owned() && Read<Address>(self) == ActorTable() && Read<Address>(self+ListOffset) == ListTable();
+}
+bool RestoreTables() {
+    if (!state.installed) return true;
+    if (!Owned()) { state.installed=false; return true; }
+    const auto self=state.owner.actor;
+    Address actorTable=0, listTable=0;
+    if (!Load(self,actorTable) || !Load(self+ListOffset,listTable)) return false;
+    if (detail::RestoreSlot(state.owner,Actor(self),listTable,ListTable()) &&
+        !Write(self+ListOffset,state.listTable)) return false;
+    if (detail::RestoreSlot(state.owner,Actor(self),actorTable,ActorTable()) &&
+        !Write(self,state.actorTable)) return false;
+    if (!Load(self,actorTable) || !Load(self+ListOffset,listTable) ||
+        actorTable==ActorTable() || listTable==ListTable()) return false;
+    state.installed=false;
+    return true;
+}
+void ClearResult() {
+    if (!Owned()) return;
+    Write(state.owner.actor+ResultAccepted,std::uint8_t(0));
+    Write(state.owner.actor+ResultIndex,std::int32_t(-1));
+}
+bool Destroy(bool stopped) {
+    if (!Owned()) { state.installed=false; return true; }
+    const auto self=state.owner.actor;
+    ClearResult();
+    // 元の表へ戻す前に、閲覧待ちの詳細・更新を純正の無処理へ置き、
+    // ゲームのプロセスが先に破棄予約を見るようにする。
+    if (Read<Address>(self+MainState)==state.module+WaitAt &&
+        !Write(self+MainState,state.module+NoWaitAt)) return false;
+    if (!state.destroyRequested) {
+        if (stopped || !SameScene()) {
+            // この画面に別のプロセスは生成されない。終了中はゲームの関数を呼ばない。
+            auto phase=Read<std::uint8_t>(self+14);
+            if (phase!=2 && !Write(self+15,std::uint8_t(1))) return false;
+        } else reinterpret_cast<void (*)(void *)>(Actor_RequestDestroy_addr)(reinterpret_cast<void *>(self));
+        if (Owned() && !Read<std::uint8_t>(self+15) && Read<std::uint8_t>(self+14)!=2) return false;
+        state.destroyRequested=true;
+    }
+    state.accepting=false;
+    state.closing=true;
+    return RestoreTables();
+}
+void Finish() {
+    if (!RestoreTables()) return;
+    // 自分の要求の取り消しだけを戻し、別の画面の結果は変えない。
+    if (SameScene() && !Read<Address>(g_MenuScreenListHead_addr) &&
+        Read<std::uint8_t>(g_MenuOpenState_addr) == 1 &&
+        Read<std::uint8_t>(MenuId) == Menu) {
+        const auto result = Read<std::uint8_t>(g_MenuInputResult_addr);
+        if (result == 0 || result == 2) {
+            Write(g_MenuInputResult_addr,state.oldResult);
+            if (Read<std::uint32_t>(SelectedResult) == 0xFFFFFFFFu) Write(SelectedResult,state.oldSelection);
+        }
+    }
+    state={};
+}
+bool TextRecord(Address address, unsigned cap) {
+    // 構築済みのWordPtrが自己的な末尾配列を参照していることを確かめる。
+    // WordPtrの+8は容量であり現在長ではない。純正の読取関数は+4を返し、
+    // 文字列描画側は終端を読む。型・バッファ・容量を変えず末尾だけ書き換える。
+    return Read<Address>(address+4) == address+TextData && Read<std::uint8_t>(address+12)==4 &&
+        Read<unsigned>(address+8) == cap && Writable(address+TextData,cap*sizeof(char16_t));
+}
+bool Fill(void *object) {
+    CallbackScope scope;
+    const auto list = reinterpret_cast<Address>(object);
+    if (!TablesLive() || list != state.owner.actor+ListOffset || !SameScene() || stopping.Get()) return false;
+    const auto rows = state.rows.count;
+    for (unsigned i=0;i<rows;++i) {
+        const Address id = list + FirstText + i*FirstStride, pop = list+SecondText+i*SecondStride;
+        if (!TextRecord(id,22) || !TextRecord(pop,20) || !Writable(list+PeopleAt+i,1)) {
+            state.failed = true; return false;
+        }
+    }
+    for (unsigned i=0;i<rows;++i) {
+        const auto row=detail::MakeRow(state.rows.values[i]);
+        Write(list+FirstText+i*FirstStride+TextData,row.id);
+        Write(list+SecondText+i*SecondStride+TextData,row.population);
+        Write(list+PeopleAt+i,row.people);
+    }
+    // 行の提供元はこの専用コピーだけ。純正の村検索結果へは触れない。
+    return Write(list+CountAt,std::uint32_t(rows));
+}
+bool BeginLeave(Address self) {
+    const Address table = Read<Address>(state.module+Descriptor);
+    const Address calc = Read<Address>(table+0x40);
+    const auto adjustment = Read<std::uint32_t>(table+0x44);
+    if (calc != state.module+LeaveAt || adjustment) return false;
+    ClearResult();
+    state.closing=true; state.accepting=false;
+    reinterpret_cast<void (*)(void *,Address,std::uint32_t)>(state.module+SetStateAt)(
+        reinterpret_cast<void *>(self+40),calc,adjustment);
+    return true;
+}
+int Calc(void *object) {
+    CallbackScope scope;
+    const Address self = reinterpret_cast<Address>(object);
+    if (!TablesLive() || self != state.owner.actor) return 2;
+    if (stopping.Get() || state.failed || !SameScene()) {
+        Destroy(false); return 2;
+    }
+    const auto local = state.module;
+    const bool wait = Read<Address>(self+MainState) == local+WaitAt && !Read<std::uint32_t>(self+MainAdjust);
+    // 純正の閲覧待ちは「選択→村詳細」「更新→ネット検索」を行う。この個体だけその
+    // 呼出を同じモジュールの何もしない関数に置き換え、前後のスクロール・ボタン更新を使う。
+    if (wait && !Write(self+MainState,local+NoWaitAt)) { Destroy(false); return 2; }
+    const int result = reinterpret_cast<int (*)(void *)>(local+ActorCalcAt)(object);
+    if (!TablesLive() || !SameScene()) { state.accepting=false; return result; }
+    if (wait && Read<Address>(self+MainState) == local+NoWaitAt &&
+        !Write(self+MainState,local+WaitAt)) { Destroy(false); return result; }
+    const bool waiting = Read<Address>(self+MainState)==local+WaitAt && !Read<std::uint32_t>(self+MainAdjust);
+    // 項目を選んでも詳細画面や通信要求を出さず、表示自体は純正スクロールに任せる。
+    const bool button = waiting && reinterpret_cast<ButtonActionControl_IsDecided_t>(ButtonActionControl_IsDecided_addr)(
+        reinterpret_cast<void *>(self+CommonButton));
+    const bool b = (ReadInputSnapshot().buttons & 2u) != 0; // ゲームの B
+    const bool freshB=state.accepting && b && !state.bHeld;
+    state.bHeld=b;
+    const auto action = detail::Decide(true,waiting,state.cancel||freshB,button,state.failed);
+    if (action == detail::Action::ReadOnly || action == detail::Action::Close) {
+        Write(self+BackgroundShown,std::uint8_t(1));
+        ClearResult();
+        state.accepting = action == detail::Action::ReadOnly;
+        if (action == detail::Action::Close && !BeginLeave(self)) Destroy(false);
+    } else {
+        state.accepting = false;
+        if (action == detail::Action::Destroy) Destroy(false);
+    }
+    return result;
+}
+bool Install(Address self) {
+    if (!Owned() || !SameScene() || !Writable(self,ObjectBytes)) return false;
+    const auto list = self+ListOffset;
+    state.actorTable=Read<Address>(state.module+ActorTableAt);
+    state.listTable=Read<Address>(state.module+ListTableAt);
+    // 画面の生成初期だけ差し替える。すでに普通の村一覧を構築した画面は採らない。
+    if (Read<std::uint8_t>(self+36) != Menu || Read<unsigned>(self+76)>4 || Read<unsigned>(list+SetupAt)>1 ||
+        Read<Address>(self)!=state.actorTable || Read<Address>(list)!=state.listTable ||
+        !Area(state.actorTable-8,actorCopy.size()*sizeof(Address),MEMPERM_READ) ||
+        !Area(state.listTable-8,listCopy.size()*sizeof(Address),MEMPERM_READ) ||
+        Read<Address>(state.actorTable+ActorCalcSlot*4)!=state.module+ActorCalcAt ||
+        Read<Address>(state.actorTable)!=state.module+0x6A5C ||
+        Read<Address>(state.listTable+FillSlot*4)!=state.module+FillAt) return false;
+    std::memcpy(actorCopy.data(),reinterpret_cast<const void *>(state.actorTable-8),sizeof(actorCopy));
+    std::memcpy(listCopy.data(),reinterpret_cast<const void *>(state.listTable-8),sizeof(listCopy));
+    actorCopy[ActorCalcSlot+2]=reinterpret_cast<Address>(&Calc);
+    listCopy[FillSlot+2]=reinterpret_cast<Address>(&Fill);
+    state.installed=true;
+    if (Write(list,ListTable()) && Write(self,ActorTable())) return true;
+    RestoreTables(); return false;
+}
+Address ProfileOpen() {
+    const Address alloc=reinterpret_cast<Address (*)()>(Allocator)();
+    const Address heap=Read<Address>(alloc+4), mgr=Read<Address>(CurrentHeap);
+    if (!heap || !mgr || !Area(heap,4,MEMPERM_READ)) return 0;
+    // 通常の Menu_PollOpen と同じく画面のヒープを選んでから、同じ画面番号の生成を要求。
+    // 直接戻り値を受け、他の画面または既に稼働した個体を取り違えない。
+    auto change=reinterpret_cast<Address (*)(Address,Address)>(SetHeap);
+    const Address saved=change(mgr,heap);
+    if (!IsOpenRequest() || !Write(g_MenuOpenState_addr,std::uint8_t(3))) {
+        if (saved!=1) change(mgr,saved);
+        return 0;
+    }
+    const auto instance=reinterpret_cast<Address (*)(unsigned,Address,unsigned,unsigned)>(OpenProfile)(Profile,0,Menu,0);
+    if (saved!=1) change(mgr,saved);
+    if (!instance && Read<std::uint8_t>(g_MenuOpenState_addr)==3) Write(g_MenuOpenState_addr,std::uint8_t(1));
+    return instance;
+}
+bool RoomReady() {
+    return Read<std::uint8_t>(g_CurrentRoomId_addr)==Station &&
+        Manager() && Read<Address>(NetObject) && Module(true) &&
+        Read<std::uint16_t>(MenuProfiles+2*Menu)==Profile;
+}
+} // namespace
+
+bool Wire() {
+    ready.Set(VerifyNative(StaticChecks));
+    stopping.Set(false);
+    return ready.Get();
+}
+bool Available() {
+    return ready.Get() && !stopping.Get() && RoomReady();
+}
+bool Start(std::span<const island_sessions::Session> sessions) {
+    if (Busy() || !Available() || Read<std::uint8_t>(g_MenuOpenState_addr)!=1 ||
+        Read<Address>(g_MenuScreenListHead_addr) ||
+        !(Read<std::uint32_t>(vc_MENU_FLAGS_addr)&MenuFlags_MapOutDone) ||
+        reinterpret_cast<bool (*)()>(CanPoll)() ||
+        !heap::Measure(heap::Kind::Layout).Allows(0x50000,0x8000) ||
+        !heap::Measure(heap::Kind::Resource,0x80).Allows(0x28000,0x18000) ||
+        !heap::Measure(heap::Kind::Command,0x80).Allows(0x50000,0x20000) ||
+        !state.rows.Set(sessions)) return false;
+    state.module=Module(true); state.manager=Manager();
+    state.oldResult=Read<std::uint8_t>(g_MenuInputResult_addr);
+    state.oldSelection=Read<std::uint32_t>(SelectedResult);
+    state.bHeld=(ReadInputSnapshot().buttons & 2u) != 0;
+    if (!state.module || !reinterpret_cast<Menu_RequestOpen_t>(Request)(Menu,0)) { state={}; return false; }
+    state.requested=true;
+    Write(g_MenuInputResult_addr,std::uint8_t(2));
+    auto self=ProfileOpen();
+    if (!self) {
+        // 生成が途中で断られたとき、リスト中の当該個体が残っていれば破棄要求。
+        const auto head=Read<Address>(g_MenuScreenListHead_addr);
+        if (head && Read<std::uint8_t>(MenuId)==Menu) {
+            const auto candidate=Read<Address>(head+12);
+            if (Actor(candidate).actor && Read<std::uint8_t>(candidate+36)==Menu &&
+                Read<Address>(candidate)==Read<Address>(state.module+ActorTableAt)) self=candidate;
+        }
+    }
+    state.owner=Actor(self);
+    if (!state.owner.actor || !Install(self)) {
+        if (state.owner.actor) Destroy(false);
+        if (IsOpenRequest()) Write(g_MenuOpenState_addr,std::uint8_t(1));
+        if (!state.owner.actor) { Finish(); return false; }
+        return true; // 生成された個体の退場を見届けてから貸出を返す
+    }
+    return true;
+}
+void Step() {
+    if (!Busy()) return;
+    if (!Owned()) { Finish(); return; }
+    if (stopping.Get() || !SameScene() || state.failed) { Destroy(false); return; }
+    if (!state.installed) return;
+    if (state.accepting) state.frames=0;
+    else if (++state.frames>600) Destroy(false); // 資源準備や退場が止まったときだけ、安全側へ
+}
+bool Busy() { return state.requested; }
+bool AcceptingInput() { return Busy() && state.accepting && !state.closing && !stopping.Get(); }
+void Cancel() { if (Busy()) { state.cancel=true; state.accepting=false; } }
+void StopForExit() { stopping.Set(); }
+void Shutdown() {
+    StopForExit();
+    if (Busy()) {
+        // 通常終了では実行中の短い呼出の帰りを待ち、停止を確認してから表を外す。
+        // フレーム停止時にも無限待ちせず、破棄予約と表の取り外しを優先する。
+        for (unsigned n=0;n<32;++n) {
+            bool detached=false;
+            {
+                PausedGame pause;
+                if (callbacks.Get()==0 || n==31) {
+                    detached=Owned()?Destroy(true):RestoreTables();
+                    if (IsOpenRequest()) Write(g_MenuOpenState_addr,std::uint8_t(1));
+                }
+            }
+            if (detached) break;
+            BottomScreenWait(2);
+        }
+        // 生存中は貸出を返さない。プラグイン参照は先に外し、純正側が退場を続ける。
+        if (!Owned() && !state.installed) Finish();
+    }
+    ready.Set(false);
+}
+} // namespace gohan::game::island_village_list

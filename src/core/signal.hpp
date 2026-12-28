@@ -15,6 +15,22 @@ class Signal {
     std::atomic<bool> value_{false};
 };
 
+// スレッド間の小さな状態値。公開と受け取りは同じ規則に揃え、待たない。
+template<class T> class AtomicValue {
+    static_assert(std::atomic<T>::is_always_lock_free);
+  public:
+    explicit constexpr AtomicValue(T initial = {}) : value_(initial) {}
+    T Get() const { return value_.load(std::memory_order_acquire); }
+    void Set(T value) { value_.store(value, std::memory_order_release); }
+    bool CompareExchange(T &expected, T value) {
+        return value_.compare_exchange_strong(expected, value, std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+  private:
+    std::atomic<T> value_;
+};
+// ゲーム側の完了印を見た後、対応する結果の読み込み順を保つ。
+inline void AcquireFence() { std::atomic_thread_fence(std::memory_order_acquire); }
+
 // 実行中の短い処理を数える。停止時に待機せず、観測された数を確認できる。
 class ActivityCount {
   public:

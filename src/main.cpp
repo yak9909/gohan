@@ -46,12 +46,15 @@
 #include "features/drop_method/drop_method.hpp"
 #include "features/player_switch/player_switch.hpp"
 #include "features/pretendo/pretendo.hpp"
+#include "features/island_sessions/island_sessions.hpp"
+#include "game/island_village_list.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "features/day_change/day_change.hpp"
 #include "game/input_hook.hpp"
 #include "game/lyt/top_overlay.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/native_panels.hpp"
+#include "ui/lease/bottom_screen_lease.hpp"
 #include "world/fgobj_draw_hook.hpp"
 #include "world/unit_cursor.hpp"
 #include "world/preview.hpp"
@@ -134,6 +137,7 @@ bool OpenCtrpfMenu() {
 // ほかの合図（スリープ・HOME・入れ替え）では何もしない。
 void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
+        gohan::features::island_sessions::StopForExit(); // 終了時は新規検索と一覧の開始を止める。
         gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
         gohan::core::jobs::StopForExit();
@@ -160,6 +164,11 @@ int main() {
     features.Add(gohan::game::memory::Feature());
     features.Add(gohan::game::lyt::TopOverlayFeature());
     features.Add(gohan::ui::renderer::RendererFeature());
+    // 強制終了でも、純正の駅の一覧が退場するまで下画面の資源を返した扱いにしない。
+    if (!gohan::ui::bottom_screen_lease::ConfigureCleanup(11, +[] {
+        gohan::game::island_village_list::Step();
+        return !gohan::game::island_village_list::Busy();
+    })) return 1;
     features.Add(gohan::ui::native_panels::Feature());
     features.Add(gohan::features::map_collapse::Feature());
     features.Add(gohan::features::map_players::Feature());
@@ -201,6 +210,7 @@ int main() {
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
     features.Add(gohan::features::pretendo::Feature());
+    features.Add(gohan::features::island_sessions::Feature());
     for (auto bindings : {gohan::features::player::Bindings(), gohan::features::passport::Bindings(), gohan::features::field::Bindings(),
                           gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::unlock_works::Bindings(), gohan::features::town::grass_type::Bindings(), gohan::features::town_street::Bindings(),
                           gohan::features::map_collapse::Bindings(), gohan::features::map_players::Bindings(), gohan::features::gameplay::Bindings(),
@@ -213,7 +223,8 @@ int main() {
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings()}) {
+                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings(),
+                          gohan::features::island_sessions::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV
