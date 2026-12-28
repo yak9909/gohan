@@ -2,6 +2,7 @@
 #include "core/frame.hpp"
 #include "core/signal.hpp"
 #include "game/island_identity.hpp"
+#include "game/island_test_observe.hpp"
 #include "menu_ids.hpp"
 #include "ui/island_overlay.hpp"
 
@@ -10,7 +11,10 @@ namespace {
 core::Signal wired, enabled, exiting;
 void Step() {
     game::island_identity::Snapshot snapshot{};
-    if (wired.Get() && enabled.Get() && !exiting.Get()) game::island_identity::Read(snapshot);
+    if (wired.Get() && enabled.Get() && !exiting.Get()) {
+        game::island_test_observe::Step();
+        game::island_identity::Read(snapshot);
+    }
     if (!enabled.Get() || exiting.Get()) snapshot = {};
     ui::island_overlay::Set(snapshot);
     if (!enabled.Get() || exiting.Get()) ui::island_overlay::Hide();

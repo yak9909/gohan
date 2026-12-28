@@ -5,6 +5,7 @@
 #include "core/sync.hpp"
 #endif
 #include "game/kanji_relocations.hpp"
+#include "game/romfs.hpp"
 #include <3ds.h>
 #include <algorithm>
 #include <cstdlib>
@@ -73,20 +74,56 @@ std::uint32_t Milliseconds(u64 from) {
 }
 
 // 本体の NAND にある 2 つの資源: 辞書（共有データ）と、キーボードのコード。
+class SystemFile {
+  public:
+    SystemFile() = default;
+    SystemFile(const SystemFile &) = delete;
+    ~SystemFile() { if (file_ && R_FAILED(FSFILE_Close(file_))) svcCloseHandle(file_); }
+    bool Open(bool code, std::uint32_t bytes) {
+        if (file_) return false;
+        const u32 title[4] = {code ? 0x0000C002u : 0x00011902u, code ? 0x00040030u : 0x0004009Bu, 0, 0};
+        const u32 name[5] = {0, 0, code ? 2u : 0u, code ? 0x646F632Eu : 0u, code ? 0x65u : 0u}; // コードは ".code"
+        const FS_Path archive{PATH_BINARY, sizeof(title), title}, path{PATH_BINARY, sizeof(name), name};
+        if (R_FAILED(FSUSER_OpenFileDirectly(&file_, ARCHIVE_SAVEDATA_AND_CONTENT, archive, path, FS_OPEN_READ, 0)) || !file_)
+            return false;
+        u64 size = 0;
+        if (R_FAILED(FSFILE_GetSize(file_, &size)) || size != bytes) return false;
+        bytes_ = bytes;
+        return true;
+    }
+    romfs::Reader Source() {
+        return {this, bytes_, [](void *self, std::uint64_t offset, void *out, std::size_t bytes) {
+            auto &f = *static_cast<SystemFile *>(self);
+            if (!f.file_ || offset > f.bytes_ || bytes > f.bytes_ - offset) return false;
+            u32 got = 0;
+            return R_SUCCEEDED(FSFILE_Read(f.file_, &got, offset, out, static_cast<u32>(bytes))) && got == bytes;
+        }};
+    }
+  private:
+    Handle file_ = 0;
+    std::uint32_t bytes_ = 0;
+};
+
 bool ReadSystemFile(bool code, std::uint8_t *out, std::uint32_t bytes, std::uint32_t crc) {
-    const u32 title[4] = {code ? 0x0000C002u : 0x00011902u, code ? 0x00040030u : 0x0004009Bu, 0, 0};
-    const u32 name[5] = {0, 0, code ? 2u : 0u, code ? 0x646F632Eu : 0u, code ? 0x65u : 0u}; // コードは ".code"
-    const FS_Path archive{PATH_BINARY, sizeof(title), title}, path{PATH_BINARY, sizeof(name), name};
-    Handle file = 0;
-    if (R_FAILED(FSUSER_OpenFileDirectly(&file, ARCHIVE_SAVEDATA_AND_CONTENT, archive, path, FS_OPEN_READ, 0)) || !file)
-        return false;
-    u64 size = 0;
-    u32 got = 0;
-    // コードは、1 回で全体を読まないと失敗する。
-    const bool read = R_SUCCEEDED(FSFILE_GetSize(file, &size)) && size == bytes &&
-                      R_SUCCEEDED(FSFILE_Read(file, &got, 0, out, bytes)) && got == bytes;
-    if (R_FAILED(FSFILE_Close(file))) svcCloseHandle(file);
-    return read && Crc32({out, bytes}) == crc;
+    SystemFile file;
+    // コードは、1回で全体を読まないと失敗する。
+    return file.Open(code, bytes) && file.Source().Read(0, out, bytes) && Crc32({out, bytes}) == crc;
+}
+
+Failure AcquireDictionary() {
+    if (storage.AcquireForInput(Memory)) {
+        return ReadSystemFile(false, storage.View().dictionary.bytes, DictionaryBytes, DictionaryCrc)
+            ? Failure::None : Failure::Dictionary;
+    }
+    if (!storage.CanScatter()) return Failure::Allocate;
+    SystemFile file;
+    if (!file.Open(false, DictionaryBytes)) return Failure::Dictionary;
+    const auto source = file.Source();
+    DictionaryLayout layout;
+    if (!InspectDictionaries(source, layout)) return Failure::Layout;
+    if (!storage.AcquireScattered(Memory, layout)) return Failure::Allocate;
+    return LoadScatteredDictionaries(storage.View(), source, DictionaryCrc)
+        ? Failure::None : Failure::Dictionary;
 }
 
 void FreeArena() {
@@ -125,16 +162,17 @@ Failure Load() {
     last.measured = true;
     MeasureFree(last.free_kib, last.largest_kib);
 #endif
-    if (!storage.AcquireForInput(Memory)) {
+    Failure failure = AcquireDictionary();
+    if (failure != Failure::None) {
+        // 個別辞書の読み込み途中で失敗した時も、カーネルへは何も渡さず全領域を返す。
+        FreeArena();
 #ifdef GOHAN_DEV
         MeasureFree(last.after_free_kib, last.after_largest_kib);
 #endif
-        return Failure::Allocate;
+        return failure;
     }
     const auto arena = storage.View();
-    Failure failure = Failure::None;
-    if (!ReadSystemFile(false, arena.dictionary.bytes, DictionaryBytes, DictionaryCrc)) failure = Failure::Dictionary;
-    else if (!ReadSystemFile(true, arena.context.bytes, SourceBytes, SourceCrc)) failure = Failure::Code;
+    if (!ReadSystemFile(true, arena.context.bytes, SourceBytes, SourceCrc)) failure = Failure::Code;
     else failure = Prepare(arena, Known, Native,
 #ifdef GOHAN_DEV
                            &peakUsage

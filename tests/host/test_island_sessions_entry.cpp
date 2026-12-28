@@ -1,10 +1,12 @@
 #include "features/island_sessions/island_sessions.hpp"
+#include "features/island_sessions/player_search.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "game/bottom_screen.hpp"
 #include "game/input_hook.hpp"
 #include "game/island_search.hpp"
 #include "game/island_session_clock.hpp"
+#include "game/island_test_observe.hpp"
 #include "game/best_friend.hpp"
 #include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
@@ -51,6 +53,12 @@ types::Session confirmation{}, join_target{};
 bool confirmed = false, join_wire = false;
 bool refreshing = false, deny_refresh = false, delay_finish = false, reject_refresh = false;
 bool friend_busy = false;
+bool verify_busy=false, verify_allowed=true, verify_cancelled=false;
+std::uint32_t verify_expected=0;
+#ifdef GOHAN_DEV
+std::uint32_t observed_expected=0;
+#endif
+unsigned verify_starts=0, verify_steps=0, verify_exits=0, verify_shutdowns=0;
 list::Choice choice = list::Choice::None;
 std::uint32_t clock_ms = 0;
 unsigned refresh_starts = 0, refresh_finishes = 0, new_starts = 0;
@@ -131,6 +139,32 @@ bool ReleaseExclusive(std::uint32_t bit) {
     return true;
 }
 }
+namespace gohan::features::island_sessions::player_search {
+bool Start() {
+    assert(!owner && !list_busy && !module_owned && !connect_owned && search::Drained() && !join::Busy());
+    assert(friend_busy && lease_state.restored && !lease_state.requested);
+    NoBlock();
+    ++verify_starts;
+    verify_cancelled=false;
+    verify_busy=verify_allowed;
+    return verify_busy;
+}
+void Step() {
+    assert(verify_busy);
+    ++verify_steps;
+    if (verify_cancelled) verify_busy=false;
+}
+void Cancel() { verify_cancelled=true; }
+bool Busy() { return verify_busy; }
+std::uint32_t ExpectedSession() { return verify_expected; }
+void StopForExit() { ++verify_exits; }
+void Shutdown() { ++verify_shutdowns; verify_busy=false; }
+}
+#ifdef GOHAN_DEV
+namespace gohan::game::island_test_observe {
+void Step(std::uint32_t expected) { observed_expected=expected; }
+}
+#endif
 namespace gohan::game::island_sessions {
 std::uint32_t Milliseconds() { return clock_ms; }
 }
@@ -342,15 +376,46 @@ int main(int argc, char **argv) {
         for (unsigned i=0;i<130;++i) Frame();
         assert(!owner && friend_busy && !search::Busy() && !search::Drained());
         native_pending=false; Frame(); assert(!friend_busy);
-        // 参加者情報が取得できない検索は案内のみ。自動入退室も新規通信も起こさない。
+        // 検証検索への受け渡し。旧接続/一覧/画面を返すまでは一切開始しない。
         Start(); size=1; data[0]=a; SetResults(); Frame(); Frame(); list_accepting=true;
         const auto browse_count=search_starts, before_new=new_starts, before_join=join_starts;
         choice=list::Choice::Search; list_busy=false; Frame();
-        assert(message=="参加前にはプレイヤーIDを確認できません" && owner);
-        AllBlock(); Frame();
-        assert(list_busy && copied==1 && copy[0].id==a.id && search_starts==browse_count &&
-               new_starts==before_new && join_starts==before_join);
-        list_busy=false; Frame(); FinishCancel(); Frame(); assert(!friend_busy);
+        assert(owner && !verify_starts && status==search::Status::Cancelled);
+        AllBlock(); Frame(); assert(!owner && !verify_starts);
+        Restore();
+        assert(verify_busy && verify_starts==1 && friend_busy && !owner &&
+               search_starts==browse_count && new_starts==before_new && join_starts==before_join);
+        const auto before_steps=verify_steps, old_search_steps=search_steps, old_list_steps=list_steps;
+        verify_expected=0xFEDCBA98;
+        bottom.room=0x68; Frame();
+#ifdef GOHAN_DEV
+        assert(observed_expected==verify_expected);
+#endif
+        assert(verify_steps==before_steps+1 && search_steps==old_search_steps && list_steps==old_list_steps);
+        assert(run()==menu::Result::Ok); Frame(); assert(!verify_busy && verify_cancelled);
+        Frame(); assert(!friend_busy);
+        bottom.room=2;
+        // 返却途中のB取消では検証入力にならない。
+        Start(); size=1; data[0]=a; SetResults(); Frame(); Frame();
+        choice=list::Choice::Search; list_busy=false; Frame();
+        input_buttons=block::part::B; Frame(); input_buttons=0;
+        FinishCancel(); Frame(); assert(verify_starts==1 && !friend_busy);
+        // 一時的な入力開始拒否は通信をせず短時間だけ再確認。
+        Start(); size=1; data[0]=a; SetResults(); Frame(); Frame();
+        choice=list::Choice::Search; list_busy=false; Frame(); Frame();
+        verify_allowed=false; Restore();
+        assert(verify_starts==2 && !verify_busy && friend_busy);
+        verify_allowed=true;
+        for (unsigned i=0;i<16;++i) Frame();
+        assert(verify_starts==3 && verify_busy && friend_busy);
+        assert(run()==menu::Result::Ok); Frame(); Frame(); assert(!friend_busy);
+        // 恒久的な入力拒否では有限回の後に通常へ戻す。
+        Start(); size=1; data[0]=a; SetResults(); Frame(); Frame();
+        choice=list::Choice::Search; list_busy=false; Frame(); Frame();
+        verify_allowed=false; Restore();
+        for (unsigned i=0;i<140;++i) Frame();
+        verify_allowed=true;
+        assert(verify_starts==11 && !verify_busy && !friend_busy);
         // 空の一覧から新規を明示選択。旧行の参加とは分離し純正の退場を待つ。
         Start(); size=0; status=search::Status::Empty; Frame(); Frame();
         list_accepting=true; choice=list::Choice::New; Frame(); assert(!new_starts);
@@ -359,8 +424,8 @@ int main(int argc, char **argv) {
         Frame(); assert(!owner); Restore(); assert(friend_busy);
         assert(message.find("新しいオンライン島")!=std::string::npos);
         assert(run()==menu::Result::Ok); Frame(); Frame(); NoBlock(); Frame(); assert(!friend_busy);
-        feature.Shutdown();
-        std::puts("island refresh and new entry: monotonic interval, empty, deferred replace, stale, cancel, new reservation and friend gate OK");
+        feature.Shutdown(); assert(verify_shutdowns==1);
+        std::puts("island refresh, verification handoff and new entry: monotonic interval, empty, deferred replace, stale, cancel, new reservation and friend gate OK");
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "joining") {

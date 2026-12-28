@@ -1,5 +1,6 @@
 #include "game/kanji_relocations.hpp"
 #include "kanji_fixture.hpp"
+#include "game/romfs.hpp"
 #include <cassert>
 #include <functional>
 #include <algorithm>
@@ -34,10 +35,10 @@ struct Rig {
         assert(packed.size() < code.size());
         sourceBytes = std::uint32_t(packed.size());
         const auto arena = View();
-        std::copy(dictionary.bytes.begin(), dictionary.bytes.end(), arena.dictionary.bytes);
+        if (!arena.pieces) std::copy(dictionary.bytes.begin(), dictionary.bytes.end(), arena.dictionary.bytes);
         std::copy(packed.begin(), packed.end(), arena.context.bytes);
     }
-    Arena View() { return external.dictionary.bytes ? external : Arena{memory.data(), Address}; }
+    Arena View() { return external.dictionary.bytes || external.pieces ? external : Arena{memory.data(), Address}; }
     Expected Want() const { return {sourceBytes, std::uint32_t(code.size()), Crc32(code), Table}; }
 };
 Rig *rig;
@@ -187,8 +188,12 @@ struct ModelHeap {
     int failAt = -1, requests = 0;
     bool badAlignment = false;
     std::uint32_t maximumUsed = 0;
-    explicit ModelHeap(bool idleCtrpf = false, unsigned tail_reduction = 0) : holes{{0x02000000, 48648}, {0x03000000, 65160},
+    explicit ModelHeap(bool idleCtrpf = false, unsigned tail_reduction = 0, bool actualAlignment = false) : holes{{0x02000000, 48648}, {0x03000000, 65160},
         {0x04000000, 21000}, {0x05000000, 4062480-tail_reduction}, {0x01000000, 786440}} {
+        if (actualAlignment) {
+            holes[0].begin = 0x06100000; holes[1].begin = 0x06200000; holes[2].begin = 0x06280000;
+            holes[3].begin = 0x063ec2f0; holes[4].begin = 0x060bd2b8;
+        }
         if (!idleCtrpf) holes.pop_back();
     }
     std::uint32_t Free() const {
@@ -322,7 +327,7 @@ void CoexistFallback() {
     assert(storage.AcquireForInput(normal.Api()) && storage.Blocks()==4);
     auto search=normal.Allocate(0xC0000,8);assert(search.bytes);normal.Release(search);storage.Release(normal.Api());
     ModelHeap corrupt(true);corrupt.badAlignment=true;
-    assert(!storage.AcquireForInput(corrupt.Api()) && corrupt.requests==1 && corrupt.live.empty());
+    assert(!storage.AcquireForInput(corrupt.Api()) && !storage.CanScatter() && corrupt.requests==1 && corrupt.live.empty());
     // 同じ容量の5領域で一度失敗しても、全返却後に最後の配置だけを再試行する。
     for(int fail=3;fail<8;++fail){ModelHeap h(true,48*1024);Storage candidate;const auto initial=h.Free();h.failAt=fail;
         assert(candidate.AcquireForInput(h.Api()) && candidate.Used()==CompactResidentBytes && h.live.size()==5);
@@ -420,6 +425,134 @@ void LeanFallback() {
     }
     std::puts("lean kanji: fifth-layout full dictionary coexist and rollback OK");
 }
+struct DictionaryReader {
+    const Bytes &data;
+    std::uint64_t shortAt = UINT64_MAX;
+    gohan::game::romfs::Reader Get() {
+        return {this, data.size(), [](void *context, std::uint64_t offset, void *out, std::size_t bytes) {
+            const auto &self = *static_cast<DictionaryReader *>(context);
+            if (offset > self.data.size() || bytes > self.data.size() - offset) return false;
+            if (offset <= self.shortAt && self.shortAt - offset < bytes) {
+                // 一部だけ上書きして失敗する読み取りも、CRC合格扱いにならない。
+                if (bytes) std::memcpy(out, self.data.data() + offset, bytes - 1);
+                return false;
+            }
+            std::memcpy(out, self.data.data() + offset, bytes);
+            return true;
+        }};
+    }
+};
+const std::uint8_t *InPiece(const Arena &arena, unsigned i, std::uint32_t address, std::uint32_t bytes) {
+    const auto region = arena.pieces->region[i];
+    const auto cap = PieceBytes(i, arena.pieces->layout[i].bytes);
+    assert(address >= region.address && address - region.address <= cap && bytes <= cap - (address - region.address));
+    return region.bytes + address - region.address;
+}
+
+void ScatteredFallback() {
+    // 原資料に近い合計と異なる偏り。実ファイルの大きさを定数にしない。
+    constexpr std::uint32_t Sizes[][6] = {
+        {0x18000,0x40000,0x12000,0x2000,0xA5000,0xE0000},
+        {0x8000,0x18000,0xC000,0x4000,0x18000,0x1AA000},
+        {0x8000,0x18000,0xC000,0x4000,0x18000,0x1AB588}
+    };
+    for (const auto &sizes : Sizes) {
+        Rig r; rig=&r;
+        r.dictionary=kanji_fixture::MakeDictionary(DictionaryBytes,sizes);
+        DictionaryReader source{r.dictionary.bytes}; DictionaryLayout layout{};
+        assert(InspectDictionaries(source.Get(),layout));
+        const auto crc=Crc32(r.dictionary.bytes);
+        unsigned expectedBytes=ContextBytes+ImageBytes+StackBytes+sizeof(Output);
+        for (unsigned i=0;i<DictionaryCount;++i) {
+            assert(layout[i].offset==r.dictionary.offsets[i] && layout[i].bytes==sizes[i]);
+            expectedBytes+=PieceBytes(i,sizes[i]);
+        }
+        assert(expectedBytes<=LeanResidentBytes);
+        // 前回の静的領域増加見積り152454Bに更に70KB以上の余裕を置いた空き模型。
+        for (unsigned extra : {152454u, 202454u, 230400u}) {
+            ModelHeap heap(true,extra,true); Storage storage; const auto api=heap.Api(); const auto initial=heap.Free();
+            for (unsigned retry=0;retry<2;++retry) {
+                assert(!storage.AcquireForInput(api) && storage.CanScatter() && heap.live.empty());
+                assert(storage.AcquireScattered(api,layout) && !storage.CanScatter());
+                assert(storage.Blocks()==10 && heap.live.size()==10 && storage.Used()==expectedBytes);
+                auto arena=storage.View();
+                r.external=arena; r.calls.clear(); r.synced=0;
+                // 全体CRC未確認のままでは準備を受けない。
+                r.Fill(); assert(Prepare(arena,r.Want(),Fake)==Failure::Layout && r.calls.empty());
+                assert(LoadScatteredDictionaries(arena,source.Get(),crc));
+                r.Fill(); Usage usage{};
+                assert(Prepare(arena,r.Want(),Fake,&usage)==Failure::None);
+                for (const auto &item : Table)
+                    assert(Word(arena.image.bytes + item.site - Base) == item.value + arena.image.address - Base);
+                // 6辞書すべてが原本バイト列であり、独立領域内の前置・内部番地・作業欄が正しい。
+                constexpr unsigned order[]={4,5,2,3,1};
+                for (unsigned j=0;j<5;++j) {
+                    const unsigned i=order[j]; const auto region=arena.pieces->region[i];
+                    const auto *handle=InPiece(arena,i,r.boundHandles[j],4);
+                    const auto dataAddress=region.address+4;
+                    if (i==4 || i==5 || i==1) {
+                        assert(Word(handle)==0x50000 && Word(handle+4)==sizes[i] && Word(handle+16)==dataAddress);
+                        assert(Word(handle+20)==dataAddress+0x80+i && Word(handle+56)==dataAddress+0x80+6*16+i);
+                        assert(Word(handle+36)==region.address && Word(handle+52)==region.address);
+                        const auto *work=InPiece(arena,i,r.boundWork[j],DictionaryWorkBytes);
+                        assert(std::all_of(work,work+DictionaryWorkBytes,[](auto b){return b==0;}));
+                    } else assert(r.boundHandles[j]==dataAddress && !r.boundWork[j]);
+                }
+                for (unsigned i=0;i<DictionaryCount;++i) {
+                    const auto region=arena.pieces->region[i];
+                    assert(!Word(region.bytes));
+                    assert(!std::memcmp(region.bytes+4,&r.dictionary.bytes[r.dictionary.offsets[i]],sizes[i]));
+                }
+                for(unsigned i=0;i<3;++i)
+                    assert(Word(arena.context.bytes+236+720+4*i)==arena.pieces->region[0].address+4);
+                r.candidates=1000;
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None);
+                assert(Results(arena).count==300 && !Results(arena).complete && usage.stack_peak_bytes==256);
+                assert(Results(arena).text[299][0]==char16_t(0x4E00+299));
+                std::printf("scatter: deduction %u free %u -> %u largest %u resident %u dict %u\n",
+                    extra, initial,heap.Free(),heap.Largest(),storage.Used(),usage.dictionary_bytes);
+                storage.Release(api);storage.Release(api);r.external={};
+                assert(heap.Free()==initial && heap.live.empty() && !storage.Used() && !storage.Blocks());
+            }
+        }
+        for (unsigned fail=0;fail<DictionaryCount+4;++fail) {
+            ModelHeap heap(true,230400,true); Storage storage; const auto initial=heap.Free(); const auto api=heap.Api();
+            assert(!storage.AcquireForInput(api));
+            heap.failAt=heap.requests+static_cast<int>(fail);
+            assert(!storage.AcquireScattered(api,layout) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+            heap.failAt=-1;
+            assert(!storage.AcquireForInput(api) && storage.AcquireScattered(api,layout)); storage.Release(api);
+            assert(heap.Free()==initial && heap.live.empty());
+        }
+        ModelHeap heap(true,230400,true); Storage storage; const auto api=heap.Api(); const auto initial=heap.Free();
+        assert(!storage.AcquireForInput(api));
+        auto bad=layout;bad[1]=bad[0];
+        assert(!storage.AcquireScattered(api,bad) && heap.Free()==initial);
+        assert(!storage.AcquireForInput(api));
+        heap.badAlignment=true;assert(!storage.AcquireScattered(api,layout) && heap.Free()==initial && heap.live.empty());heap.badAlignment=false;
+        assert(!storage.AcquireForInput(api) && storage.AcquireScattered(api,layout));
+        r.external=storage.View();r.calls.clear();r.synced=0;
+        assert(!LoadScatteredDictionaries(r.View(),source.Get(),crc^1)); r.Fill();
+        assert(Prepare(r.View(),r.Want(),Fake)==Failure::Layout && r.calls.empty());
+        source.shortAt=0x22000;
+        assert(!LoadScatteredDictionaries(r.View(),source.Get(),crc));r.Fill();
+        assert(Prepare(r.View(),r.Want(),Fake)==Failure::Layout && r.calls.empty());
+        source.shortAt=UINT64_MAX;
+        assert(LoadScatteredDictionaries(r.View(),source.Get(),crc));
+        // CRC合格後に内部番地が不正なら、コード呼出し前に拒否する。
+        auto *data=r.View().pieces->region[4].bytes+4; data[0]='X';r.Fill();
+        assert(Prepare(r.View(),r.Want(),Fake)==Failure::Layout && r.calls.empty());
+        assert(LoadScatteredDictionaries(r.View(),source.Get(),crc));
+        // 範囲外の相対番地もネイティブ実行前に拒否する。
+        auto *badPointer=r.View().pieces->region[4].bytes+4+0x64;
+        badPointer[0]=0xFF;badPointer[1]=0xFF;badPointer[2]=0xFF;badPointer[3]=0xFF;r.Fill();
+        assert(Prepare(r.View(),r.Want(),Fake)==Failure::Layout && r.calls.empty());
+        storage.Release(api);r.external={};assert(heap.Free()==initial && heap.live.empty());
+        ModelHeap active(false,230400,true); Storage refused;
+        assert(!refused.AcquireForInput(active.Api()) && !refused.AcquireScattered(active.Api(),layout) && active.live.empty());
+    }
+    std::puts("scatter kanji: full dictionaries, 300 candidates, relocated per-file pointers, bad CRC/read, 10 allocation rollback OK");
+}
 void RealTable() {
     static_assert(std::size(Relocations) == 315);
     std::uint32_t last = 0;
@@ -431,4 +564,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); TightFallback(); LeanFallback(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); TightFallback(); LeanFallback(); ScatteredFallback(); RealTable(); }

@@ -345,6 +345,13 @@ def main() -> int:
     run(['tests/host/test_reaction_book.cpp'], 'test_reaction_book')
     run(['tests/host/test_best_friend.cpp'], 'test_best_friend')
     run(['tests/host/test_island_search.cpp'], 'test_island_search')
+    run(['tests/host/test_island_player_search.cpp'], 'test_island_player_search')
+    run(['tests/host/test_island_player_search_entry.cpp', 'src/features/island_sessions/player_search.cpp', 'src/core/format.cpp'],
+        'test_island_player_search_entry', ('tests/host/player_search_fakes', 'src', 'build/host/gen-sample', 'build/gen'),
+        defines=('-DGOHAN_DEV',))
+    run(['tests/host/test_island_test_trip.cpp'], 'test_island_test_trip')
+    run(['tests/host/test_island_test_observe.cpp', 'src/game/island_test_observe.cpp'],
+        'test_island_test_observe', defines=('-DGOHAN_DEV',))
     run(['tests/host/test_island_join.cpp'], 'test_island_join')
     run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')
     run(['tests/host/test_island_matching.cpp'], 'test_island_matching')

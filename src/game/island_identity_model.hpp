@@ -48,19 +48,31 @@ constexpr bool ValidSlot(const Context &c, unsigned slot, const Slot &value) {
     return slot == c.own ? value.save == c.save :
         value.save != c.save && value.mapping == slot + 3;
 }
-template<class Source> bool Collect(Source &source, Snapshot &out) {
+template<class Source> bool CollectVerified(Source &source, VerifiedSnapshot &out, std::uint32_t expected = 0) {
     out = {};
     const auto before = source.Current();
-    if (!ValidContext(before)) return false;
-    Snapshot next{};
-    next.session = before.id;
+    if (!ValidContext(before) || (expected && before.id != expected)) return false;
+    VerifiedSnapshot next{};
+    next.snapshot.session = before.id;
+    next.own = before.own;
+    next.registered = before.registered;
+    next.active = before.active;
     for (unsigned slot = 0; slot < 4; ++slot) {
         if (!Eligible(before, slot)) continue;
         const auto a = source.Player(before, slot);
-        if (ValidSlot(before, slot, a) && a == source.Player(before, slot)) next.players[slot] = a.resident;
+        if (ValidSlot(before, slot, a) && a == source.Player(before, slot)) {
+            next.snapshot.players[slot] = a.resident;
+            next.ready |= 1u << slot;
+        }
     }
     if (before != source.Current()) return false;
     out = next;
     return true;
+}
+template<class Source> bool Collect(Source &source, Snapshot &out) {
+    VerifiedSnapshot next{};
+    const bool ok = CollectVerified(source, next);
+    out = next.snapshot;
+    return ok;
 }
 }

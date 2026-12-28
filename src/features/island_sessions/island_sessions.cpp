@@ -1,4 +1,5 @@
 #include "features/island_sessions/island_sessions.hpp"
+#include "features/island_sessions/player_search.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
@@ -6,6 +7,7 @@
 #include "game/input_hook.hpp"
 #include "game/island_search.hpp"
 #include "game/island_session_clock.hpp"
+#include "game/island_test_observe.hpp"
 #include "game/best_friend.hpp"
 #include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
@@ -34,12 +36,13 @@ constexpr std::uint32_t LeaseOwner = 1u << 11;
 constexpr unsigned MenuWait = 600, HideWait = 180, ReturnWait = 180;
 constexpr std::uint32_t RefreshMillis = 5000;
 enum class Phase { Idle, AwaitMenu, Hiding, Searching, Results, Viewing, ClosingForJoin,
-                   ValidatingJoin, JoinRestoring, JoinArmed, Cancelling, Restoring, Refreshing };
+                   ValidatingJoin, JoinRestoring, JoinArmed, Cancelling, Restoring, Refreshing, VerificationRestoring, Verification };
 Phase phase = Phase::Idle;
 std::uint32_t room = 0;
 unsigned waited = 0;
 std::uint32_t last_refresh = 0;
 bool new_requested = false;
+unsigned verify_attempts = 0, verify_retry = 0;
 bool held = false, searched = false, shown = false, cancel = false, b_held = true;
 bool join_wired = false, joining = false;
 // 復帰待ちの上限後も自分の読み込み・通信の返却が済むまでは次の試行を受けない。
@@ -81,6 +84,7 @@ void Reset() {
     held = searched = shown = cancel = joining = false;
     selected = {};
     last_refresh = 0; new_requested = false;
+    verify_attempts = verify_retry = 0;
 #ifdef GOHAN_DEV
     result_count = 0;
 #endif
@@ -150,6 +154,17 @@ void StepLocked() {
         if (stopping.Get()) drained.Set();
         return;
     }
+    // 検証走査の間は、同じ純正通信を入口と走査側の両方で操作しない。
+    if (phase == Phase::Verification) {
+        if (stopping.Get() || cancel) { player_search::Cancel(); cancel = false; }
+        game::island_test_observe::Step(player_search::ExpectedSession());
+        player_search::Step();
+        if (!player_search::Busy()) {
+            Reset();
+            if (stopping.Get()) drained.Set();
+        }
+        return;
+    }
     if (stopping.Get() || cancel) Cancel(joining ? "参加予約の中止を要求しました" : "中止しました");
     const auto screen = game::ReadBottomScreen();
     const auto state = lease::Status();
@@ -160,7 +175,8 @@ void StepLocked() {
     b_held = b;
 
     // Bを閉じる操作に使った時は、離してから新しいBだけを取る。検索・開く前だけが対象。
-    if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results || phase == Phase::Refreshing))
+    if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results || phase == Phase::Refreshing ||
+                                phase == Phase::VerificationRestoring))
         Cancel("中止しました");
     // 港へ進む予約後は、純正の移動や会話を監視側の場面条件で止めない。
     const bool travelling = phase == Phase::JoinRestoring || phase == Phase::JoinArmed;
@@ -293,11 +309,11 @@ void StepLocked() {
             if (choice == list::Choice::New && join_wired && SetBlock(block::group::Everything)) {
                 new_requested = true;
                 phase = Phase::ClosingForJoin; waited = 0;
-            } else if (choice == list::Choice::Search && SetBlock(block::group::Everything)) {
-                // 公開一覧に参加者の識別子はなく、純正の取得は参加確定後。無断参加は行わない。
-                Tell("参加前にはプレイヤーIDを確認できません", true);
+            } else if (choice == list::Choice::Search && join_wired && SetBlock(block::group::Everything)) {
+                // 一覧の退場後にだけ検索入力へ渡す。旧検索結果/通信/貸出は再利用しない。
                 shown = false;
-                phase = Phase::Results; waited = 0;
+                search::Cancel();
+                phase = Phase::VerificationRestoring; waited = 0;
             } else Cancel(choice == list::Choice::New ? "新しい島への参加は開始できません" :
                           "プレイヤー検索を開始できません", true);
         } else if (!list::Busy()) {
@@ -346,6 +362,29 @@ void StepLocked() {
             Cancel("一覧を更新できませんでした", true, FailureReason::Search);
         }
         break;
+    case Phase::VerificationRestoring: {
+        if (held) SetBlock(block::group::Everything);
+        if (list::Busy()) { list::Step(); break; }
+        const bool module_done = list::ReleaseModule();
+        const bool connection_done = search::CloseConnection();
+        if (held && lease::ReleaseExclusive(LeaseOwner)) held = false;
+        if (module_done && connection_done && search::Drained() && !join::Busy() &&
+            !held && LeaseFree(state) && !menu_open && Field(screen) && SetBlock(0)) {
+            searched = shown = false;
+            // 純正の接続返却直後には通信管理の初期状態が遅れて整うことがある。
+            // 入力開始の拒否は無通信のまま短時間だけ再確認する。
+            if (verify_retry) --verify_retry;
+            else if (player_search::Start()) phase = Phase::Verification;
+            else if (++verify_attempts >= 8) {
+                Tell("検証検索を開始できません", true);
+                Reset();
+            } else verify_retry = 15;
+        }
+        if (phase == Phase::VerificationRestoring && ++waited > MenuWait)
+            Cancel("検証検索の画面が復帰できません", true);
+        break;
+    }
+    case Phase::Verification: break; // 上の専用処理だけで進める
     case Phase::ClosingForJoin:
         SetBlock(block::group::Everything);
         if (list::Busy()) list::Step();
@@ -513,6 +552,7 @@ void Finalize() {
         }
         if (wired.Take()) {
             RemoveFrame();
+            player_search::Shutdown();
             if (join_wired) join::Shutdown();
             list::Shutdown();
             search::Shutdown();
@@ -531,6 +571,7 @@ void Finalize() {
     // 退避中のゲーム処理を無理に破壊しない。終了の印は残し、新規操作は拒否する。
     exiting.Set();
     RemoveFrame();
+    player_search::StopForExit();
     join::StopForExit();
     search::StopForExit();
     list::StopForExit();
@@ -549,6 +590,7 @@ std::span<const menu::Bound> Bindings() { return bindings; }
 void StopForExit() {
     stopping.Set();
     if (!exiting.RaiseOnce()) return;
+    player_search::StopForExit();
     join::StopForExit();
     search::StopForExit();
     list::StopForExit();

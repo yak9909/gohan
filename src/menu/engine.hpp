@@ -105,6 +105,9 @@ class Engine {
     bool Ask(const Question &question);
     // 出ている質問を、答えを返さずに閉じる（聞く理由が無くなった時）。
     void CancelAsk();
+    // 自分の質問だけを取り下げる。別の機能の確認を消さない。
+    bool Asking(void (*answer)(bool)) const { return answer && dialog_ == DialogKind::Ask && ask_.answer == answer; }
+    void CancelAskFor(void (*answer)(bool)) { if (Asking(answer)) CancelAsk(); }
     const char *AskText() const { return ask_text_; }
     const char *AskYes() const { return ask_.yes; }
 
@@ -320,5 +323,7 @@ bool ReadSetting(u16 item, s32 &value);
 bool WriteSetting(u16 item, s32 value);
 bool Ask(const Question &question);
 void CancelAsk();
+bool Asking(void (*answer)(bool));
+void CancelAskFor(void (*answer)(bool));
 bool ItemOn(u16 item, bool &fixed); // 効果のある項目が ON か。止まった時の記録にも使うので、読むだけ
 } // namespace gohan::menu

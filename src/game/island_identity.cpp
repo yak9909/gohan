@@ -104,10 +104,16 @@ bool Wire() {
     wired.Set(VerifyNative(checks));
     return wired.Get();
 }
-bool Read(Snapshot &out) {
+bool ReadVerified(VerifiedSnapshot &out, std::uint32_t expected) {
     out = {};
     if (!wired.Get()) return false;
     Native native;
-    return Collect(native, out);
+    return CollectVerified(native, out, expected);
+}
+bool Read(Snapshot &out) {
+    VerifiedSnapshot next{};
+    const bool ok = ReadVerified(next);
+    out = next.snapshot;
+    return ok;
 }
 }
