@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
         list_busy=false; Frame(); assert(!new_starts && owner); Frame();
         assert(new_starts==1 && !join_starts && join_status==join::Status::Armed && friend_busy);
         Frame(); assert(!owner); Restore(); assert(friend_busy);
-        assert(message.find("新しいオンライン島")!=std::string::npos);
+        assert(message.find("新しい島を作成しています")!=std::string::npos);
         assert(run()==menu::Result::Ok); Frame(); Frame(); NoBlock(); Frame(); assert(!friend_busy);
         feature.Shutdown(); assert(verify_shutdowns==1);
         std::puts("island refresh, verification handoff and new entry: monotonic interval, empty, deferred replace, stale, cancel, new reservation and friend gate OK");
