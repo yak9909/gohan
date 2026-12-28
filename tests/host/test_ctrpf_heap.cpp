@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
+// mem_pool.h が使う C 互換ヘッダーも、計測用マクロを定義する前に読み込む。
+#include <stdlib.h>
 #include <cstring>
 #include <cstdio>
 #include <thread>

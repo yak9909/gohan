@@ -122,5 +122,3 @@ int main() {
     assert(!binding.is_active() && words == original);
     std::puts("badge spawn, guide and menu patches: OK");
 }
-
-
