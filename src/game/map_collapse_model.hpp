@@ -34,7 +34,7 @@ constexpr bool Handle(Box b,bool folded,int x,int y) {
 }
 class Gesture {
 public:
-    bool Step(Context c, bool down, int x, int y, bool unavailable) {
+    bool Step(Context c, bool down, int x, int y, bool unavailable, bool visible=true) {
         const bool valid=!unavailable && c.identity && Valid(c.box);
         const bool changed=state_.identity!=c.identity || state_.room!=c.room || state_.epoch!=c.epoch;
         if (!valid || changed) {
@@ -55,9 +55,10 @@ public:
         }
         if (ignore_ || !valid) { previous_=true; return ignore_; }
         if (!previous_) {
-            if (Handle(c.box,folded_,x,y)) {
+            // 縮小が一時失敗して通常位置に描かれている時も、見える取っ手から戻せる。
+            if (Handle(c.box,folded_,x,y) || (folded_ && !visible && Handle(c.box,false,x,y))) {
                 captured_=true;start_y_=last_y_=y;start_shift_=state_.shift;
-            } else if (folded_ && (Inside(c.box,x,y) || (x>=c.box.left && x<c.box.right && y<Strip))) {
+            } else if (folded_ && visible && (Inside(c.box,x,y) || (x>=c.box.left && x<c.box.right && y<Strip))) {
                 // 隠した地図上の純正ボタン・ワープを誤操作しない。
                 ignore_=true;
             }
@@ -124,6 +125,23 @@ inline Box DecodeScissor(NativeScissor s,int width,int height) {
 constexpr NativeScissor EncodeScissor(Box b,int width,int height) {
     return {float(width-b.right),float(height-b.bottom),float(b.right-b.left),float(b.bottom-b.top)};
 }
+// 純正のGPUリスト管理が持つ固定長の先頭欄。バッファ本体と使用済み範囲を分ける。
+struct GpuList {
+    std::uint32_t id=0,base=0,capacity=0,used=0,unknown=0,submitted=0,queue=0,queue_capacity=0,queue_count=0;
+    constexpr bool Valid() const {
+        return id && base && capacity && !(base&7u) && capacity<=UINT32_MAX-base &&
+            used<=capacity && queue_count<=queue_capacity && (!queue_capacity || queue);
+    }
+    constexpr bool RecordFits(unsigned id_, unsigned declared, unsigned offset, unsigned bytes,
+                              unsigned gx_offset, unsigned gx_count) const {
+        return Valid() && id_==id && declared==capacity && offset<=used && bytes<=used-offset &&
+            gx_offset<=queue_count && gx_count<=queue_count-gx_offset;
+    }
+    constexpr bool Current(std::uintptr_t cursor,std::uintptr_t end) const {
+        return Valid() && cursor>=base && cursor<=end && end==base+capacity && !(cursor&7u);
+    }
+};
+static_assert(sizeof(GpuList)==36);
 // ARM32 の加算が折り返して小さく見えないように、記録と転送欄の合計を検査する。
 inline constexpr bool AddReplayBudget(std::uint32_t bytes,unsigned gx,std::uint32_t &total,unsigned &total_gx) {
     constexpr auto max=std::numeric_limits<std::uint32_t>::max();

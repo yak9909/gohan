@@ -13,6 +13,48 @@ inline constexpr std::array<std::uint8_t,24> Extra{
     0x35,0x36,0x37,0x38,0x39,0x3A,0x3B,0x3C,0x3D,0x3E,0x3F,0x40
 };
 inline constexpr unsigned Slots = 20, PageCount = 4, IconSide = 32, IconPixels = IconSide * IconSide;
+// 純正の40物理枠・片矢印の記録予算。追加するのはもう片方の同じ純正矢印の組だけ。
+// 元の全体2組分に状態再設定・整列の余裕16KiBを付ける。GXの転送追加はない。
+inline constexpr unsigned StockRecordBytes = 0x6000, ExpandedRecordBytes = 0x10000, QueueBytes = 28;
+static_assert(ExpandedRecordBytes >= 2 * StockRecordBytes + 0x4000);
+// 仮想表は記録関数のNOPを含む入口を持つ（関数本体から4B前）。
+constexpr bool StockLayout(std::uintptr_t table,std::uintptr_t record,std::uintptr_t replay) {
+    return table==0x008F1F54 && record==0x005686D0 && replay==0x005682DC;
+}
+struct Record {
+    std::uintptr_t list=0, base=0, queue=0;
+    unsigned id=0, capacity=0, layoutCapacity=0, used=0, offset=0, bytes=0;
+    unsigned queueCapacity=0, queueUsed=0, gxOffset=0, gxCount=0;
+    bool safe=false;
+    bool operator==(const Record &) const = default;
+};
+constexpr bool ValidRecord(const Record &r) {
+    return r.safe && r.id && r.list && r.base && !(r.base & 15u) &&
+        (r.capacity==StockRecordBytes || r.capacity==ExpandedRecordBytes) &&
+        r.capacity==r.layoutCapacity && r.base<=UINTPTR_MAX-r.capacity-QueueBytes &&
+        r.queue==r.base+r.capacity && r.used<=r.capacity && r.offset<=r.used &&
+        r.bytes<=r.used-r.offset && r.queueCapacity==1 && !r.queueUsed && !r.gxOffset && !r.gxCount;
+}
+// 先に本当の領域を確保してから既存リストを更新する。純正のIDやリンクは変更しない。
+// ポートの交換以降はゲーム所有。失敗で元の実体・容量に触れず、余計な確保だけ返す。
+template<class Port> bool EnsureRecord(Port &port) {
+    const auto before=port.Observe();
+    if (!ValidRecord(before)) return false;
+    if (before.capacity==ExpandedRecordBytes) return true;
+    const auto fresh=port.Allocate(ExpandedRecordBytes+QueueBytes);
+    if (!fresh) return false;
+    const auto reject=[&] { port.Free(fresh); return false; };
+    if (fresh>UINTPTR_MAX-ExpandedRecordBytes-QueueBytes) return false;
+    // allocatorが異常で既存領域と重なった場合、他者の領域を返すこともしない。
+    if (fresh<before.queue+QueueBytes && before.base<fresh+ExpandedRecordBytes+QueueBytes) return false;
+    if (!(port.Writable(fresh,ExpandedRecordBytes+QueueBytes)) || (fresh&15u) || port.Observe()!=before) return reject();
+    port.Copy(fresh,before.base,before.used);
+    port.Copy(fresh+ExpandedRecordBytes,before.queue,QueueBytes);
+    if (port.Observe()!=before) return reject();
+    port.Commit(before,fresh);
+    port.Free(before.base);
+    return true;
+}
 constexpr unsigned ExtraIndex(unsigned page, unsigned slot) {
     return page < 2 || page >= PageCount || slot >= Slots ? Extra.size() : (page - 2) * Slots + slot;
 }

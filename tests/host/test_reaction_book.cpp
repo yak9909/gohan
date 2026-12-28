@@ -2,9 +2,94 @@
 #include <array>
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 
 namespace m=gohan::game::reaction_book::detail;
+// 実測の記録サイズ (0x60E0) が旧実容量 (0x6000) を越える例を、記録開始前の実装共通処理で再現。
+struct RecordRig {
+    static constexpr std::uintptr_t Old=0x327F4760, New=0x32700000;
+    std::array<std::uint8_t,m::StockRecordBytes+m::QueueBytes> old{};
+    std::array<std::uint8_t,m::ExpandedRecordBytes+m::QueueBytes+16> fresh{};
+    m::Record state{0x327F4700,Old,Old+m::StockRecordBytes,37,m::StockRecordBytes,m::StockRecordBytes,
+                    0x5F00,0,0x5F00,1,0,0,0,true};
+    bool canAllocate=true, canAccess=true, changeOwner=false, changeAfterCopy=false;
+    unsigned allocate=0, copied=0, committed=0, freeOld=0, freeNew=0;
+    m::Record Observe() const { return state; }
+    std::uintptr_t Allocate(unsigned n) {
+        assert(n==m::ExpandedRecordBytes+m::QueueBytes);
+        ++allocate;
+        if (changeOwner) ++state.id;
+        return canAllocate?New:0;
+    }
+    bool Writable(std::uintptr_t at,unsigned n) const { return canAccess && at==New && n==m::ExpandedRecordBytes+m::QueueBytes; }
+    void Free(std::uintptr_t at) { if (at==Old) ++freeOld; else {assert(at==New); ++freeNew;} }
+    void Copy(std::uintptr_t to,std::uintptr_t from,unsigned n) {
+        assert(to>=New && to-New+n<=fresh.size()-16 && from>=Old && from-Old+n<=old.size());
+        assert(!committed && !freeOld);
+        std::memcpy(fresh.data()+to-New,old.data()+from-Old,n);
+        ++copied;
+        if (changeAfterCopy) ++state.id;
+    }
+    void Commit(const m::Record &r,std::uintptr_t addr) {
+        assert(state==r && addr==New && copied==2);
+        state.base=addr;state.queue=addr+m::ExpandedRecordBytes;
+        state.capacity=state.layoutCapacity=m::ExpandedRecordBytes;
+        ++committed;
+    }
+    bool RecordBothArrows(unsigned bytes) const {
+        // 追加表示は拡張済みの実体のみ。事後検出でなく入口で抑止。
+        return m::ValidRecord(state) && state.capacity==m::ExpandedRecordBytes &&
+            state.base==New && bytes<=state.capacity;
+    }
+};
+void TestRecord() {
+    // 実測のLayout仮想表と原本を照合した固定フィクスチャ。本体アドレスとの混同を再発させない。
+    static_assert(m::StockLayout(0x008F1F54,0x005686D0,0x005682DC));
+    static_assert(!m::StockLayout(0x008F1F54,0x005686D4,0x005682DC));
+    RecordRig r;
+    for (unsigned i=0;i<r.old.size();++i) r.old[i]=std::uint8_t(i);
+    r.fresh.fill(0xCD);
+    assert(!r.RecordBothArrows(0x60E0));
+    const auto stock=r.state;
+    r.canAllocate=false;
+    assert(!m::EnsureRecord(r) && r.state==stock && !r.freeOld && !r.freeNew && !r.committed);
+    assert(!r.RecordBothArrows(0x60E0));
+    r.canAllocate=true;r.canAccess=false;
+    assert(!m::EnsureRecord(r) && r.state==stock && !r.freeOld && r.freeNew==1);
+    r.canAccess=true;
+    assert(m::EnsureRecord(r) && r.RecordBothArrows(0x60E0) && r.RecordBothArrows(2*m::StockRecordBytes));
+    assert(!r.RecordBothArrows(m::ExpandedRecordBytes+1) && r.freeOld==1 && r.committed==1);
+    assert(!std::memcmp(r.fresh.data(),r.old.data(),stock.used));
+    assert(!std::memcmp(r.fresh.data()+m::ExpandedRecordBytes,r.old.data()+m::StockRecordBytes,m::QueueBytes));
+    for (unsigned i=r.fresh.size()-16;i<r.fresh.size();++i) assert(r.fresh[i]==0xCD);
+    // OFFと再Bindで同じ純正IDの本物の容量を保ち、追加確保も解放もしない。
+    const unsigned calls=r.allocate;
+    assert(m::EnsureRecord(r) && r.allocate==calls && r.freeOld==1);
+    // 純正のID破棄は新領域だけを返す。次の帳は元の純正容量から始まる。
+    r.Free(r.state.base);assert(r.freeOld==1 && r.freeNew==2);
+    RecordRig again;
+    assert(!again.RecordBothArrows(0x60E0) && m::EnsureRecord(again));
+    for (unsigned i=0;i<6;++i) {
+        RecordRig bad;
+        switch(i) {
+        case 0: bad.state.safe=false; break; // 選択中・管理欄不一致
+        case 1: bad.state.queueUsed=1; break;
+        case 2: bad.state.used=0x60E0; break; // 実ダンプの破壊済み状態は修理しない
+        case 3: bad.state.queue+=4;break;
+        case 4: bad.state.layoutCapacity=m::ExpandedRecordBytes; break; // 容量欄だけでは不許可
+        case 5: bad.state.bytes=0x60E0;break;
+        }
+        const auto original=bad.state;
+        assert(!m::EnsureRecord(bad) && !bad.allocate && bad.state==original && !bad.freeOld);
+    }
+    for (bool afterCopy:{false,true}) {
+        RecordRig stale;stale.changeOwner=!afterCopy;stale.changeAfterCopy=afterCopy;
+        assert(!m::EnsureRecord(stale) && !stale.committed && !stale.freeOld && stale.freeNew==1);
+    }
+    std::puts("reaction record: real 0x60e0 overflow prevented before draw, backing ownership/rollback OK");
+}
 int main() {
+    TestRecord();
     std::array<unsigned,65> seen{};
     for (auto id:m::Normal) { assert(id>0 && id<65); ++seen[id]; }
     for (auto id:m::Extra) { assert(id>0 && id<65); ++seen[id]; }

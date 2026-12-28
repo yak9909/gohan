@@ -20,6 +20,9 @@ using Address=std::uintptr_t;
 using Layout=SsysMaLayoutNode;
 constexpr Address ReplayAddr=ssys_ma_lyt_Layout_ReplayRecordedList_addr;
 constexpr Address RecordAddr=ssys_ma_lyt_Layout_RecordPaneTree_addr;
+// 仮想表は NOP を含む入口を指し、生成済みの関数名は直後の本体を指す。
+constexpr Address RecordVirtualAddr=0x005686D0;
+constexpr Address GpuLists=0x00AD98C0;
 constexpr Address ViewportAddr=0x005692DC;
 constexpr Address Screens=vc_MAPBOOL_addr+4, Manager=vc_MAPBOOL_addr+0x1C;
 constexpr Address MapPart=0x008E82AC;
@@ -32,12 +35,29 @@ constexpr int BottomDisplay=0x401, LeftEye=0x400, RightEye=0x410;
 constexpr CodeCheck Checks[]={{RecordAddr,32,0xD2D7F049},{ViewportAddr,32,0x228BDA98},
     {GpuCmd_GetProperty_addr,32,0xF0AD58AF},{0x00222BC8,32,0xF4100EF2},{0x00220350,32,0x8CABD0F8},
     {0x0060DA4C,32,0xF7FD8183},{0x004B8C34,32,0x745E78D5},
-    {0x006D0790,32,0xB3BCAF65},{0x006D0928,32,0x5272342E},{0x00568410,32,0x809B99EF}};
-core::Signal wired, enabled, allowed, touch_reserved, shifted, mini_ready, gpu_failed;
+    {0x006D0790,32,0xB3BCAF65},{0x006D0928,32,0x5272342E},{0x00568410,32,0x809B99EF},
+    {RecordVirtualAddr,32,0xE2DD9FE1},{0x001216BC,32,0x885281CD},{0x007B0A28,32,0x59D3D523}};
+core::Signal wired, enabled, allowed, touch_reserved, shifted, mini_ready;
 Eyes eyes; // 描画スレッドだけが操作する。
 core::Mailbox<Context> context_box;
 core::Mailbox<MotionState> motion_box;
 Gesture gesture; // 入力のフックだけが操作する。
+#ifdef GOHAN_DEV
+} // namespace
+// 停止ダンプでシンボルから読める領域。三者それぞれ専用の書き手だけが更新する。
+// 最終失敗の理由と値は成功後にも残す。
+struct RefreshDebug { unsigned stage=0,epoch=0,identity=0,room=0; };
+struct TouchDebug { unsigned flags=0,xy=0,epoch=0,shift=0; };
+struct DrawDebug { unsigned stage=0,failures=0,successes=0,attempts=0,delta=0,eye=0,detail=0,need=0,free=0,
+    list=0,gx=0,queue_count=0,queue_capacity=0,consecutive_left=0,consecutive_right=0; };
+[[gnu::used]] RefreshDebug map_refresh_debug;
+[[gnu::used]] TouchDebug map_touch_debug;
+[[gnu::used]] DrawDebug map_draw_debug;
+namespace {
+#define DEV_ONLY(...) do { __VA_ARGS__; } while(false)
+#else
+#define DEV_ONLY(...) do {} while(false)
+#endif
 
 bool Readable(Address p,std::size_t n){return p && memory::Readable(p,n);}
 template<class T> T At(Address p){T out{};std::memcpy(&out,reinterpret_cast<const void*>(p),sizeof out);return out;}
@@ -87,6 +107,24 @@ int Shift(const Map &m,Context &c) {
     if(context_box.ReadIfNew(current,generation)==core::MailRead::Busy)return 0;
     const auto s=ReadMotion();
     return MatchingShift(c,current,s);
+}
+// 純正リスト選択と再生は id&31 の鎖を辿る。無いidを選択して新規作成させない。
+bool SourceList(const Layout &node,GpuList &out) {
+    if(!node.command_list_id)return false;
+    auto ptr=At<Address>(GpuLists+28+4*(node.command_list_id&31u));
+    for(unsigned i=0;ptr && i<128;++i) {
+        if(!Readable(ptr,68))return false;
+        const auto list=At<GpuList>(ptr);
+        if(list.id==node.command_list_id) {
+            if(!list.Valid() || list.capacity!=node.command_capacity_bytes ||
+                !Readable(list.base,list.capacity) || ptr==At<Address>(GpuLists+0x9C))return false;
+            out=list;return true;
+        }
+        const auto next=At<Address>(ptr+64);
+        if(next==ptr)return false;
+        ptr=next;
+    }
+    return false;
 }
 bool ValidRecord(const Layout &node) {
     return node.projection_ready && !node.projection_mode && node.width==320.f && node.height==240.f &&
@@ -139,15 +177,17 @@ bool RoomForMap() {
     return bottom.available && bottom.field_ready && bottom.map_enter_done && bottom.map_present && !bottom.menu_open && !bottom.other_present;
 }
 bool Capacity(std::uint32_t bytes,unsigned gx) {
-    // 通知の最大記録分も残し、GPUリストを拡張しない。
+    // 純正 GetProperty 515/516/517/518/519 が参照する選択中の管理欄そのもの。
+    const auto ptr=At<Address>(GpuLists+0x9C);
     const auto write=At<Address>(g_GpuCmdPtr_addr),end=At<Address>(g_GpuCmdEnd_addr);
-    if(!write || end<write)return false;
-    const auto property=reinterpret_cast<GpuCmd_GetProperty_t>(GpuCmd_GetProperty_addr);
-    unsigned id=0,count=0,capacity=0,base=0,command_capacity=0;
-    property(519,&id);if(!id)return false;
-    property(515,&count);property(517,&capacity);property(518,&base);property(516,&command_capacity);
-    return base && write>=base && end-base==command_capacity &&
-        FitsReplayBudget(end-write,bytes,gx,count,capacity,map_players::Active(),core::limits::RendererRecordBytes);
+    if(!Readable(ptr,sizeof(GpuList)))return false;
+    const auto list=At<GpuList>(ptr);
+    const bool ok=list.Current(write,end) && FitsReplayBudget(end-write,bytes,gx,list.queue_count,list.queue_capacity,
+        map_players::Active(),core::limits::RendererRecordBytes);
+    if(!ok)DEV_ONLY(map_draw_debug.list=list.id;map_draw_debug.need=bytes;map_draw_debug.gx=gx;
+        map_draw_debug.free=end>=write?unsigned(end-write):0;
+        map_draw_debug.queue_count=list.queue_count;map_draw_debug.queue_capacity=list.queue_capacity);
+    return ok;
 }
 } // namespace
 
@@ -180,66 +220,98 @@ bool Active(){return enabled.Get();}
 void Refresh(bool available){
     static Context previous{};static std::uint32_t epoch=0;
     Context c;
-    if(enabled.Get() && available && InputControllerReady() && !gpu_failed.Take() && RoomForMap())c=CurrentContext(CurrentMap());
-    if(c.identity!=previous.identity || c.room!=previous.room){if(++epoch==0)++epoch;}
+    unsigned stage=0;
+    if(!enabled.Get())stage=1;
+    else if(!available || !InputControllerReady())stage=2;
+    else if(!RoomForMap())stage=3;
+    else {c=CurrentContext(CurrentMap());if(!c.identity)stage=4;}
+    const bool same=c.identity==previous.identity && c.room==previous.room;
+    if(!same){if(++epoch==0)++epoch;}
     c.epoch=epoch;
     const bool ok=context_box.TryPublish(c);
+    // 同じ地図を公開中だけの競合では、押している指の世代を無効にしない。
+    if(!ok && same && c.identity && allowed.Get())return;
     previous=ok?c:Context{};
     allowed.Set(ok && c.identity);
+    DEV_ONLY(map_refresh_debug={ok?stage:5u,c.epoch,unsigned(c.identity),c.room});
+    (void)stage;
     if(!ok || !c.identity){mini_ready.Set(false);shifted.Set(false);}
 }
 bool FilterTouch(const InputSnapshot &input,bool unavailable){
     static Context current{};static std::uint32_t generation=0;
     const auto result=context_box.ReadIfNew(current,generation);
+    if(result==core::MailRead::Busy && !unavailable && enabled.Get() && allowed.Get())
+        return input.touching && touch_reserved.Get();
     const bool blocked=gesture.Step(current,input.touching,input.touch_x,input.touch_y,
-        unavailable || !enabled.Get() || !allowed.Get() || result==core::MailRead::Busy);
+        unavailable || !enabled.Get() || !allowed.Get(),mini_ready.Get());
     const auto state=gesture.State();
     motion_box.TryPublish(state);
+    DEV_ONLY(map_touch_debug={unsigned(input.touching)|(unsigned(blocked)<<1)|(unsigned(unavailable)<<2)|
+        (unsigned(result==core::MailRead::Busy)<<3),unsigned(input.touch_x)|(unsigned(input.touch_y)<<16),state.epoch,unsigned(state.shift)});
+    (void)result;
     shifted.Set(state.shift>0);touch_reserved.Set(blocked);
     return blocked;
 }
-bool TouchReserved(){return InputControllerReady() && (touch_reserved.Get() || (enabled.Get() && allowed.Get() && shifted.Get()));}
+bool TouchReserved(){return InputControllerReady() && (touch_reserved.Get() || (enabled.Get() && allowed.Get() && shifted.Get() && mini_ready.Get()));}
 void DrawMiniMap(int display){
     if(display!=LeftEye && display!=RightEye)return;
     const bool left=display==LeftEye;
+    DEV_ONLY(++map_draw_debug.attempts);
     if(left){eyes.BeginLeft();mini_ready.Set(false);}
     if(!enabled.Get() || !allowed.Get() || !eyes.MayDraw(left))return;
-    const auto fail=[&]{eyes.Finish(left,false);gpu_failed.Set();mini_ready.Set(false);};
+    // 描画失敗は現在のフレームの通常位置へ戻すだけ。同じ地図・同じ指には影響させない。
+    const auto fail=[&](unsigned stage,unsigned detail=0){
+        eyes.Finish(left,false);mini_ready.Set(false);
+        DEV_ONLY(map_draw_debug.stage=stage;map_draw_debug.detail=detail;map_draw_debug.eye=unsigned(display);
+                 ++map_draw_debug.failures;++(left?map_draw_debug.consecutive_left:map_draw_debug.consecutive_right));
+        (void)stage;(void)detail;
+    };
     const auto m=CurrentMap();Context c;const int delta=Shift(m,c);
+    DEV_ONLY(map_draw_debug.delta=unsigned(delta));
     if(!delta){eyes.Finish(left,false);mini_ready.Set(false);return;}
-    if(!RoomForMap()){fail();return;}
+    if(!RoomForMap()){fail(1);return;}
     auto *mgr=lyt::detail::GameResourceApi().manager();
-    if(!mgr){fail();return;}
+    if(!mgr){fail(2);return;}
     // 下画面は両目の後に再生・一覧解除する。毎回現行一覧から順に探す。
     std::array<Layout*,HolderCount+1> nodes{};unsigned count=0;
     bool found=false;unsigned visited=0;
     for(auto *n=mgr->bottom.head;n;){
-        if(++visited>512){fail();return;}
-        if(!Readable(reinterpret_cast<Address>(n),sizeof(Layout))){fail();return;}
+        if(++visited>512){fail(3,visited);return;}
+        if(!Readable(reinterpret_cast<Address>(n),sizeof(Layout))){fail(3,visited);return;}
         if(IsNode(m,n)){
-            if(count>=nodes.size()){fail();return;}
+            if(count>=nodes.size()){fail(3,count);return;}
             nodes[count++]=n;found|=n==m.layout;
         }
         auto *next=n->next;
-        if(next==n){fail();return;}
+        if(next==n){fail(3,visited);return;}
         n=next;
     }
-    if(!found){fail();return;}
+    if(!found){fail(4,count);return;}
     // 原の map 記録が汚れていれば左目で先に記録する。下画面は同じ記録を使う。
     std::uint32_t bytes=0;unsigned gx=0;
     for(unsigned i=0;i<count;++i){
         auto &n=*nodes[i];
         if(!n.vptr || !Readable(reinterpret_cast<Address>(n.vptr),sizeof(SsysMaLayoutNodeVtable)) ||
-            reinterpret_cast<Address>(n.vptr->record_pane_tree)!=RecordAddr ||
-            reinterpret_cast<Address>(n.vptr->replay_recorded_list)!=ReplayAddr){fail();return;}
-        if(display==LeftEye && (n.record_dirty || !n.projection_ready))reinterpret_cast<ssys_ma_lyt_Layout_RecordPaneTree_t>(RecordAddr)(&n);
+            reinterpret_cast<Address>(n.vptr->record_pane_tree)!=RecordVirtualAddr ||
+            reinterpret_cast<Address>(n.vptr->replay_recorded_list)!=ReplayAddr){fail(5,i);return;}
+        if(!n.record_bytes && !n.record_dirty && n.projection_ready && &n!=m.layout)continue;
+        GpuList source;
+        if(!SourceList(n,source)){fail(6,n.command_list_id);return;}
+        if(display==LeftEye && (n.record_dirty || !n.projection_ready)) {
+            const auto destination=At<Address>(GpuLists+0x9C);
+            if(!Readable(destination,sizeof(GpuList)) || !At<GpuList>(destination).Valid()){fail(7,n.command_list_id);return;}
+            // 元の純正pane木の記録だけを行う。現行の選択listを復元する正規仮想入口を通す。
+            reinterpret_cast<ssys_ma_lyt_Layout_RecordPaneTree_t>(RecordVirtualAddr)(&n);
+            if(destination!=At<Address>(GpuLists+0x9C) || !SourceList(n,source)){fail(7,n.command_list_id);return;}
+        }
         if(!n.record_bytes && &n!=m.layout)continue;
-        if(!ValidRecord(n)){fail();return;}
+        if(!ValidRecord(n) || !source.RecordFits(n.command_list_id,n.command_capacity_bytes,n.record_offset,
+                n.record_bytes,n.record_gx_offset,n.record_gx_count)){fail(8,n.command_list_id);return;}
         alignas(8) Layout probe{};
-        if(!CopyFor(n,probe,Mini(),display,true,0) && &n==m.layout){fail();return;}
-        if(!AddReplayBudget(n.record_bytes,n.record_gx_count,bytes,gx)){fail();return;}
+        if(!CopyFor(n,probe,Mini(),display,true,0) && &n==m.layout){fail(9,i);return;}
+        if(!AddReplayBudget(n.record_bytes,n.record_gx_count,bytes,gx)){fail(10,n.record_bytes);return;}
     }
-    if(!Capacity(bytes,gx)){fail();return;}
+    if(!Capacity(bytes,gx)){fail(11,bytes);return;}
     reinterpret_cast<void(*)(SsysMaLayoutMgr*,int,int)>(ViewportAddr)(mgr,400,240);
     bool base_drawn=false;
     for(unsigned i=0;i<count;++i){
@@ -250,7 +322,8 @@ void DrawMiniMap(int display){
     }
     // 通知が無いフレームにもシザーを通常の上画面へ戻す。記録長0の純正再生はシザーだけ発行する。
     alignas(8) Layout reset{};reset.width=400;reset.height=240;reset.display=display;NativeReplay(&reset);
-    if(!base_drawn){fail();return;}
+    if(!base_drawn){fail(12,count);return;}
+    DEV_ONLY(++map_draw_debug.successes;(left?map_draw_debug.consecutive_left:map_draw_debug.consecutive_right)=0);
     eyes.Finish(left,true);
     mini_ready.Set(eyes.Ready());
 }

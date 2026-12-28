@@ -118,6 +118,37 @@ void Projection(){
     // 他者アイコンや本人は同一の投影を使うので相対位置が変わらない。
     assert(Near(sx(40)-sx(0),16)&&Near(sy(0)-sy(20),8));
 }
+void ObservedBudget(){
+    // 生存した村地図のダンプから、アドレスそのものではなく実際の配置・記録容量を再現する。
+    GpuList main{1,0x20000,0x100000,32,0,32,0x120000,3072,2};
+    GpuList map{39,0x130000,16384,8784,0,0,0x134000,1,0};
+    GpuList icon{64,0x140000,4096,384,0,0,0x141000,1,0};
+    assert(main.Current(0x20020,0x120000));
+    assert(map.RecordFits(39,16384,0,8784,0,0) && icon.RecordFits(64,4096,0,384,0,0));
+    assert(!map.RecordFits(39,16384,0,8788,0,0));
+    assert(!map.RecordFits(39,16384,0,8784,0,1));
+    assert(!map.RecordFits(39,32768,0,8784,0,0));
+    auto damaged=map;damaged.used=16388;assert(!damaged.Valid());
+    std::uint32_t bytes=0;unsigned gx=0;
+    assert(AddReplayBudget(8784,0,bytes,gx));
+    for(unsigned i=0;i<22;++i)assert(AddReplayBudget(384,0,bytes,gx));
+    assert(bytes==64336 && gx==46);
+    assert(FitsReplayBudget(0x100000-32,bytes,gx,2,3072,true,212992));
+    assert(!FitsReplayBudget(256,bytes,gx,2,3072,true,212992));
+    assert(!FitsReplayBudget(0x100000-32,bytes,gx,3030,3072,true,212992));
+    constexpr Context field{100,0,{71,45,249,207},89};
+    Gesture g;
+    assert(g.Step(field,true,160,171,false));assert(g.Step(field,true,160,131,false));
+    assert(g.State().shift==40&&g.State().epoch==89);
+    // GPU両目の一時失敗は、同じ地図の押下と世代を壊さない。
+    Eyes eyes;eyes.BeginLeft();eyes.Finish(true,false);assert(!eyes.Ready());
+    assert(g.Step(field,true,160,101,false,false));assert(g.State().shift==70&&g.State().epoch==89);
+    assert(!g.Step(field,false,160,101,false,false));assert(g.State().shift==191);
+    // 通常の位置が描かれている場合は見える取っ手から展開でき、純正の帯外タップも通す。
+    assert(!g.Step(field,true,160,100,false,false));assert(!g.Step(field,false,160,100,false,false));
+    assert(g.Step(field,true,160,160,false,false));assert(g.Step(field,true,160,200,false,false));
+    assert(!g.Step(field,false,160,200,false,false));assert(g.State().shift==0);
+}
 void Budget(){
     std::uint32_t bytes=0;unsigned gx=0;
     assert(AddReplayBudget(4096,16,bytes,gx)&&bytes==6144&&gx==18);
@@ -134,4 +165,4 @@ void Budget(){
     assert(!FitsReplayBudget(1,0xFFFFFFFFu,gx,0,128,true,212992));
 }
 }
-int main(){Gestures();NativeCases();Projection();Stereo();Budget();std::puts("map collapse: gestures/native kinds/projection/scissor/budget OK");}
+int main(){Gestures();NativeCases();Projection();Stereo();Budget();ObservedBudget();std::puts("map collapse: gestures/native kinds/projection/scissor/budget OK");}

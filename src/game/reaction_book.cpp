@@ -86,6 +86,65 @@ bool ImagesReady() {
                                                    reinterpret_cast<Address>(pixels),bytes));
     });
 }
+// 純正GPUリストの管理欄。記録の変更はゲームの更新内、対象が現在選択・実行されていない時のみ。
+// 純正のAllocateListStorageは旧領域を先に解放し、失敗でも新領域を使うので呼ばない。
+constexpr Address GpuManager=0x00AD98C0, GpuAllocator=0x0096EAA4, GpuAllocate=0x00120A18, GpuFree=0x001209E0;
+constexpr Address AllocatorTable=0x00904FA4;
+Address FindRecord(unsigned id) {
+    if (!id) return 0;
+    auto at=Read<Address>(GpuManager+28+4*(id&31u));
+    for (unsigned i=0; at && i<256; ++i) {
+        if (!Area(at,68,MEMPERM_READ|MEMPERM_WRITE)) return 0;
+        const auto found=Field<unsigned>(at);
+        if (found==id) return at;
+        if (found>id || (found&31u)!=(id&31u)) return 0;
+        at=Field<Address>(at+64);
+    }
+    return 0;
+}
+struct RecordPort {
+    SsysMaLayoutNode &layout;
+    Record Observe() const {
+        Record r;
+        r.id=layout.command_list_id; r.list=FindRecord(r.id);
+        if (!r.list || !Area(GpuManager+156,8) || r.list==Read<Address>(GpuManager+156) ||
+            r.list==Read<Address>(GpuManager+160) || !Area(reinterpret_cast<Address>(layout.vptr),sizeof(*layout.vptr)) ||
+            !StockLayout(reinterpret_cast<Address>(layout.vptr),reinterpret_cast<Address>(layout.vptr->record_pane_tree),
+                         reinterpret_cast<Address>(layout.vptr->replay_recorded_list)) ||
+            layout.replay_option!=1) return r;
+        const auto a=r.list;
+        r.base=Field<Address>(a+4); r.capacity=Field<unsigned>(a+8); r.used=Field<unsigned>(a+12);
+        r.queue=Field<Address>(a+24); r.queueCapacity=Field<unsigned>(a+28); r.queueUsed=Field<unsigned>(a+32);
+        r.layoutCapacity=layout.command_capacity_bytes; r.offset=layout.record_offset; r.bytes=layout.record_bytes;
+        r.gxOffset=layout.record_gx_offset; r.gxCount=layout.record_gx_count;
+        r.safe=(r.capacity==StockRecordBytes || r.capacity==ExpandedRecordBytes) &&
+            Area(r.base,r.capacity+QueueBytes,MEMPERM_READ|MEMPERM_WRITE) &&
+            !Field<unsigned>(a+16) && !Field<unsigned>(a+20) && !Field<unsigned>(a+36) &&
+            !Field<unsigned>(a+40) && !Field<unsigned>(a+48) && !Field<unsigned>(a+52);
+        return r;
+    }
+    Address Allocate(unsigned bytes) const {
+        const auto owner=Read<Address>(g_GraphicMemoryMgr_addr);
+        if (!Area(owner,32) || Field<Address>(owner)!=AllocatorTable ||
+            Read<Address>(GpuAllocator)!=GpuAllocate || Read<Address>(GpuAllocator+4)!=GpuFree ||
+            !heap::Measure(heap::Kind::Command,16).Allows(bytes+0x10000u,bytes)) return 0;
+        return Call<Address>(GpuAllocate,0x10000u,0x105u,layout.command_list_id,bytes);
+    }
+    void Free(Address at) const { Call<void>(GpuFree,0x10000u,0x105u,layout.command_list_id,at); }
+    bool Writable(Address at,unsigned bytes) const { return Area(at,bytes,MEMPERM_READ|MEMPERM_WRITE); }
+    void Copy(Address to,Address from,unsigned bytes) const {
+        if (bytes) std::memcpy(reinterpret_cast<void*>(to),reinterpret_cast<const void*>(from),bytes);
+    }
+    void Commit(const Record &before,Address fresh) {
+        // 未選択の純正IDだけに先行取得した領域を移す。再生はCPUが現在リストへ転写する。
+        Field<Address>(before.list+4)=fresh;
+        Field<unsigned>(before.list+8)=ExpandedRecordBytes;
+        Field<Address>(before.list+24)=fresh+ExpandedRecordBytes;
+        layout.command_capacity_bytes=ExpandedRecordBytes;
+        layout.record_dirty=1;
+    }
+};
+RecordPort BookRecord(Address self) { return {*reinterpret_cast<SsysMaLayoutNode*>(self+LayoutOffset)}; }
 struct Texture {
     NwLytPicture *pic=nullptr;
     NwLytTexMap *map=nullptr;
@@ -158,6 +217,27 @@ struct Cell {
         hidden=false;
     }
 };
+// 純正の追加矢印1組は画面部品6個（絵4、通常1、当たり判定1）。
+// 未知の描画種類や追加の子があれば、純正記録予算を根拠にできないため拒否する。
+bool ArrowTree(NwLytPane *pane,unsigned &nodes,unsigned &pictures,unsigned &plain,unsigned &bounds) {
+    if (!Area(reinterpret_cast<Address>(pane),sizeof(*pane)) || ++nodes>6) return false;
+    switch (reinterpret_cast<Address>(pane->vptr)) {
+    case 0x008FBFFC: ++pictures; break;
+    case 0x008FBE7C: ++plain; break;
+    case 0x008FC104: ++bounds; break;
+    default: return false;
+    }
+    auto *const end=&pane->children;
+    for (auto *link=end->next;link!=end;) {
+        const auto at=reinterpret_cast<Address>(link);
+        if (at<offsetof(NwLytPane,sibling_link) || !Area(at,sizeof(*link))) return false;
+        auto *child=reinterpret_cast<NwLytPane*>(at-offsetof(NwLytPane,sibling_link));
+        if (!Area(reinterpret_cast<Address>(child),sizeof(*child)) || child->parent!=pane ||
+            !ArrowTree(child,nodes,pictures,plain,bounds)) return false;
+        link=link->next;
+    }
+    return true;
+}
 struct Nav {
     NwLytPane *pane=nullptr;
     float x=0;
@@ -166,7 +246,9 @@ struct Nav {
     bool Bind(Address self,const char *name) {
         pane=Call<NwLytPane*>(SsysMaLayoutNode_FindPane_addr,
             reinterpret_cast<SsysMaLayoutNode*>(self+LayoutOffset),name);
-        return Area(reinterpret_cast<Address>(pane),sizeof(*pane),MEMPERM_READ|MEMPERM_WRITE);
+        unsigned nodes=0,pictures=0,plain=0,bounds=0;
+        return Area(reinterpret_cast<Address>(pane),sizeof(*pane),MEMPERM_READ|MEMPERM_WRITE) &&
+            ArrowTree(pane,nodes,pictures,plain,bounds) && nodes==6 && pictures==4 && plain==1 && bounds==1;
     }
     bool Show(Address arrow,float position) {
         if (!Area(reinterpret_cast<Address>(pane),sizeof(*pane),MEMPERM_READ|MEMPERM_WRITE)) return false;
@@ -213,6 +295,9 @@ struct Session {
         for (unsigned i=0;i<cells.size();++i)
             if (Field<unsigned>(Node(book,i)+NodeIndex)!=i || !cells[i].Bind(Node(book,i))) { Clear(); return false; }
         if (!nav[0].Bind(book,"N_btn_L")||!nav[1].Bind(book,"N_btn_R")) { Clear(); return false; }
+        auto record=BookRecord(book);
+        if (!EnsureRecord(record)) { Clear(); return false; } // 追加paneを可視にするより先
+        // 増設済みリストはOFFでも純正所有のまま。次のBindで同じ領域を再利用し純正破棄に任せる。
         self=book; save=Read<Address>(OwnSave); slot=Read<std::uint8_t>(OwnSlot); pages.Begin(Physical(book));
         return true;
     }
@@ -246,6 +331,9 @@ struct Session {
         Restore(refresh);
     }
     bool Paint() {
+        // 純正側が別の記録先に替えた場合も予算未確保で追加paneを出さない。
+        const auto r=BookRecord(self).Observe();
+        if (!ValidRecord(r) || r.capacity!=ExpandedRecordBytes) return false;
         const bool allow=Field<std::uint8_t>(self+ReactAllowed)!=0;
         const bool waiting=InWait(self);
         if (waiting) pages.Settled();
@@ -394,7 +482,12 @@ const CodeCheck checks[]={
     {CancelDrag,32,0x4B9839FF},{CanReact,32,0xD1BDDA0B},{PlayReaction,32,0xAF0F2617},
     {SsysMaLayoutNode_FindPane_addr,32,0x4B043E36},{SsysMaLayoutNode_FindPicture_addr,32,0xE0EA427B},{nwlyt_TexMap_UpdateGpuRegs_addr,32,0x421D6C6D},
     {HideName,32,0xD08C7369},{DecideAnim,32,0xFE1D5120},{TurnState,32,0xA60FEEEA},
-    {Room,32,0xD9B97DB2},{NativeReactions,32,0xD2E12CF8},{BookTable,32,0x5BFB6B38},{IconTable,32,0xAB809ECB}
+    {Room,32,0xD9B97DB2},{NativeReactions,32,0xD2E12CF8},{BookTable,32,0x5BFB6B38},{IconTable,32,0xAB809ECB},
+    {GpuAllocate,52,0xAA9C6897},{GpuFree,52,0x7EAD2410},{0x006165A8,156,0xB08FA28F},{0x00616510,92,0x47F1DAF1},
+    {AllocatorTable,24,0x047F485B},{0x001216BC,32,0x885281CD},{0x00121988,32,0x342CDC29},{0x00127D98,32,0x08B88653},
+    {0x0025E728,16,0xD2FBBCCA},{0x005685A4,32,0xBB11D23E},{0x005686D0,36,0xEBF07E67},{0x007B0A28,32,0x59D3D523},
+    {0x008F1F54,28,0x99B105F2},{0x005682DC,32,0x1962E3D5},
+    {0x0055D818,32,0x88D85A7D},{0x0055D424,32,0xC8D959BF}
 };
 HookBatch batch(NativeHookBackend(),hooks);
 } // namespace
