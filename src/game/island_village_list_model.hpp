@@ -8,6 +8,10 @@
 
 namespace gohan::game::island_village_list {
 namespace detail {
+// 実機では駅の AliasCode が svcQueryMemory で読み取り専用と報告される。
+constexpr bool StationCodeAccess(bool readable, bool executable, bool aliasCode) {
+    return readable && (executable || aliasCode);
+}
 // BsMenuMgr 本体のプロファイルと純正の子画面生成条件。
 constexpr bool CanParentMenu(unsigned profile, unsigned phase, unsigned destroying) {
     return profile==533 && phase!=2 && !destroying;

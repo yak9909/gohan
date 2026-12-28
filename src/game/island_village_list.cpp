@@ -124,10 +124,12 @@ core::ActivityCount callbacks;
 struct CallbackScope { CallbackScope(){callbacks.Enter();} ~CallbackScope(){callbacks.Leave();} };
 
 // 終了時にもフレーム用の読み取りキャッシュを使わず、対象の領域を確かめる。
-bool Area(Address address, std::size_t size, unsigned permissions) {
+bool Area(Address address, std::size_t size, unsigned permissions, bool stationCode=false) {
     MemInfo info; PageInfo page;
     return address && R_SUCCEEDED(svcQueryMemory(&info, &page, address)) &&
         info.state != MEMSTATE_FREE && (info.perm & permissions) == permissions &&
+        (!stationCode || detail::StationCodeAccess(info.perm & MEMPERM_READ, info.perm & MEMPERM_EXECUTE,
+                                                  info.state == MEMSTATE_ALIASCODE)) &&
         address >= info.base_addr && address - info.base_addr <= info.size &&
         size <= info.size - (address - info.base_addr);
 }
@@ -190,7 +192,7 @@ Address Module(bool verify) {
     const auto base = slot - Constructor;
     if (!verify) return base;
     for (const auto &check : ModuleChecks) {
-        if (!Area(base + check.offset,16,MEMPERM_READ|MEMPERM_EXECUTE) ||
+        if (!Area(base + check.offset,16,MEMPERM_READ,true) ||
             core::Crc32({reinterpret_cast<const std::uint8_t *>(base+check.offset),16}) != check.crc) return 0;
     }
     return base;

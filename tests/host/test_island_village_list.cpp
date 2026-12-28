@@ -6,6 +6,11 @@
 namespace model=gohan::game::island_village_list::detail;
 namespace shared=gohan::game::island_sessions;
 int main() {
+    assert(model::StationCodeAccess(true,false,true)); // 駅の実測値
+    assert(model::StationCodeAccess(true,true,false));
+    assert(!model::StationCodeAccess(true,false,false));
+    assert(!model::StationCodeAccess(false,false,true));
+    assert(!model::StationCodeAccess(false,true,true));
     // 村の画面管理者と、同時にプロセス表に存在する別個体を区別する。
     assert(model::CanParentMenu(533,1,0));
     assert(!model::CanParentMenu(524,1,0));
