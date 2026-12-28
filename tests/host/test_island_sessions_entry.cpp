@@ -238,12 +238,14 @@ int main(int argc, char **argv) {
         view(); confirm(full); list_busy = false; FinishCancel(); assert(!join_starts);
         view(); network = false; confirm(a); network = true;
         list_busy = false; FinishCancel(); assert(!join_starts);
-        // 真の決定でも純正一覧退場と画面復帰の前に再確認を呼ばない。
+        // 一覧退場を待つ。貸出中でタブがまだ戻らなくても再確認できる。
         view(); confirm(b); Frame(); assert(!join_starts);
+        bottom.field_ready = false;
         list_busy = false; bottom.screen_gone = false; Frame(); assert(!join_starts);
         bottom.screen_gone = true; Frame();
         assert(join_starts == 1 && join_target.id == b.id && join_status == join::Status::Validating);
         AllBlock(); Frame(); assert(join_starts == 1 && owner);
+        bottom.field_ready = true;
         // Bによる再確認中止。新規操作が可能になるまで画面復帰を待つ。
         input_buttons = block::part::B; Frame(); input_buttons = 0;
         assert(join_cancels == 1); FinishCancel();

@@ -50,6 +50,10 @@ bool InputFree() {
 bool Field(const game::BottomScreenSnapshot &s) {
     return s.available && s.field_ready && s.screen_gone && !s.menu_open && !s.keyboard_open;
 }
+// 一覧を閉じても貸出中は通常タブが待機中のことがある。復帰は再検索の後。
+bool TicketClosed(const game::BottomScreenSnapshot &s) {
+    return s.available && s.screen_gone && !s.menu_open && !s.keyboard_open && list::Available();
+}
 bool LeaseFree(const ui::LeaseStatus &s) {
     return s.drained && s.restored && !s.requested && !s.hidden && !s.restoring && !s.stopping;
 }
@@ -213,7 +217,7 @@ void StepLocked() {
         if (list::Busy()) list::Step();
         if (++waited > MenuWait || !state.hidden || !search::Available()) {
             Cancel("参加の準備ができませんでした", true);
-        } else if (!list::Busy() && Field(screen) && !menu_open) {
+        } else if (!list::Busy() && TicketClosed(screen) && !menu_open) {
             // 一覧の退場完了後にだけ通信を再確認する。検索の所有を参加処理へ渡す。
             if (!CanJoin(selected) || !join::Start(selected)) {
                 Cancel("この島への参加は開始できません", true);
@@ -225,7 +229,7 @@ void StepLocked() {
         }
         break;
     case Phase::ValidatingJoin:
-        if (!state.hidden || !Field(screen) || menu_open) {
+        if (!state.hidden || !TicketClosed(screen) || menu_open) {
             Cancel("画面が変わったため中止しました", true);
             break;
         }
