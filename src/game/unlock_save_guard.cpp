@@ -5,5 +5,9 @@ namespace gohan::game::unlock_save_guard {
 namespace { bool ready = false; }
 bool Wire() { return ready = save_unlock::VerifyOwner(); }
 void Shutdown() { ready = false; }
-bool Allowed() { return ready && bool(save_unlock::Current()); }
+Refusal Check(Phase phase) {
+    if (!ready) return Refusal::Unavailable;
+    Refusal why = Refusal::Unavailable;
+    return save_unlock::Current(phase, &why) ? Refusal::None : why;
+}
 } // namespace gohan::game::unlock_save_guard

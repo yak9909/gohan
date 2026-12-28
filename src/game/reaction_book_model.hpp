@@ -79,4 +79,22 @@ inline void MakeIcon(std::uint16_t *pixels, unsigned id) {
         for (unsigned x=0;x<IconSide;++x)
             pixels[Morton(x,IconSide-1-y)] = IconPixel(id,x,y);
 }
+inline constexpr unsigned ImageBytes = IconPixels * sizeof(std::uint16_t) * Extra.size();
+// 確保済みの不変画像は再利用する。全画像を書き戻せたときだけ描画に渡せる。
+template<class Storage, class Allocate, class Validate, class Flush>
+bool EnsureImages(Storage &storage, Allocate allocate, Validate validate, Flush flush) {
+    if (storage.Get()) return true;
+    if (!allocate()) return false;
+    auto *pixels = static_cast<std::uint16_t *>(storage.Get());
+    if (!pixels || !validate(pixels, ImageBytes)) {
+        storage.Reset();
+        return false;
+    }
+    for (unsigned i=0;i<Extra.size();++i) MakeIcon(pixels+i*IconPixels,Extra[i]);
+    if (!flush(pixels, ImageBytes)) {
+        storage.Reset();
+        return false;
+    }
+    return true;
+}
 }

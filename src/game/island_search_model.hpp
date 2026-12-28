@@ -11,6 +11,26 @@ using island_sessions::MaxSessions;
 // 取得対象は純正の島の種類、または既存のPretendo対応で使う種類のみ。
 constexpr bool IslandMode(unsigned mode) { return mode == 3002 || mode == 33; }
 constexpr bool ListLimit(unsigned capacity) { return capacity == 1 || capacity == MaxSessions; }
+// 純正接続要求キュー8枠、処理中1枠、接続済みビット。3はインターネットのフレンド通信サービス。
+struct Services {
+    std::array<std::uint8_t, 10> value{};
+    bool OnlyFriend() const {
+        if (value[9] & ~8u) return false;
+        for (unsigned i=0;i<9;++i) if (value[i] && (value[i]&0x7Fu)!=8u) return false;
+        return true;
+    }
+    bool Quiet() const {
+        for (unsigned i=0;i<9;++i) if (value[i]) return false;
+        return OnlyFriend();
+    }
+    bool Requested() const {
+        for (unsigned i=0;i<9;++i)
+            if ((value[i]&0x7Fu)==8u) return !(value[i]&0x80u);
+        return (value[9]&8u)!=0;
+    }
+    bool Connected() const { return Quiet() && value[9]==8u; }
+    bool Disconnected() const { return Quiet() && !value[9]; }
+};
 struct Found {
     std::uint32_t mode, id, count, least, most;
     std::uint8_t opened;

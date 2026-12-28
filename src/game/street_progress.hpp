@@ -1,5 +1,6 @@
 #pragma once
 #include "game/patch_set.hpp"
+#include "game/unlock_machine_boat_owner.hpp"
 #include <array>
 #include <cstdint>
 
@@ -31,6 +32,7 @@ struct Snapshot {
     std::uintptr_t garden = 0, player = 0, scene = 0, actor = 0;
     std::uint16_t player_id = 0, town_id = 0;
     State state{};
+    std::uintptr_t net = 0;
     bool operator==(const Snapshot &) const = default;
 };
 unsigned Stages(Shop shop);
@@ -60,6 +62,6 @@ struct Access {
 Result ApplyWith(const Snapshot &,Shop,unsigned stage,const Access &,bool *restored=nullptr);
 bool Wire();
 void Shutdown();
-bool Read(Snapshot &);
+bool Read(Snapshot &, save_unlock::Refusal *why = nullptr);
 Result Apply(const Snapshot &, Shop, unsigned stage,bool *restored=nullptr);
 } // namespace gohan::game::street_progress

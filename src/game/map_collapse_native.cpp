@@ -24,12 +24,15 @@ constexpr Address ViewportAddr=0x005692DC;
 constexpr Address Screens=vc_MAPBOOL_addr+4, Manager=vc_MAPBOOL_addr+0x1C;
 constexpr Address MapPart=0x008E82AC;
 constexpr unsigned PartAt[]={2684,972,972,972,3508,1812};
+// 地図を利用する純正マネージャも種類ごとにこの準備完了の印を調べる。
+constexpr unsigned ReadyAt[]={1413,48119,50842,47034,61402,53018};
 constexpr unsigned PartBytes=46060, PaneAt=45900, LayoutAt=45812, RangeAt=45972;
 constexpr unsigned HolderBase=4, HolderStride=788, HolderNode=264, HolderCount=58, OwnHolder=44132;
 constexpr int BottomDisplay=0x401, LeftEye=0x400, RightEye=0x410;
 constexpr CodeCheck Checks[]={{RecordAddr,32,0xD2D7F049},{ViewportAddr,32,0x228BDA98},
     {GpuCmd_GetProperty_addr,32,0xF0AD58AF},{0x00222BC8,32,0xF4100EF2},{0x00220350,32,0x8CABD0F8},
-    {0x0060DA4C,32,0xF7FD8183},{0x004B8C34,32,0x745E78D5}};
+    {0x0060DA4C,32,0xF7FD8183},{0x004B8C34,32,0x745E78D5},
+    {0x006D0790,32,0xB3BCAF65},{0x006D0928,32,0x5272342E},{0x00568410,32,0x809B99EF}};
 core::Signal wired, enabled, allowed, touch_reserved, shifted, mini_ready, gpu_failed;
 Eyes eyes; // 描画スレッドだけが操作する。
 core::Mailbox<Context> context_box;
@@ -83,8 +86,7 @@ int Shift(const Map &m,Context &c) {
     static Context current{};static std::uint32_t generation=0;
     if(context_box.ReadIfNew(current,generation)==core::MailRead::Busy)return 0;
     const auto s=ReadMotion();
-    return c.identity && c.identity==s.identity && c.room==s.room && current.identity==c.identity &&
-        current.room==c.room && current.epoch==s.epoch ? std::clamp(s.shift,0,FoldShift(c.box)) : 0;
+    return MatchingShift(c,current,s);
 }
 bool ValidRecord(const Layout &node) {
     return node.projection_ready && !node.projection_mode && node.width==320.f && node.height==240.f &&
@@ -100,16 +102,14 @@ bool CopyFor(const Layout &node,Layout &copy,Presentation p,int display,bool min
     copy.width=float(p.width);copy.height=float(p.height);copy.display=display;copy.stereo_enabled=0;
     Box old{0,0,320,240};
     if(node.unk_138[0]==1){
-        float xywh[4];std::memcpy(xywh,node.unk_138+4,sizeof(xywh));
-        for(float f:xywh)if(!std::isfinite(f)||std::abs(f)>4096)return false;
-        if(xywh[2]<=0 || xywh[3]<=0)return false;
-        old={std::max(0,int(std::floor(xywh[0]))),std::max(0,int(std::floor(xywh[1]))),
-            std::min(320,int(std::ceil(xywh[0]+xywh[2]))),std::min(240,int(std::ceil(xywh[1]+xywh[3])))};
+        NativeScissor scissor;std::memcpy(&scissor,node.unk_138+4,sizeof(scissor));
+        old=DecodeScissor(scissor,320,240);
+        if(!Nonempty(old))return false;
     }
     const auto clip=TransformClip(old,p,mini,shift);
     if(!Nonempty(clip))return false;
-    float xywh[]={float(clip.left),float(clip.top),float(clip.right-clip.left),float(clip.bottom-clip.top)};
-    copy.unk_138[0]=1;std::memcpy(copy.unk_138+4,xywh,sizeof(xywh));
+    const auto scissor=EncodeScissor(clip,p.width,p.height);
+    copy.unk_138[0]=1;std::memcpy(copy.unk_138+4,&scissor,sizeof(scissor));
     return true;
 }
 void NativeReplay(Layout *node){reinterpret_cast<ssys_ma_lyt_Layout_ReplayRecordedList_t>(ReplayAddr)(node);}
@@ -152,13 +152,14 @@ bool Capacity(std::uint32_t bytes,unsigned gx) {
 } // namespace
 
 Map CurrentMap(){
-    if(!wired.Get() || !At<vc_MAPBOOL_t>(vc_MAPBOOL_addr))return {};
+    if(!wired.Get())return {};
     const auto manager=At<Address>(Manager);
     if(!manager || !Readable(manager+64,1))return {};
     const unsigned kind=At<std::uint8_t>(manager+64);
     if(kind>=std::size(PartAt))return {};
     const auto screen=At<Address>(Screens+kind*sizeof(Address));
-    if(!screen)return {};
+    if(!screen || !Readable(screen+ReadyAt[kind],1) ||
+        !NativeMapReady(kind,At<vc_MAPBOOL_t>(vc_MAPBOOL_addr)!=0,At<std::uint8_t>(screen+ReadyAt[kind])!=0))return {};
     const auto part=screen+PartAt[kind];
     if(!Readable(part,PartBytes) || At<Address>(part)!=MapPart || At<std::uint8_t>(part+45988))return {};
     auto *layout=At<Layout*>(part+LayoutAt);auto *pane=At<NwLytPane*>(part+PaneAt);

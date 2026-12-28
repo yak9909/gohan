@@ -24,6 +24,6 @@ Owner Capture() { return ready ? save_unlock::Current() : Owner{}; }
 Result Unlock(const Owner &owner) {
     if (!ready) return Result::Unsupported;
     save_unlock::NativeMemory memory;
-    return save_unlock::Apply(owner, Edits(owner), memory, Capture);
+    return save_unlock::Apply(owner, Edits(owner), memory, [] { return save_unlock::Current(save_unlock::Phase::Commit); });
 }
 } // namespace gohan::game::unlock_machine

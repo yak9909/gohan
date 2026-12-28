@@ -29,6 +29,45 @@ struct Fake {
         bytes[i] = v; ++writes; return true;
     }
 };
+void ContextGuards() {
+    namespace watch = gohan::game::switch_watch;
+    watch::Sample sample{};
+    sample[watch::Room] = 0;
+    sample[watch::NextRoom] = 0xA5;
+    sample[watch::Requested] = 0xFFFF;
+    sample[watch::Scene] = 0x3308638C;
+    sample[watch::Actor] = 0x33099E3C;
+    sample[watch::Making] = 1;
+    // 実機報告の通常稼働状態: 遷移受理済み、ローカル通信管理、他人なし。
+    assert(Area(sample, 0, 0) == Refusal::None);
+    sample[watch::Making] = 0;
+    assert(Area(sample, 0, 0) == Refusal::None);
+    assert(Area(sample, 1, 0) == Refusal::Moving && Area(sample, 0, 1) == Refusal::Moving);
+    for (const unsigned i : {watch::Scene, watch::Actor, watch::NextRoom, watch::Requested}) {
+        auto changed = sample; changed[i] = 0;
+        assert(Area(changed, 0, 0) == Refusal::Moving);
+    }
+    for (unsigned i = watch::FirstBackup; i < watch::FirstBackup + 3; ++i) {
+        auto changed = sample; changed[i] = 1;
+        assert(Area(changed, 0, 0) == Refusal::Moving);
+    }
+    sample[watch::Room] = 1;
+    assert(Area(sample, 0, 0) == Refusal::NotInTown);
+    assert(NetOffline(6, 4, 0, 0, 0));
+    assert(NetOffline(6, 0, 1, 0, 1));
+    for (unsigned mode = 0; mode < 8; ++mode) assert(NetOffline(mode, 4, 0, 0, 0) == (mode == 6));
+    assert(!NetOffline(6, 4, 1, 0, 1));
+    assert(!NetOffline(6, 0, 3, 0, 2));
+    assert(!NetOffline(6, 0, 1, 1, 1));
+    assert(!NetOffline(6, 0, 1, 0, 2));
+    assert(Activity(Phase::Capture, false, true, false) == Refusal::None);
+    assert(Activity(Phase::Commit, false, true, false) == Refusal::Menu);
+    for (auto phase : {Phase::Capture, Phase::Commit}) {
+        assert(Activity(phase, true, true, true) == Refusal::Saving);
+        assert(Activity(phase, false, false, true) == Refusal::Online);
+        assert(Activity(phase, false, true, true) == Refusal::None);
+    }
+}
 void Guards(Fake &memory) {
     const auto start = memory.bytes;
     auto same = [] { return Me; };
@@ -70,6 +109,7 @@ int main() {
     assert(memory.edits[0].address == Me.save + 0x5710);
     assert(memory.edits[1].address == Me.save + 0x5711);
     assert(memory.edits[2].address == Me.garden + 0x621D5);
+    ContextGuards();
     Guards(memory);
     auto same = [] { return Me; };
     // 0..15の途中段階、隣接フラグの全組合せ、三番目の欄も全値。

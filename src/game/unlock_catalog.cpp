@@ -37,14 +37,14 @@ bool Writable(Address a) {
         (area.perm & MEMPERM_READ) && (area.perm & MEMPERM_WRITE) && a >= area.base_addr &&
         a - area.base_addr < area.size && sizeof(Words) <= area.size - (a - area.base_addr);
 }
-Owner Current() {
+Owner ReadOwner(save_unlock::Phase phase = save_unlock::Phase::Capture) {
     if (!ready) return {};
-    const auto own = save_unlock::Current();
+    const auto own = save_unlock::Current(phase);
     if (!own || !Writable(own.save + CatalogOffset)) return {};
     return {own.garden, own.save, own.scene, own.actor, own.net, own.playerId, own.townId, own.slot};
 }
 struct NativeAccess {
-    Owner capture() const { return Current(); }
+    Owner capture() const { return ReadOwner(save_unlock::Phase::Commit); }
     bool read(const Owner &owner, unsigned index, std::uint32_t &value) const {
         return index < WordCount && Load(owner.save + CatalogOffset + index * sizeof(value), value);
     }
@@ -58,7 +58,7 @@ struct NativeAccess {
 } // namespace
 bool Wire() { return ready = save_unlock::VerifyOwner() && VerifyNative(Checks); }
 void Shutdown() { ready = false; }
-Owner Capture() { return Current(); }
+Owner Capture() { return ReadOwner(); }
 Result Unlock(const Owner &selected) {
     if (!ready) return Result::Unsupported;
     // メニューの操作を処理するゲームフレーム内だけで実行。通常のセーブが検査値を更新する。

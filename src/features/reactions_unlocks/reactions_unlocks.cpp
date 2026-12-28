@@ -5,6 +5,7 @@
 #include "game/bottom_screen.hpp"
 #include "game/no_player_push.hpp"
 #include "game/reaction_book.hpp"
+#include "game/reaction_exit.hpp"
 #include "game/unlock_boat.hpp"
 #include "game/unlock_book.hpp"
 #include "game/unlock_catalog.hpp"
@@ -29,6 +30,8 @@ namespace catalog = game::unlock_catalog;
 namespace songs = game::unlock_songs;
 namespace book = game::unlock_book;
 namespace panels = ui::native_panels;
+namespace guard = game::unlock_save_guard;
+namespace reaction_exit = game::reaction_exit;
 constexpr unsigned MaxWait = 300;
 core::Signal running, stopping;
 core::SpinMutex gate;
@@ -44,7 +47,8 @@ boat::Owner boatOwner{};
 catalog::Owner catalogOwner{};
 songs::Owner songsOwner{};
 book::Identity bookOwner{};
-bool shown = false;
+bool shown = false, starting = false;
+reaction_exit::Session reactionSession;
 std::uint32_t serial = 0;
 unsigned waited = 0;
 constexpr const char *Title(Kind kind) {
@@ -60,7 +64,7 @@ constexpr const char *Title(Kind kind) {
 void Finish() {
     auto &panel = panels::Choices();
     if (shown && panel.Generation() == serial) panel.Close();
-    shown = false; serial = 0; waited = 0; flow.Reset();
+    shown = starting = false; reactionSession = {}; serial = 0; waited = 0; flow.Reset();
     machineOwner = {}; boatOwner = {}; catalogOwner = {}; songsOwner = {}; bookOwner = {};
 }
 void Failed(const char *message) {
@@ -94,14 +98,23 @@ bool Ready(Kind kind) {
     default: return false;
     }
 }
-bool Capture(Kind kind) {
-    if (!game::unlock_save_guard::Allowed()) return false;
+template<class Owner> bool CaptureOwner(Owner &owner, const Owner &now, bool same) {
+    if (!now || (same && owner != now)) return false;
+    if (!same) owner = now;
+    return true;
+}
+bool Capture(Kind kind, bool same = false) {
     switch (kind) {
-    case Kind::Machine: machineOwner = machine::Capture(); return bool(machineOwner);
-    case Kind::Catalog: catalogOwner = catalog::Capture(); return bool(catalogOwner);
-    case Kind::Songs: songsOwner = songs::Capture(); return bool(songsOwner);
-    case Kind::Book: return book::Capture(bookOwner);
-    case Kind::Boat: boatOwner = boat::Capture(); return bool(boatOwner);
+    case Kind::Machine: return CaptureOwner(machineOwner, machine::Capture(), same);
+    case Kind::Catalog: return CaptureOwner(catalogOwner, catalog::Capture(), same);
+    case Kind::Songs: return CaptureOwner(songsOwner, songs::Capture(), same);
+    case Kind::Book: {
+        book::Identity now{};
+        if (!book::Capture(now) || !now.Valid() || (same && bookOwner != now)) return false;
+        if (!same) bookOwner = now;
+        return true;
+    }
+    case Kind::Boat: return CaptureOwner(boatOwner, boat::Capture(), same);
     default: return false;
     }
 }
@@ -115,7 +128,6 @@ book::Kind BookKind(Category value) {
     return book::Kind::All;
 }
 game::Result Apply() {
-    if (!game::unlock_save_guard::Allowed()) return game::Result::NotReady;
     switch (flow.Selected()) {
     case Kind::Machine: return machine::Unlock(machineOwner);
     case Kind::Catalog: return catalog::Unlock(catalogOwner);
@@ -135,12 +147,13 @@ template<Kind kind> menu::Result Open() {
         return menu::Result::Told;
     }
     if (!Free()) return menu::Result::Busy;
-    if (!Capture(kind)) {
-        menu::PostText(Title(kind), "通信せずに自分の村の屋外で使ってください", true);
+    const auto why = guard::Check(guard::Phase::Capture);
+    if (why != guard::Refusal::None || !Capture(kind)) {
+        menu::PostText(Title(kind), guard::ReasonText(why == guard::Refusal::None ? guard::Refusal::Unavailable : why), true);
         return menu::Result::Told;
     }
-    flow.Begin(kind);
-    if (!Show()) { Finish(); return menu::Result::Busy; }
+    // 画面の貸出前にゲームフレームから純正帳の退場を進める。
+    flow.Begin(kind); starting = true; serial = panels::Choices().Generation(); waited = 0;
     // 選択しただけでは成功通知・保存を行わない。
     return menu::Result::Told;
 }
@@ -151,7 +164,30 @@ void Step() {
     if (stopping.Get()) { Finish(); return; }
     auto &panel = panels::Choices();
     // 別の機能が既存窓の退場後に次を開いた場合、そちらの決定を読まない。
-    if (serial && panel.Generation() != serial) { Failed("別の画面が開いたため中止しました"); return; }
+    if ((serial || starting) && panel.Generation() != serial) { Failed("別の画面が開いたため中止しました"); return; }
+    if (starting) {
+        if (!Free()) { Failed("別の画面が開いたため中止しました"); return; }
+        const auto why = guard::Check(guard::Phase::Capture);
+        if (why != guard::Refusal::None) { Failed(guard::ReasonText(why)); return; }
+        if (!Capture(flow.Selected(), true)) { Failed(guard::ReasonText(guard::Refusal::Person)); return; }
+        {
+            const auto state = reaction_exit::Close(reactionSession);
+            if (state == reaction_exit::State::Unsupported) { Failed("リアクション帳を閉じてから使ってください"); return; }
+            if (state == reaction_exit::State::Waiting) {
+                if (++waited >= MaxWait) Failed("リアクション帳が閉じなかったため中止しました");
+                return;
+            }
+        }
+        // 帳がまだ生成されていない時も、純正のタブ・地図が操作可能になるまで貸し出さない。
+        // 帳以外の純正入力を勝手に閉じない。
+        if (!game::ReadBottomScreen().field_ready) {
+            if (++waited >= MaxWait) Failed("画面が戻らないため中止しました");
+            return;
+        }
+        if (Show()) starting = false;
+        else if (++waited >= MaxWait) Failed("一覧を出せませんでした");
+        return;
+    }
     if (shown) {
         const int row = panel.Content().TakeDecision();
         if (row < 0) {
@@ -171,15 +207,26 @@ void Step() {
         if (++waited >= MaxWait) Failed("画面が戻らないため中止しました");
         return;
     }
+    if (!game::ReadBottomScreen().field_ready) {
+        if (++waited >= MaxWait) Failed("画面が戻らないため中止しました");
+        return;
+    }
     if (flow.At() == Stage::Commit) {
         const auto kind = flow.Selected();
         if (stopping.Get()) { Finish(); return; }
+        const auto why = guard::Check(guard::Phase::Commit);
+        if (why != guard::Refusal::None) { Failed(guard::ReasonText(why)); return; }
         const auto result = Apply();
         Finish();
         menu::PostText(Title(kind), result == game::Result::Ok ? "変更しました。通常のセーブで保存されます" :
             result == game::Result::NotReady ? "本人か村の状態が変わったため中止しました" :
             "変更できませんでした。結果を確認してください", result != game::Result::Ok);
-    } else if (!Show() && ++waited >= MaxWait) Failed("確認を出せませんでした");
+    } else {
+        const auto why = guard::Check(guard::Phase::Commit);
+        if (why != guard::Refusal::None) { Failed(guard::ReasonText(why)); return; }
+        if (!Capture(flow.Selected(), true)) { Failed(guard::ReasonText(guard::Refusal::Person)); return; }
+        if (!Show() && ++waited >= MaxWait) Failed("確認を出せませんでした");
+    }
 }
 menu::Result SetReaction(bool on) {
     TryGuard lock;

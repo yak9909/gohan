@@ -41,8 +41,9 @@ bool Writable(Address address) {
         address >= info.base_addr && address - info.base_addr <= info.size &&
         sizeof(Flags) <= info.size - (address - info.base_addr);
 }
+Owner ReadOwner(save_unlock::Phase phase);
 bool Write(const Owner &expected, const Flags &flags) {
-    if (Capture() != expected || !expected) return false;
+    if (ReadOwner(save_unlock::Phase::Commit) != expected || !expected) return false;
     const auto address = expected.player + SongsOffset;
     if (!Writable(address)) return false;
     // 対象外の5ビットは、巻き戻しでも書き換えない。
@@ -56,21 +57,24 @@ bool Write(const Owner &expected, const Flags &flags) {
 bool Wire() { return ready = save_unlock::VerifyOwner() && VerifyNative(Checks); }
 void Shutdown() { ready = false; }
 
-Owner Capture() {
+namespace {
+Owner ReadOwner(save_unlock::Phase phase) {
     if (!ready) return {};
-    const auto own = save_unlock::Current();
+    const auto own = save_unlock::Current(phase);
     if (!own) return {};
     Owner current{own.garden, own.save, own.net, own.scene, own.actor, own.slot, own.playerId, own.townId};
     const auto address = own.save + SongsOffset;
-    if (!Load(address, current.flags) || !Writable(address) || save_unlock::Current() != own) return {};
+    if (!Load(address, current.flags) || !Writable(address) || save_unlock::Current(phase) != own) return {};
     Flags flags{};
     if (!Load(address, flags) || flags != current.flags) return {};
     return current;
 }
+} // namespace
+Owner Capture() { return ReadOwner(save_unlock::Phase::Capture); }
 Result SetAll(const Owner &confirmed, bool registered) {
     if (!ready) return Result::Unsupported;
     // 純正のメニューを閉じたゲームのフレームから、決定を受けた時だけ実行する。
     // 通常セーブがこの範囲を保存する。強制セーブもアイテムの変更も行わない。
-    return ApplyWith(confirmed, registered, {Capture, Write});
+    return ApplyWith(confirmed, registered, {[] { return ReadOwner(save_unlock::Phase::Commit); }, Write});
 }
 } // namespace gohan::game::unlock_songs

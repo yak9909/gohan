@@ -6,6 +6,14 @@
 namespace gohan::game::island_join::detail {
 using island_sessions::CanJoin;
 using island_sessions::Session;
+// 予約だけ普通の部屋移動を越す。本人の保存実体が未ロードの短時間に限り保留。
+// 別の有効な保存実体・住人番号を見たら即座に拒否し、通信開始には常に厳密一致が必要。
+constexpr bool TravellingOwner(bool sameNet, bool sameSave, bool missingSave, unsigned slot, unsigned expected,
+                              bool transition, unsigned &absent) {
+    if (!sameNet || (slot!=expected && slot!=4)) return false;
+    if (sameSave && slot==expected) { absent=0; return true; }
+    return missingSave && transition && ++absent<=180;
+}
 
 inline bool FindExact(std::span<const Session> rows, std::uint32_t id) {
     if (!id || rows.size() > island_sessions::MaxSessions) return false;

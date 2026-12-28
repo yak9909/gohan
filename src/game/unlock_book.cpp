@@ -44,10 +44,10 @@ bool Writable(Address address, std::size_t size) {
            (area.perm & MEMPERM_READ) && (area.perm & MEMPERM_WRITE) && address >= area.base_addr &&
            address - area.base_addr <= area.size && size <= area.size - (address - area.base_addr);
 }
-bool Context(Identity &out) {
+bool Context(Identity &out, save_unlock::Phase phase = save_unlock::Phase::Capture) {
     out = {};
     if (!ready) return false;
-    const auto own = save_unlock::Current();
+    const auto own = save_unlock::Current(phase);
     if (!own || !Writable(own.save + BitOffset, WordCount * sizeof(std::uint32_t)) ||
         !Writable(own.save + SizeOffset, sizeof(Sizes))) return false;
     out = {own.garden, own.save, own.scene, own.actor, own.net, own.playerId, own.townId, own.slot};
@@ -92,16 +92,16 @@ Result Apply(const Identity &selected, Kind kind, bool fill) {
     if (!ready) return Result::Unsupported;
     Identity current;
     Record old, observed;
-    if (!Context(current) || current != selected || !ReadRecord(current, old)) return Result::NotReady;
+    if (!Context(current, save_unlock::Phase::Commit) || current != selected || !ReadRecord(current, old)) return Result::NotReady;
     auto next = old;
     const auto result = Change(selected, current, next, defaults, kind, fill);
     if (result != Result::Ok) return result;
-    if (!Context(current) || current != selected || !ReadRecord(current, observed) || observed != old)
+    if (!Context(current, save_unlock::Phase::Commit) || current != selected || !ReadRecord(current, observed) || observed != old)
         return Result::NotReady;
     // ゲームのフレーム内で同期して更新する。Process::Pause はこのスレッド自身の
     // フレーム停止を待つためここから呼ばない。
     WriteDiff(current, old, next);
-    if (!Context(current) || current != selected || !ReadRecord(current, observed)) return Result::Failed;
+    if (!Context(current, save_unlock::Phase::Commit) || current != selected || !ReadRecord(current, observed)) return Result::Failed;
     if (observed == next) return Result::Ok;
     // 同じ本人と領域が有効な時だけ、書いた値のままである欄を元に戻す。
     // 他の変更が入った欄を上書きせず、純正セーブは呼ばない。

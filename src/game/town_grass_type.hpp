@@ -12,10 +12,12 @@ struct View {
     std::uint8_t *field = nullptr;
     std::uintptr_t owner = 0, scene = 0, actor = 0;
     bool safe = false;
+    std::uint16_t player_id = 0, town_id = 0;
+    std::uintptr_t net = 0;
 };
 struct Snapshot { View view; std::uint8_t value = 0; };
 inline bool Safe(const View &view) {
-    return view.safe && view.field && view.owner && view.scene && view.actor;
+    return view.safe && view.field && view.owner && view.scene && view.actor && view.player_id && view.town_id && view.net;
 }
 inline bool ReadChoice(const View &view, Snapshot &snapshot, int &choice) {
     snapshot = {};
@@ -28,7 +30,8 @@ inline Result ApplyChoice(const View &view, Snapshot &snapshot, int choice) {
     if (!Valid(choice)) return Result::Unsupported;
     const auto &previous = snapshot.view;
     if (!Safe(view) || !Safe(previous) || view.field != previous.field || view.owner != previous.owner ||
-        view.scene != previous.scene || view.actor != previous.actor || *view.field != snapshot.value || !Valid(*view.field)) {
+        view.scene != previous.scene || view.actor != previous.actor || view.player_id != previous.player_id ||
+        view.town_id != previous.town_id || view.net != previous.net || *view.field != snapshot.value || !Valid(*view.field)) {
         snapshot = {};
         return Result::NotReady;
     }

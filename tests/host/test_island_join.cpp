@@ -20,6 +20,18 @@ int main() {
     assert(!FindExact(dup,chosen.id) && !FindExact(stale,chosen.id));
     assert(!FindExact({&closed,1},chosen.id) && !FindExact({&unknown,1},chosen.id));
     assert(!FindExact({},chosen.id));
+    using gohan::game::island_sessions::ResidentKey;
+    assert(!ResidentKey(0,4) && !ResidentKey(3,0));
+    assert(ResidentKey(3,4)==0x00040003 && ResidentKey(3,4)!=ResidentKey(3,5) && ResidentKey(3,4)!=ResidentKey(2,4));
+    unsigned absent=0;
+    assert(TravellingOwner(true,true,false,1,1,false,absent));
+    for (unsigned i=0;i<180;++i) assert(TravellingOwner(true,false,true,4,1,true,absent));
+    assert(!TravellingOwner(true,false,true,4,1,true,absent));
+    assert(TravellingOwner(true,true,false,1,1,false,absent) && absent==0);
+    assert(!TravellingOwner(true,false,false,1,1,true,absent)); // 別人の保存
+    assert(!TravellingOwner(true,false,true,2,1,true,absent)); // 別の住人
+    assert(!TravellingOwner(true,false,true,4,1,false,absent)); // 通常場面では欠損拒否
+    assert(!TravellingOwner(false,true,false,1,1,true,absent));
     Gate gate;
     assert(gate.Claim(true) == Route::Stock && !gate.Busy());
     assert(gate.Begin() && !gate.Begin() && !gate.Commit());

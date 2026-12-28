@@ -17,7 +17,7 @@ namespace search = island_search;
 constexpr Address IslandMatch = 0x005122D4, JoinById = 0x00513510, Search = 0x00510114;
 constexpr Address NetMgr = 0x0094D644, NetInstance = 0x00A1C000, SessionManager = 0x0096EA7C;
 constexpr Address IslandKind = 0x00513420, Room = 0x002F75CC, OwnSave = 0x00AA914C, SaveSlot = 0x00AA7990;
-constexpr Address Region = 0x0094D678;
+constexpr Address Region = 0x0094D678, RoomRequest=0x0094A3D0, NextRoom=0x0095133B;
 constexpr Address MakeCriteria = 0x0040A8F0, SetMode = 0x00409F78, SetLeast = 0x0040A058,
     SetMost = 0x0040A038, SetUnknown = 0x0040A01C, SetOpened = 0x00409FE4,
     SetMatch = 0x0040A000, SetAttribute = 0x00409F94;
@@ -29,8 +29,8 @@ core::Signal wired;
 core::ActivityCount active;
 // ゲームのフレーム処理でだけ更新。Armed公開後は予約が消えるまで読み取りだけ。
 Address owner = 0, own_save = 0;
-std::uint32_t wanted = 0;
-unsigned mode_at_selection = 0, own_slot = 4, frames = 0, quiet = 0;
+std::uint32_t wanted = 0, owner_id=0;
+unsigned mode_at_selection = 0, own_slot = 4, frames = 0, quiet = 0, validation_room = 0, owner_absent=0;
 bool search_owned = false;
 
 template<class R, class... A> R Call(Address fn, A... a) {
@@ -54,12 +54,21 @@ bool Object(Address at, unsigned n) { return at >= 0x100000 && at < 0x40000000 &
 unsigned Mode(Address mgr) {
     return Object(mgr,0x132B1) ? At<std::uint8_t>(mgr + 0x13266) : 255;
 }
+std::uint32_t PlayerKey(Address save) {
+    if (!save) return 0;
+    return island_sessions::ResidentKey(At<std::uint16_t>(save+0x55A6),At<std::uint16_t>(save+0x55A6+22));
+}
 bool SameOwner() {
     return owner && owner == At<Address>(NetMgr) && own_save && own_save == At<Address>(OwnSave) &&
-        own_slot < 4 && Readable(SaveSlot,1) && own_slot == At<std::uint8_t>(SaveSlot);
+        own_slot < 4 && Readable(SaveSlot,1) && own_slot == At<std::uint8_t>(SaveSlot) && owner_id && PlayerKey(own_save)==owner_id;
+}
+bool ReservationOwner() {
+    const auto save=At<Address>(OwnSave);
+    return TravellingOwner(owner && owner==At<Address>(NetMgr),save==own_save && owner_id && PlayerKey(save)==owner_id,!save,
+        Readable(SaveSlot,1) ? At<std::uint8_t>(SaveSlot) : 255,own_slot,
+        At<std::uint16_t>(RoomRequest)!=0xFFFF || At<std::uint8_t>(NextRoom)!=0xA5,owner_absent);
 }
 unsigned CurrentRoom() { return unsigned(Call<int>(Room)); }
-bool NormalArea() { const auto room = CurrentRoom(); return room == 0 || room == 2; }
 bool IslandMode(unsigned mode) { return mode == 3002 || mode == 33; }
 bool NativeTrip(Address self) {
     const auto mgr = At<Address>(NetMgr), fw = At<Address>(NetInstance + 0xB8);
@@ -201,14 +210,16 @@ bool Wire() {
 }
 bool Start(Session selected) {
     if (!wired.Get() || gate.Stopped() || gate.Busy() || active.Get() || search_owned ||
-        !CanJoin(selected) || CurrentRoom() != 2 || search::State() != search::Status::Ready ||
+        !CanJoin(selected) || search::State() != search::Status::Ready ||
         !FindExact(search::Results(),selected.id)) return false;
     const auto mgr = At<Address>(NetMgr), save = At<Address>(OwnSave);
     const auto mode = At<unsigned>(IslandKind);
     const auto slot = At<std::uint8_t>(SaveSlot);
-    if (!Readable(SaveSlot,1) || slot >= 4 || !Object(mgr,0x132B1) || Mode(mgr) != 6 || !Object(save,4) ||
+    const auto id=PlayerKey(save);
+    if (!id || !Readable(SaveSlot,1) || slot >= 4 || !Object(mgr,0x132B1) || Mode(mgr) != 6 || !Object(save,4) ||
         (mode != 3002 && mode != 33) || !gate.Begin()) return false;
-    owner = mgr; own_save = save; own_slot = slot; wanted = selected.id; mode_at_selection = mode; frames = quiet = 0;
+    owner = mgr; own_save = save; own_slot = slot; owner_id=id; wanted = selected.id; mode_at_selection = mode; frames = quiet = 0;
+    validation_room=CurrentRoom(); owner_absent=0;
     if (!search::Start()) { gate.ValidationFailed(false); return false; }
     search_owned = true;
     return true;
@@ -218,7 +229,7 @@ void Step() {
     if (search_owned) {
         search::Step();
         if (p == Phase::Validating) {
-            if (!SameOwner() || CurrentRoom() != 2 || At<unsigned>(IslandKind) != mode_at_selection || gate.Stopped()) {
+            if (!SameOwner() || CurrentRoom() != validation_room || At<unsigned>(IslandKind) != mode_at_selection || gate.Stopped()) {
                 gate.ValidationFailed(false); ReleaseSearch(); return;
             }
             switch (search::State()) {
@@ -238,7 +249,7 @@ void Step() {
     const auto mode = Mode(At<Address>(NetMgr));
     if (gate.State() == Phase::Armed) {
         if (mode == 2) { gate.Departing(); quiet = 0; }
-        else if (mode != 6 || !SameOwner() || !NormalArea() || ++frames >= ReservationFrames ||
+        else if (mode != 6 || !ReservationOwner() || ++frames >= ReservationFrames ||
             At<unsigned>(IslandKind) != mode_at_selection || gate.Stopped())
             gate.Cancel(true);
     } else if (gate.State() == Phase::Departing || gate.State() == Phase::Checking) {

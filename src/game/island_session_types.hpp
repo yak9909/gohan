@@ -12,6 +12,10 @@ struct Session {
     Reception reception = Reception::Unknown;
 };
 inline constexpr std::size_t MaxSessions = 18;
+// 本人と村のIDの組。いずれかが未読/無効なら所有を証明できない。
+constexpr std::uint32_t ResidentKey(std::uint16_t player,std::uint16_t town) {
+    return player && town ? std::uint32_t(player) | (std::uint32_t(town)<<16) : 0;
+}
 
 // 参加可否の入口。表示時の値だけでは参加確定できないため、通信側で再確認する。
 constexpr bool CanJoin(Session value) {

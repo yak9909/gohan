@@ -7,6 +7,7 @@
 #include "game/island_search.hpp"
 #include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
+#include "game/reaction_exit.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/lease/bottom_screen_lease.hpp"
@@ -33,6 +34,7 @@ unsigned waited = 0;
 bool held = false, searched = false, shown = false, cancel = false, b_held = true;
 bool join_wired = false, joining = false;
 Session selected{};
+game::reaction_exit::Session reaction_session{};
 block::Owner input_owner;
 core::Signal wired, stopping, drained, exiting;
 core::SpinMutex execution;
@@ -63,11 +65,11 @@ void Reset() {
     waited = 0;
     held = searched = shown = cancel = joining = false;
     selected = {};
-    b_held = true;
+    b_held = true; reaction_session={};
 }
 void Cancel(const char *reason = nullptr, bool red = false) {
     if (phase == Phase::Idle || phase == Phase::Cancelling || phase == Phase::Restoring) return;
-    // 純正一覧を開く前は検索の破棄だけ。通常の村リストや接続には触らない。
+    // 検索/一覧を取り下げる。純正資源の排出後に自分の接続だけ返す。
     if (joining) join::Cancel();
     if (searched) search::Cancel();
     if (shown && list::Busy()) list::Cancel();
@@ -87,6 +89,8 @@ void ReturnScreen() {
 }
 void StepLocked() {
     if (phase == Phase::Idle) {
+        // フレームが止まりかけても貸出は長時間保持しない。遅れた純正資源だけ排出を続ける。
+        search::CloseConnection(); list::ReleaseModule();
         if (stopping.Get()) drained.Set();
         return;
     }
@@ -102,7 +106,7 @@ void StepLocked() {
     // Bを閉じる操作に使った時は、離してから新しいBだけを取る。検索・開く前だけが対象。
     if (press && !menu_open && (phase == Phase::Hiding || phase == Phase::Searching || phase == Phase::Results))
         Cancel("中止しました");
-    // 港へ進む予約後は、純正の移動や会話を監視側だけの駅条件で止めない。
+    // 港へ進む予約後は、純正の移動や会話を監視側の場面条件で止めない。
     const bool travelling = phase == Phase::JoinRestoring || phase == Phase::JoinArmed;
     if ((!travelling && (!same || !game::InputControllerReady())) || state.stopping)
         Cancel("画面が変わったため中止しました", true);
@@ -112,14 +116,20 @@ void StepLocked() {
     switch (phase) {
     case Phase::Idle: break;
     case Phase::AwaitMenu:
-        if (!Field(screen) || !list::Available() || !LeaseFree(state)) {
-            Cancel("駅の通常画面で使ってください", true);
-        } else if (!search::Available()) {
-            Cancel("通信できる状態ではありません", true);
+        if (!list::CanPrepare() || !LeaseFree(state)) {
+            Cancel("通常画面で使ってください",true);
+        } else if (!search::CanStart()) {
+            Cancel("通信中または接続できない状態です",true);
         } else if (++waited > MenuWait) {
-            Cancel("メニューを閉じてから実行してください", true);
-        } else if (!stopping.Get() && !menu_open && InputFree() && SetBlock(block::group::Everything)) {
-            // ほかの画面と同時に貸出を取らない。入力は検索・退場待ちの間だけ保留する。
+            Cancel("メニューを閉じてから実行してください",true);
+        } else if (!stopping.Get() && !menu_open && InputFree()) {
+            const auto reaction=game::reaction_exit::Close(reaction_session);
+            if (reaction==game::reaction_exit::State::Unsupported) {
+                Cancel("リアクション帳を閉じてください",true); break;
+            }
+            if (reaction!=game::reaction_exit::State::Clear || !Field(screen) ||
+                !SetBlock(block::group::Everything)) break;
+            // 純正帳と通常タブの復帰を待ち、ほかの画面と同時に貸出を取らない。
             if (!lease::AcquireExclusive(LeaseOwner)) {
                 Cancel("下画面を借りられませんでした", true);
                 break;
@@ -128,26 +138,30 @@ void StepLocked() {
         }
         break;
     case Phase::Hiding:
-        if (!screen.screen_gone || screen.menu_open || !list::Available()) {
+        if (!screen.screen_gone || screen.menu_open || !list::CanPrepare()) {
             Cancel("画面が変わったため中止しました", true);
         } else if (++waited > HideWait) {
             Cancel("下画面を借りられませんでした", true);
         } else if (!stopping.Get() && state.hidden && !menu_open) {
-            if (!search::Available() || !search::Start()) {
-                Cancel("ベストフレンド通信をONにして接続を待ってください", true);
+            if (!search::CanStart() || !search::Start()) {
+                Cancel("インターネット接続を開始できませんでした",true);
                 break;
             }
             searched = true; phase = Phase::Searching; waited = 0;
-            Tell("検索中です。Bで中止できます");
+            Tell(search::State()==Status::Connecting ? "インターネットに接続します。Bで中止できます" : "検索中です。Bで中止できます");
         }
         break;
     case Phase::Searching:
         // 先に場面と画面の所有を確かめ、別の通信や画面へ結果を渡さない。
-        if (!screen.screen_gone || screen.menu_open || !state.hidden || !list::Available()) {
+        if (!screen.screen_gone || screen.menu_open || !state.hidden || !list::CanPrepare()) {
             Cancel("画面が変わったため中止しました", true);
             break;
         }
+        {
+        const auto before=search::State();
         search::Step();
+        if (before==Status::Connecting && search::State()==Status::Searching)
+            Tell("接続しました。検索中です。Bで中止できます");
         switch (search::State()) {
         case Status::Connecting: case Status::Searching: break;
         case Status::Ready:
@@ -160,15 +174,16 @@ void StepLocked() {
             Cancel("中止しました");
             break;
         default:
-            Cancel("検索できませんでした", true);
+            Cancel(before==Status::Connecting ? "インターネットに接続できませんでした" : "検索できませんでした",true);
             break;
+        }
         }
         break;
     case Phase::Results:
-        // 表示するのは同じ駅で得た結果だけ。Startが内容をコピーするまでは検索結果を保持。
+        // 表示するのは同じ場面で接続後に得た結果だけ。Startが内容をコピーするまで保持。
         // Readyの間にも接続・部屋・通信状態の変化を確認する。
         search::Step();
-        if (!search::Available() || !screen.screen_gone || screen.menu_open || !state.hidden || !list::Available() ||
+        if (!search::Available() || !screen.screen_gone || screen.menu_open || !state.hidden || !list::CanPrepare() ||
             search::State() != Status::Ready) {
             Cancel("画面が変わったため中止しました", true);
         } else if (++waited > MenuWait) {
@@ -178,7 +193,9 @@ void StepLocked() {
             if (rows.empty()) Cancel("セッションは見つかりませんでした");
             else if (rows.size() > game::island_sessions::MaxSessions) Cancel("検索結果が正しくありません", true);
             else if (InputFree() && SetBlock(block::group::Everything)) {
-                if (!list::Start(rows)) {
+                const auto preparation=list::Prepare();
+                if (preparation==list::Preparation::Waiting) break;
+                if (preparation==list::Preparation::Error || !list::Start(rows)) {
                     Cancel("一覧を開けませんでした", true);
                 } else {
                     // 開く途中は入力を保留。選択・スクロール・取消はゲーム自身へ任せる。
@@ -246,7 +263,7 @@ void StepLocked() {
         join::Step();
         if (join::State() != join::Status::Armed) {
             Cancel("参加予約を続けられません", true);
-        } else if (LeaseFree(state) && SetBlock(0)) {
+        } else if (list::ReleaseModule() && search::CloseConnection() && LeaseFree(state) && SetBlock(0)) {
             phase = Phase::JoinArmed;
             Tell("かっぺいからオンライン島へ。再実行で予約取消");
         } else if (++waited > ReturnWait) {
@@ -273,14 +290,21 @@ void StepLocked() {
             list::Step();
             if (list::Busy()) break;
         }
+        list::ReleaseModule();
+        search::CloseConnection();
         ReturnScreen();
         break;
     case Phase::Restoring:
         if (joining && join::Busy()) join::Step();
         if (searched && search::Busy()) search::Step();
         // 画面の復帰を待つ。部屋が変わった時はゲーム自身の画面に任せ、入力を保留し続けない。
-        if ((LeaseFree(state) || !same || ++waited > ReturnWait) && SetBlock(0) &&
-            (!searched || !search::Busy()) && (!joining || !join::Busy())) Reset();
+        {
+        const bool module_done=list::ReleaseModule(), connection_done=search::CloseConnection();
+        const bool timeout=++waited>ReturnWait;
+        if ((LeaseFree(state) || !same || timeout) && SetBlock(0) &&
+            (!searched || !search::Busy()) && (!joining || !join::Busy()) &&
+            ((module_done && connection_done) || timeout)) Reset();
+        }
         break;
     }
     if (phase == Phase::Idle && stopping.Get()) drained.Set();
@@ -301,21 +325,21 @@ menu::Result Run() {
             return menu::Result::Ok;
         }
         const auto screen = game::ReadBottomScreen();
-        if (!Field(screen) || !list::Available() || !game::InputControllerReady()) {
-            Tell("駅の通常画面で使ってください", true);
+        if (!screen.available || screen.menu_open || screen.keyboard_open || !list::CanPrepare() || !game::InputControllerReady()) {
+            Tell("通常画面で使ってください",true);
             return menu::Result::Told;
         }
         if (!LeaseFree(lease::Status()) || search::Busy() || list::Busy() ||
             (join_wired && join::Busy())) return menu::Result::Busy;
-        if (!search::Available()) {
-            Tell("ベストフレンド通信をONにして接続を待ってください", true);
+        if (!search::CanStart()) {
+            Tell("通信中または接続できない状態です",true);
             return menu::Result::Told;
         }
         room = screen.room;
         phase = Phase::AwaitMenu;
         waited = 0;
-        b_held = true;
-        if (ui::native_panels::PanelInput().Blocked()) Tell("メニューを閉じると検索します");
+        b_held = true; reaction_session={};
+        if (ui::native_panels::PanelInput().Blocked()) Tell("メニューを閉じると接続します");
         return menu::Result::Ok;
     }();
     execution.Unlock();

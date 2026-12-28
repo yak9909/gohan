@@ -30,7 +30,6 @@ constexpr unsigned Left = 32268, Locked = 32269, Closing = 32272, Clicked = 3227
 constexpr unsigned Special = 32277, LastSelect = 32288, LastName = 32292, Setup = 32296;
 constexpr unsigned CurrentState = 52, DragActive = 248, ControlFlags = 212, Source = 180, Target = 260;
 constexpr unsigned NodeIndex = 200, NodeEnabled = 217, DragEnabled = 317;
-constexpr unsigned ImageBytes = IconPixels*sizeof(std::uint16_t)*Extra.size();
 constexpr unsigned ImageReserve = 0x10000, TextureFormat = 8; // BCLIM RGBA4
 core::Signal wired, enabled, stopping;
 core::ActivityCount active;
@@ -74,17 +73,18 @@ heap::TailBlock *images=nullptr;
 bool renderedImages=false;
 bool ImagesReady() {
     if (!images) images=new (imageStorage) heap::TailBlock;
-    if (images->Get()) return true;
-    if (!heap::Measure(heap::Kind::Resource,128).Allows(ImageBytes+ImageReserve,ImageBytes) ||
-        !images->Allocate(heap::Kind::Resource,ImageBytes,128)) return false;
-    auto *pixels=static_cast<std::uint16_t*>(images->Get());
-    const auto at=reinterpret_cast<Address>(pixels);
-    if (at<0x30000000 || at+ImageBytes>0x40000000 || !Area(at,ImageBytes,MEMPERM_WRITE)) {
-        images->Reset(); return false;
-    }
-    for (unsigned i=0;i<Extra.size();++i) MakeIcon(pixels+i*IconPixels,Extra[i]);
-    if (R_FAILED(GSPGPU_FlushDataCache(pixels,ImageBytes))) { images->Reset(); return false; }
-    return true;
+    return EnsureImages(*images, [] {
+        return heap::Measure(heap::Kind::Resource,128).Allows(ImageBytes+ImageReserve,ImageBytes) &&
+            images->Allocate(heap::Kind::Resource,ImageBytes,128);
+    }, [](const void *pixels, unsigned bytes) {
+        const auto at=reinterpret_cast<Address>(pixels);
+        return at>=0x30000000 && at<=0x40000000-bytes && Area(at,bytes,MEMPERM_WRITE);
+    }, [](void *pixels, unsigned bytes) {
+        // プラグイン側のGSPサービスハンドルに頼らず、既存のレイアウト描画と同じ
+        // 現在プロセスのキャッシュ書き戻しを使う。失敗時は画像を公開しない。
+        return R_SUCCEEDED(svcFlushProcessDataCache(CUR_PROCESS_HANDLE,
+                                                   reinterpret_cast<Address>(pixels),bytes));
+    });
 }
 struct Texture {
     NwLytPicture *pic=nullptr;

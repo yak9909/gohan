@@ -351,16 +351,46 @@ void CompactFallback() {
             assert(heap.Free()==initial && heap.live.empty() && !storage.Used() && !storage.Blocks());
         }
     }
-    // 最後の5確保のどこで失敗しても、前2回の分を含めて全返却する。
+    // 第三配置の各確保に失敗しても、その分を全返却して第四配置で再試行する。
     for (int fail=6;fail<11;++fail) {
         ModelHeap heap(true,116*1024); Storage storage; const auto initial=heap.Free(); heap.failAt=fail;
-        assert(!storage.AcquireForInput(heap.Api()) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+        assert(storage.AcquireForInput(heap.Api()) && storage.Used()==TightResidentBytes);
+        storage.Release(heap.Api()); assert(heap.Free()==initial && heap.live.empty() && !storage.Used());
     }
     Rig r; rig=&r; auto bad=r.View(); bad.dictionary_capacity=DictionaryBytes-1;
     assert(Prepare(bad,r.Want(),Fake)==Failure::Layout && r.calls.empty());
     std::puts("compact kanji: full dictionary capacity proof, maximum candidates, third-layout rollback: OK");
 }
 
+void TightFallback() {
+    // 今回の増加より余裕を取った126 KiB控除。第三配置も不足する。
+    static_assert(TightDictionaryBytes >= DictionaryUpperBytes + 4096);
+    for (bool idle : {false,true}) {
+        ModelHeap heap(idle,126*1024); Storage storage;
+        const auto initial=heap.Free(); const auto api=heap.Api();
+        for (unsigned i=0;i<2;++i) {
+            assert(storage.AcquireForInput(api)==idle);
+            if (idle) {
+                const auto arena=storage.View();
+                assert(storage.Blocks()==5 && heap.live.size()==5 && storage.Used()==TightResidentBytes);
+                assert(arena.dictionary_capacity==TightDictionaryBytes);
+                Rig r; r.external=arena; r.Fill(); rig=&r; Usage usage;
+                assert(Prepare(arena,r.Want(),Fake,&usage)==Failure::None && usage.dictionary_bytes<=DictionaryUpperBytes);
+                r.candidates=1000;
+                assert(Convert(arena,std::u16string_view(u"かな"),Fake,&usage)==Failure::None);
+                assert(Results(arena).count==MaxCandidates && !Results(arena).complete && usage.stack_peak_bytes==256);
+            }
+            storage.Release(api); storage.Release(api);
+            assert(heap.Free()==initial && heap.live.empty() && !storage.Used());
+        }
+    }
+    // 4/5/5領域の最初の各3要求が不足、第四配置の5要求のいずれも失敗させて全返却を確認。
+    for(int fail=9;fail<14;++fail) {
+        ModelHeap heap(true,126*1024); Storage storage; const auto initial=heap.Free(); heap.failAt=fail;
+        assert(!storage.AcquireForInput(heap.Api()) && heap.Free()==initial && heap.live.empty() && !storage.Used());
+    }
+    std::puts("tight kanji: fourth-layout coexist, full candidates, allocation rollback: OK");
+}
 void RealTable() {
     static_assert(std::size(Relocations) == 315);
     std::uint32_t last = 0;
@@ -372,4 +402,4 @@ void RealTable() {
     assert(Crc32(digits) == 0xCBF43926);
 }
 }
-int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); RealTable(); }
+int main() { PrepareAndConvert(); RejectedInput(); UnpackEdges(); FragmentedStorage(); CoexistFallback(); CompactFallback(); TightFallback(); RealTable(); }

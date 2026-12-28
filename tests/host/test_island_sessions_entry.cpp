@@ -6,6 +6,7 @@
 #include "game/island_search.hpp"
 #include "game/island_join.hpp"
 #include "game/island_village_list.hpp"
+#include "game/reaction_exit.hpp"
 #include "menu/notice.hpp"
 #include "menu_ids.hpp"
 #include "ui/lease/bottom_screen_lease.hpp"
@@ -30,6 +31,10 @@ namespace {
 game::BottomScreenSnapshot bottom;
 ui::LeaseStatus lease_state;
 bool wire_search = true, wire_list = true, network = true, station = true, input_ready = true;
+bool connected=true, connect_owned=false, connect_finish=false, connect_error=false;
+bool module_wait=false, module_error=false, module_owned=false;
+unsigned net_starts=0, net_closes=0, module_starts=0, module_closes=0;
+game::reaction_exit::State reaction=game::reaction_exit::State::Clear;
 bool native_pending = false, list_busy = false, list_close = false, list_accepting = false, deny_list = false;
 bool search_wired = false, list_wired = false, owner = false;
 bool deny_acquire = false, deny_release = false;
@@ -118,16 +123,28 @@ bool ReleaseExclusive(std::uint32_t bit) {
 }
 namespace gohan::game::island_search {
 bool Wire() { search_wired = wire_search; return search_wired; }
-bool Available() { return search_wired && network && station && bottom.room == 2 && !native_pending; }
+bool CanStart() { return search_wired && network && !native_pending; }
+bool Available() { return CanStart() && connected; }
+bool CloseConnection() {
+    if (!connect_owned) return true;
+    if (native_pending) return false;
+    connect_owned=false; connected=false; ++net_closes; return true;
+}
 bool Start() {
-    if (!Available()) return false;
+    if (!CanStart()) return false;
     assert(owner && lease_state.hidden);
     AllBlock(); ++search_starts;
-    status = Status::Searching; pending_polls = 0;
+    if (!connected) { ++net_starts; connect_owned=true; status=Status::Connecting; }
+    else status=Status::Searching;
+    pending_polls=0;
     return true;
 }
 void Step() {
     ++search_steps;
+    if (status==Status::Connecting) {
+        if (connect_error) status=Status::Error;
+        else if (connect_finish) { connected=true; status=Status::Searching; }
+    }
     if (native_pending && (status == Status::Cancelled || status == Status::Error)) ++pending_polls;
     if (stall.load()) {
         entered.store(true);
@@ -144,7 +161,19 @@ void Shutdown() { search_wired = false; ++search_shutdown; status = Status::Idle
 }
 namespace gohan::game::island_village_list {
 bool Wire() { list_wired = wire_list; return list_wired; }
-bool Available() { return list_wired && station && bottom.room == 2; }
+bool CanPrepare() { return list_wired && station; }
+bool Available() { return CanPrepare() && (bottom.room==2 || module_owned); }
+Preparation Prepare() {
+    assert(owner && lease_state.hidden && connected && search::State()==search::Status::Ready);
+    if (!CanPrepare()) return Preparation::Error;
+    if (bottom.room!=2 && !module_owned) { ++module_starts; module_owned=true; }
+    if (module_error) return Preparation::Error;
+    return module_wait ? Preparation::Waiting : Preparation::Ready;
+}
+bool ReleaseModule() {
+    if (module_owned) { assert(!list_busy); ++module_closes; module_owned=false; }
+    return true;
+}
 bool Start(std::span<const island_sessions::Session> rows) {
     if (deny_list) return false;
     assert(owner && lease_state.hidden && !list_busy && rows.size() <= copy.size());
@@ -164,6 +193,9 @@ bool TakeConfirmed(island_sessions::Session &value) {
 void Cancel() { confirmed = false; if (list_busy) { ++list_cancels; list_close = true; } }
 void StopForExit() { ++list_exit_signal; }
 void Shutdown() { list_wired = false; list_busy = false; ++list_shutdown; }
+}
+namespace gohan::game::reaction_exit {
+State Close(Session &) { return reaction; }
 }
 namespace gohan::game::island_join {
 bool Wire() { join_wire = true; return true; }
@@ -253,8 +285,8 @@ int main(int argc, char **argv) {
         view(); confirm(a); list_busy = false; Frame();
         assert(join_starts == 2);
         join_status = join::Status::Unavailable; Frame(); FinishCancel(); assert(join_cancels == 2);
-        // Armed でも貸出復帰まで入力を解放しない。港へ移動後は駅条件では取消しない。
-        view(); confirm(b); list_busy = false; Frame();
+        // 屋内で決めても Armed になり、貸出復帰とモジュール返却の後に港へ行ける。
+        bottom.room=0x43; view(); confirm(b); list_busy = false; Frame();
         join_status = join::Status::Armed; Frame();
         assert(!owner && lease_state.restoring); AllBlock();
         Restore();
@@ -322,6 +354,32 @@ int main(int argc, char **argv) {
     lease_state.requested = true; assert(run() == menu::Result::Busy); lease_state.requested = false;
     assert(!owner && !search_starts && !list_starts);
 
+    // 屋外・屋内とも、先に自分で開始した接続が成功するまで検索一覧を開かない。
+    for (const unsigned location : {0u, 0x43u}) {
+        bottom.room=location; connected=false; connect_finish=false;
+        reaction=game::reaction_exit::State::Waiting;
+        assert(run()==menu::Result::Ok); Frame(); assert(!owner);
+        reaction=game::reaction_exit::State::Clear; Frame(); Hide(); Frame();
+        assert(status==search::Status::Connecting && !list_busy);
+        for (unsigned i=0;i<5;++i) Frame();
+        assert(status==search::Status::Connecting && !module_owned);
+        connect_finish=true; Frame(); assert(status==search::Status::Searching);
+        size=1; SetResults(); Frame(); module_wait=true; Frame(); Frame();
+        assert(module_owned && !list_busy);
+        module_wait=false; Frame(); assert(list_busy);
+        list_busy=false; Frame(); FinishCancel();
+        assert(!connected && !connect_owned && !module_owned && net_starts==net_closes);
+    }
+    // 接続失敗、接続中のB、モジュール失敗でも元の画面と通信を返す。
+    bottom.room=0; connected=false; connect_finish=false; connect_error=true;
+    assert(run()==menu::Result::Ok); Frame(); Hide(); Frame(); Frame(); FinishCancel();
+    assert(!connect_owned && !connected && !list_busy);
+    connect_error=false; assert(run()==menu::Result::Ok); Frame(); Hide(); Frame();
+    Frame(); input_buttons=block::part::B; Frame(); input_buttons=0; FinishCancel();
+    assert(!connect_owned && net_starts==net_closes);
+    connected=true; module_error=true; Start(); size=1; SetResults(); Frame(); Frame(); FinishCancel();
+    module_error=false; assert(connected && !module_owned && module_starts==module_closes);
+    bottom.room=2; search_starts=list_starts=search_steps=list_steps=search_cancels=list_cancels=0;
     // メニューにいる間は通信しない。再実行で予約を取り消す。押しっぱなしも次の操作にならない。
     Menu(true); assert(run() == menu::Result::Ok);
     for (unsigned i = 0; i < 3; ++i) Frame();

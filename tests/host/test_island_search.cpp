@@ -4,6 +4,19 @@
 using namespace gohan::game::island_search::detail;
 using gohan::game::island_sessions::Reception;
 int main() {
+    // 純正のサービス3だけを許す。他サービス、処理中、取消待ちを区別。
+    Services services{};
+    assert(services.Disconnected() && !services.Requested());
+    services.value[0]=8; assert(services.Requested() && !services.Connected() && services.OnlyFriend());
+    services.value[0]=0; services.value[8]=8;
+    assert(services.Requested() && !services.Connected());
+    services.value[8]=0; services.value[9]=8;
+    assert(services.Connected() && services.Requested());
+    services.value[0]=0x88;
+    assert(!services.Requested() && !services.Connected() && services.OnlyFriend());
+    services.value[1]=2; assert(!services.OnlyFriend() && !services.Quiet());
+    services.value[0]=services.value[1]=0; services.value[9]=10;
+    assert(!services.OnlyFriend() && !services.Connected());
     assert(!ListLimit(0) && ListLimit(1) && !ListLimit(2) && ListLimit(18) && !ListLimit(19));
     Snapshot single;
     single.capacity = 1;

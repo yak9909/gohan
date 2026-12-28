@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <cstdint>
 #include <vector>
 
 // 純正の一覧の退場・資源返却を手動で進める代役。機能側の実フレーム処理を検証する。
@@ -18,6 +19,7 @@ struct ChoiceFake {
     ContentFake content;
     bool InUse()const{return used;}
     bool Waiting()const{return waiting;}
+    std::uint32_t Generation()const{return shows;}
     ContentFake &Content(){return content;}
     bool Show(std::vector<std::u16string> rows,int c){
         if(used)return false;

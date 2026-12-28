@@ -2,6 +2,8 @@
 #include "core/frame.hpp"
 #include "game/no_player_push.hpp"
 #include "game/reaction_book.hpp"
+#include "game/reaction_exit.hpp"
+#include "game/bottom_screen.hpp"
 #include "game/unlock_boat.hpp"
 #include "game/unlock_book.hpp"
 #include "game/unlock_catalog.hpp"
@@ -19,10 +21,16 @@
 using namespace gohan;
 namespace panels = ui::native_panels;
 namespace feature = features::reactions_unlocks;
+namespace exit_book = game::reaction_exit;
+namespace guard = game::unlock_save_guard;
 namespace {
 unsigned person = 1, saves = 0, attempted = 0;
 bool safe = true, allowed = true, pushOn = false, reactionOn = false, stopped = false;
 ui::LeaseStatus lease;
+bool menuIdle = true, fieldReady = true;
+guard::Refusal refusal = guard::Refusal::None;
+exit_book::State closeState = exit_book::State::Clear;
+unsigned closeCalls = 0;
 std::string message;
 game::unlock_book::Kind bookKind = game::unlock_book::Kind::All;
 bool fillValue = true;
@@ -39,7 +47,11 @@ const menu::Bound &Binding(menu::MenuId id) {
     for (const auto &b : feature::Bindings()) if (b.item == static_cast<menu::u16>(id)) return b;
     assert(false); return feature::Bindings().front();
 }
-menu::Result Open(menu::MenuId id) { return Binding(id).trigger.run(); }
+menu::Result Open(menu::MenuId id) {
+    const auto result = Binding(id).trigger.run();
+    if (result == menu::Result::Told) Frame();
+    return result;
+}
 template<class Owner> game::Result Save(const Owner &owner, const Owner &current) {
     ++attempted;
     if (owner != current || !safe) return game::Result::NotReady;
@@ -54,11 +66,20 @@ LeaseStatus Status() { return lease; }
 }
 namespace gohan::game {
 void BottomScreenWait(unsigned) {}
+BottomScreenSnapshot ReadBottomScreen() { BottomScreenSnapshot s; s.field_ready = fieldReady; return s; }
 }
 namespace gohan::game::unlock_save_guard {
 bool Wire() { return true; }
 void Shutdown() {}
-bool Allowed() { return allowed && safe; }
+Refusal Check(Phase phase) {
+    if (refusal != Refusal::None) return refusal;
+    if (!allowed) return Refusal::Online;
+    if (!safe) return Refusal::Person;
+    return phase == Phase::Commit && !menuIdle ? Refusal::Menu : Refusal::None;
+}
+}
+namespace gohan::game::reaction_exit {
+State Close(Session &) { ++closeCalls; return closeState; }
 }
 namespace gohan::game::reaction_book {
 bool Wire() { return true; }
@@ -121,7 +142,29 @@ int main() {
     panels::Catalog().used = true; assert(Open(Id::ItemsUnlockCatalog) == menu::Result::Busy);
     panels::Catalog().used = false; allowed = false;
     assert(Open(Id::ItemsUnlockCatalog) == menu::Result::Told && !panel.used);
-    allowed = true;
+    assert(message.find("通信") != std::string::npos);
+    allowed = true; refusal = guard::Refusal::Saving;
+    assert(Open(Id::PlayerBook) == menu::Result::Told && !panel.used && message.find("セーブ") != std::string::npos);
+    refusal = guard::Refusal::None;
+    // 帳の退場前はリースを借りない。帳から戻ったタブの復帰も待つ。
+    closeState = exit_book::State::Waiting; menuIdle = fieldReady = false;
+    assert(Open(Id::PlayerSongs) == menu::Result::Told && !panel.used);
+    Frame(); assert(!panel.used && closeCalls >= 2);
+    closeState = exit_book::State::Clear; Frame(); assert(!panel.used);
+    fieldReady = menuIdle = true; Frame(); assert(panel.used);
+    Decide(panel.cancel); Drain(); assert(!attempted);
+    closeState = exit_book::State::Unsupported;
+    assert(Open(Id::ItemsUnlockCatalog) == menu::Result::Told && !panel.used);
+    assert(message.find("リアクション帳") != std::string::npos);
+    closeState = exit_book::State::Waiting;
+    assert(Open(Id::TownUnlockMachine) == menu::Result::Told && !panel.used);
+    ++person; Frame(); assert(!panel.used && !attempted);
+    closeState = exit_book::State::Clear;
+    fieldReady = false;
+    assert(Open(Id::TownUnlockMachine) == menu::Result::Told && !panel.used);
+    Frame(); assert(!panel.used); // 帳がまだ公開されていない入場途中
+    fieldReady = true; Frame(); assert(panel.used);
+    Decide(panel.cancel); Drain(); assert(!attempted);
     // 拒否と取消、別機能の二重要求は書かない。
     assert(Open(Id::ItemsUnlockCatalog) == menu::Result::Told && panel.cancel == 1);
     assert(Open(Id::PlayerBook) == menu::Result::Busy);
@@ -155,7 +198,15 @@ int main() {
     const auto oldAttempts = attempted;
     assert(Open(Id::PlayerSongs) == menu::Result::Told);
     Decide(0); Drain(); Decide(0); allowed = false; Drain(); allowed = true;
-    assert(saves == 5 && attempted == oldAttempts);
+    assert(saves == 5 && attempted == oldAttempts && message.find("通信") != std::string::npos);
+    assert(Open(Id::GameUnlockBoat) == menu::Result::Told);
+    Decide(0); menuIdle = false; Drain(); menuIdle = true;
+    assert(saves == 5 && attempted == oldAttempts && message.find("画面") != std::string::npos);
+    closeState = exit_book::State::Waiting;
+    assert(Open(Id::GameUnlockBoat) == menu::Result::Told && !panel.used);
+    for (unsigned i = 0; i < 300; ++i) Frame();
+    assert(!panel.used && saves == 5 && attempted == oldAttempts);
+    closeState = exit_book::State::Clear;
     // 自分の窓の退場直後に他の機能が開いた一覧の決定を奪わない。
     assert(Open(Id::PlayerSongs) == menu::Result::Told);
     Decide(1); panel.Drain(); assert(panel.Show({u"other", u"cancel"}, 1));

@@ -3,10 +3,14 @@
 #include <span>
 
 namespace gohan::game::island_village_list {
-// 駅の純正訪問先一覧を借りる。呼出元は下画面の貸出を隠した状態で Start する。
+// 純正訪問先一覧を借りる。呼出元は下画面の貸出を隠した状態で Prepare/Start する。
 // Wire/Available/Start/Step/Cancel は通常のプラグインのフレーム接続から使用する。
 bool Wire();
+enum class Preparation { Waiting, Ready, Error };
+bool CanPrepare();
+Preparation Prepare(); // 必要時だけゲーム自身の駅モジュールを一つ読み込む
 bool Available();
+bool ReleaseModule(); // 自分の読み込みだけ返却。先に純正画面の退場を待つ。
 bool Start(std::span<const island_sessions::Session> sessions);
 void Step();
 bool Busy();

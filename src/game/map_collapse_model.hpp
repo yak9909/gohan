@@ -11,15 +11,24 @@ struct Box { int left=0, top=0, right=0, bottom=0; };
 struct Context { std::uintptr_t identity=0; unsigned room=0; Box box{}; std::uint32_t epoch=0; };
 struct MotionState { std::uintptr_t identity=0; unsigned room=0; int shift=0; std::uint32_t epoch=0; };
 constexpr int Strip=16, Threshold=24;
+// 村の印は村の生成時だけ立つ。他の種類は各画面の準備の印を見る。
+constexpr bool NativeMapReady(unsigned kind, bool village_mark, bool screen_ready) {
+    return kind<6 && (kind!=0 || village_mark) && screen_ready;
+}
 constexpr bool Valid(Box b) { return b.left>=0 && b.top>=0 && b.right<=320 && b.bottom<=240 && b.right-b.left>=64 && b.bottom-b.top>=64; }
 constexpr int FoldShift(Box b) { return b.bottom-Strip; }
+constexpr int MatchingShift(Context map,Context published,MotionState s) {
+    return map.identity && map.identity==s.identity && map.room==s.room &&
+        published.identity==map.identity && published.room==map.room && published.epoch==s.epoch ?
+        std::clamp(s.shift,0,FoldShift(map.box)) : 0;
+}
 constexpr bool Inside(Box b,int x,int y) { return x>=b.left && x<b.right && y>=b.top && y<b.bottom; }
 constexpr bool Handle(Box b,bool folded,int x,int y) {
     const int middle=(b.left+b.right)/2;
     if (x < middle-48 || x >= middle+48) return false;
     if (folded) return y>=0 && y<Strip;
-    // 窓と下端との間を使う。余白のない地図だけ、窓の端12画素を取っ手にする。
-    const int lo=b.bottom<=224 ? b.bottom : b.bottom-12;
+    // 地図の下の中央から実際に掴めるよう、窓内の下48画素も取っ手にする。
+    const int lo=std::max(b.top,b.bottom-48);
     const int hi=std::min(240,b.bottom+(b.bottom<=224 ? 16 : 0));
     return y>=lo && y<hi;
 }
@@ -102,6 +111,19 @@ inline Box TransformClip(Box original,const Presentation &p,bool mini,int shift)
         std::min(p.clip.bottom,int(std::ceil(oy+original.bottom*sy)))};
 }
 constexpr bool Nonempty(Box b){return b.left<b.right && b.top<b.bottom;}
+// 純正のシザー欄は画面右下原点、両軸逆向きの位置と幅・高さ。
+// 上左原点の操作座標のまま書くと、地図を右下に投影しても左上で切り取ってしまう。
+struct NativeScissor { float x=0,y=0,w=0,h=0; };
+inline Box DecodeScissor(NativeScissor s,int width,int height) {
+    if(!std::isfinite(s.x)||!std::isfinite(s.y)||!std::isfinite(s.w)||!std::isfinite(s.h)||
+        std::abs(s.x)>4096 || std::abs(s.y)>4096 || s.w<=0 || s.h<=0 || s.w>4096 || s.h>4096)return {};
+    const float r=width-s.x,b=height-s.y;
+    return {std::clamp(int(std::floor(r-s.w)),0,width),std::clamp(int(std::floor(b-s.h)),0,height),
+        std::clamp(int(std::ceil(r)),0,width),std::clamp(int(std::ceil(b)),0,height)};
+}
+constexpr NativeScissor EncodeScissor(Box b,int width,int height) {
+    return {float(width-b.right),float(height-b.bottom),float(b.right-b.left),float(b.bottom-b.top)};
+}
 // ARM32 の加算が折り返して小さく見えないように、記録と転送欄の合計を検査する。
 inline constexpr bool AddReplayBudget(std::uint32_t bytes,unsigned gx,std::uint32_t &total,unsigned &total_gx) {
     constexpr auto max=std::numeric_limits<std::uint32_t>::max();

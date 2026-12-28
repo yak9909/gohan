@@ -14,7 +14,13 @@ inline constexpr std::uint32_t ImageOffset = 0x200000, ImageBytes = 0xC6000;
 // 最後の代替配置だけ、既知の辞書ファイル全体と32 KiBの作業余白を確保する。
 // 6本の辞書をすべて残し、詰め直しの上限を実装側でも検査する。
 inline constexpr std::uint32_t CompactDictionaryBytes = (DictionaryBytes + 32 * 1024 + 15) & ~15u;
-static_assert(CompactDictionaryBytes >= DictionaryBytes && CompactDictionaryBytes < ImageOffset);
+// 全6辞書の前置・整列、見出し6個、作業欄3個までを含む上限。
+inline constexpr std::uint32_t DictionaryHandleBytes = 64, DictionaryWorkBytes = 6236;
+inline constexpr std::uint32_t DictionaryUpperBytes = DictionaryBytes + 6*7 + 3 + 6*DictionaryHandleBytes + 3*DictionaryWorkBytes;
+// 第三配置でも不足する時は上限に4 KiBの余白を残す。辞書の中身・作業欄は変えない。
+inline constexpr std::uint32_t TightDictionaryBytes = (DictionaryUpperBytes + 4096 + 15) & ~15u;
+static_assert(TightDictionaryBytes >= DictionaryUpperBytes && TightDictionaryBytes < CompactDictionaryBytes &&
+              CompactDictionaryBytes < ImageOffset);
 inline constexpr std::uint32_t ContextOffset = ImageOffset + ImageBytes, ContextBytes = 0x100000;
 inline constexpr std::uint32_t StackOffset = ContextOffset + ContextBytes, StackBytes = 0x10000;
 inline constexpr std::uint32_t SourceOffset = ContextOffset, SourceCapacity = ContextBytes;
@@ -74,8 +80,13 @@ inline constexpr RegionRequest CompactRequests[] = {
     {CompactDictionaryBytes, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
     {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
 };
+inline constexpr RegionRequest TightRequests[] = {
+    {TightDictionaryBytes, 16, &Arena::dictionary}, {ContextBytes, 16, &Arena::context},
+    {ImageBytes, 4096, &Arena::image}, {StackBytes, 16, &Arena::stack}, {sizeof(Output), 16, &Arena::output},
+};
 inline constexpr std::uint32_t ResidentBytes = ImageOffset + ContextBytes + ImageBytes + StackBytes + sizeof(Output);
 inline constexpr std::uint32_t CompactResidentBytes = ResidentBytes - ImageOffset + CompactDictionaryBytes;
+inline constexpr std::uint32_t TightResidentBytes = ResidentBytes - ImageOffset + TightDictionaryBytes;
 struct Allocator {
     void *context;
     Region (*allocate)(void *, std::uint32_t bytes, std::uint32_t alignment);
@@ -92,7 +103,7 @@ class Storage {
         peak_ = 0;
         return AcquireLayout(allocator, Layout::Combined) == Allocation::Ok;
     }
-    // 通常4領域、同容量の5領域、辞書の未使用余白だけを減らした5領域の順。
+    // 通常4領域、同容量の5領域、辞書の余白だけを段階的に減らした5領域の順。
     // 容量不足以外の異常では再試行しない。各失敗で全領域を返してから次を確保する。
     bool AcquireForInput(const Allocator &allocator) {
         if (used_) return false;
@@ -100,6 +111,7 @@ class Storage {
         auto result = AcquireLayout(allocator, Layout::Combined);
         if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Split);
         if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Compact);
+        if (result == Allocation::NoSpace) result = AcquireLayout(allocator, Layout::Tight);
         return result == Allocation::Ok;
     }
     void Release(const Allocator &allocator) {
@@ -120,15 +132,17 @@ class Storage {
     unsigned Blocks() const { return used_ ? (layout_ == Layout::Combined ? 4u : 5u) : 0u; }
   private:
     enum class Allocation { Ok, NoSpace, Invalid };
-    enum class Layout { Combined, Split, Compact };
+    enum class Layout { Combined, Split, Compact, Tight };
     static std::span<const RegionRequest> Requests(Layout layout) {
+        if (layout == Layout::Tight) return TightRequests;
         if (layout == Layout::Compact) return CompactRequests;
         if (layout == Layout::Split) return SplitRequests;
         return RegionRequests;
     }
     Allocation AcquireLayout(const Allocator &allocator, Layout layout) {
         layout_ = layout;
-        arena_.dictionary_capacity = layout == Layout::Compact ? CompactDictionaryBytes : ImageOffset;
+        arena_.dictionary_capacity = layout == Layout::Tight ? TightDictionaryBytes :
+            layout == Layout::Compact ? CompactDictionaryBytes : ImageOffset;
         for (const auto &request : Requests(layout)) {
             auto &region = arena_.*request.member;
             region = allocator.allocate(allocator.context, request.bytes, request.alignment);

@@ -24,6 +24,11 @@ constexpr Address Request = Menu_RequestOpen_addr, OpenProfile = 0x00528C60;
 constexpr Address Allocator = 0x00569170, CurrentHeap = 0x0096F350, SetHeap = 0x0012CD44;
 constexpr Address CanPoll = 0x005CDAE4, MenuId = 0x00949D1F, SelectedResult = 0x00949D58;
 constexpr Address MenuProfiles = 0x009863E4, NetObject = 0x0094D63C;
+constexpr Address Scene = 0x0094A3D8, RoomRequest = 0x0094A3D0, NextRoom = 0x0095133B;
+constexpr Address RoManager = 0x0094B698, DllHeap = 0x0094CCB4, SafeString = 0x008FEC00, RoTable = 0x008F3074;
+constexpr Address RegisterModule = 0x006A388C, CreateModules = 0x006A459C,
+    LoadModule = 0x00569D94, UnloadModule = 0x00569DDC, UnlinkModule = 0x0013C8F4,
+    DestroyModule = 0x006B0B30;
 constexpr unsigned ObjectBytes = 0x77B8, ListOffset = 0xF9C;
 constexpr unsigned CountAt = 0x9C4, SetupAt = 0x9DC, SelectedAt = 0xAE8;
 constexpr unsigned FirstText = 0x14C4, FirstStride = 68, SecondText = 0x2F54, SecondStride = 64;
@@ -61,6 +66,8 @@ constexpr CodeCheck StaticChecks[] = {
     {nwlyt_TextBox_SetString_addr,32,0x911D0794}, {nwlyt_TextBox_AllocStringBuffer_0_addr,32,0xD816D012},
     {sead_ExpHeap_getFreeSize_addr,32,0xE416F30F}, {sead_ExpHeap_getMaxAllocatableSize_addr,32,0xD9151DAF},
     {ssys_ma_Allocator_Alloc_addr,32,0x0410C84D}, {ssys_ma_Allocator_Free_addr,32,0x0516D2C2},
+    {RegisterModule,32,0x3C3BCA6C}, {CreateModules,32,0x8E7F7702}, {LoadModule,32,0x4920462F},
+    {UnloadModule,32,0xB243A3EF}, {UnlinkModule,32,0xCA1BB0D7}, {DestroyModule,32,0x43BF340D},
 };
 struct Check { unsigned offset; std::uint32_t crc; };
 constexpr Check ModuleChecks[] = {
@@ -81,7 +88,8 @@ struct SessionState {
     detail::Ticket ticket;
     detail::Confirmation pending;
     Identity owner;
-    Address module = 0, actorTable = 0, listTable = 0, manager = 0;
+    Address module = 0, actorTable = 0, listTable = 0, manager = 0, scene = 0;
+    std::uint8_t room = 0;
     std::uint32_t oldSelection = 0;
     std::uint8_t oldResult = 0;
     unsigned frames = 0;
@@ -90,6 +98,12 @@ struct SessionState {
 };
 SessionState state;
 detail::Confirmation confirmed;
+struct ModuleLoan {
+    Address manager=0, node=0, scene=0;
+    std::uint8_t room=0;
+    bool releasing=false;
+};
+ModuleLoan module_loan;
 std::array<Address, ActorSlots + 2> actorCopy{};
 std::array<Address, ListSlots + 2> listCopy{};
 core::Signal ready, stopping;
@@ -133,9 +147,81 @@ Address Module(bool verify) {
     return base;
 }
 Address Manager() { return Read<Address>(g_BsMenuMgr_addr); }
+bool RoomStable() {
+    return Manager() && Read<Address>(Scene) && Read<std::uint16_t>(RoomRequest)==0xFFFF &&
+        Read<std::uint8_t>(NextRoom)==0xA5 && !Read<std::uint8_t>(0x0094A3C9) && !Read<std::uint8_t>(0x0094A3CF);
+}
 bool SameScene() {
-    return Read<std::uint8_t>(g_CurrentRoomId_addr) == Station && Manager() == state.manager &&
-        Module(false) == state.module;
+    return RoomStable() && Read<std::uint8_t>(g_CurrentRoomId_addr)==state.room &&
+        Read<Address>(Scene)==state.scene && Manager()==state.manager && Module(false)==state.module;
+}
+bool PoolNode(Address manager, Address node) {
+    return node>=manager+40 && node<manager+40+3000 && (node-manager-40)%300==0 &&
+        Writable(node,300);
+}
+Address RoMgr() {
+    const auto m=Read<Address>(RoManager);
+    return Writable(m,3624) && Read<std::uint8_t>(m+3620)==3 &&
+        Read<unsigned>(m+24)<=10 && !Read<unsigned>(m+3048) ? m : 0;
+}
+bool IsStationNode(Address node) {
+    const auto name=Read<Address>(node+240);
+    return Read<Address>(node)==RoTable && Area(name,8,MEMPERM_READ) &&
+        !std::memcmp(reinterpret_cast<const void *>(name),"Station",8);
+}
+// 純正の10個のpoolにある実体からだけ探す。リンク・件数が異常なら追加しない。
+bool FindStation(Address manager, Address &node) {
+    auto link=Read<Address>(manager+20);
+    const auto count=Read<unsigned>(manager+24);
+    node=0;
+    for (unsigned i=0;i<count;++i) {
+        if (link<292 || !PoolNode(manager,link-292) || Read<Address>(link-292)!=RoTable) return false;
+        auto candidate=link-292;
+        if (IsStationNode(candidate)) {
+            if (node) return false;
+            node=candidate;
+        }
+        if (Read<std::uint8_t>(candidate+288)!=2 && candidate!=module_loan.node) return false;
+        link=Read<Address>(link+4);
+    }
+    return link==manager+16;
+}
+bool LoanIdentity() {
+    const auto manager=module_loan.manager, node=module_loan.node;
+    return node && Read<Address>(RoManager)==manager && Writable(manager,3624) &&
+        Read<Address>(Scene)==module_loan.scene && Read<std::uint8_t>(g_CurrentRoomId_addr)==module_loan.room &&
+        PoolNode(manager,node) && IsStationNode(node);
+}
+bool SameLoan() {
+    if (!LoanIdentity() || RoMgr()!=module_loan.manager || !RoomStable()) return false;
+    Address found=0;
+    return FindStation(module_loan.manager,found) && found==module_loan.node;
+}
+bool ModuleRoom() {
+    auto *heap=reinterpret_cast<SeadExpHeapPrefix *>(Read<Address>(DllHeap));
+    if (!Area(reinterpret_cast<Address>(heap),sizeof(SeadExpHeapPrefix),MEMPERM_READ) ||
+        reinterpret_cast<Address>(heap->vptr)!=vtbl_sead_ExpHeap_addr) return false;
+    // CRO本体 0x15000、データとBSS 0x260、整列と管理用の余裕。
+    return CALL(sead_ExpHeap_getFreeSize)(heap)>=0x18000 &&
+        CALL(sead_ExpHeap_getMaxAllocatableSize)(heap,4096)>=0x15000;
+}
+bool RequestModule() {
+    const auto mgr=RoMgr();
+    Address found=0;
+    const auto pending=Read<Address>(mgr+3052);
+    if (!mgr || Read<unsigned>(mgr+24)>=10 || !PoolNode(mgr,Read<Address>(mgr+28)) ||
+        pending<mgr+3064 || pending>=mgr+3064+520 || (pending-mgr-3064)%52 ||
+        !FindStation(mgr,found) || found || !ModuleRoom()) return false;
+    const Address name[]={SafeString,reinterpret_cast<Address>("Station")};
+    if (!reinterpret_cast<bool (*)(Address,const Address *)>(RegisterModule)(mgr,name)) return false;
+    reinterpret_cast<void (*)(Address)>(CreateModules)(mgr);
+    // 新しいノードだけ state1。FindStation は通常の読み込み済みだけを通すため、
+    // 追加先の純正先頭を照合し、所有を設定してから一覧全体を再確認する。
+    const auto head=Read<Address>(mgr+16);
+    if (head<292 || !PoolNode(mgr,head-292) || !IsStationNode(head-292) ||
+        Read<std::uint8_t>(head-292+288)!=1) return false;
+    module_loan={mgr,head-292,Read<Address>(Scene),Read<std::uint8_t>(g_CurrentRoomId_addr)};
+    return SameLoan();
 }
 Identity Actor(Address self) {
     std::uint32_t serial = 0;
@@ -489,8 +575,7 @@ Address ProfileOpen() {
     return instance;
 }
 bool RoomReady() {
-    return Read<std::uint8_t>(g_CurrentRoomId_addr)==Station &&
-        Manager() && Read<Address>(NetObject) && Module(true) &&
+    return RoomStable() && Read<Address>(NetObject) && Module(true) &&
         Read<std::uint16_t>(MenuProfiles+2*Menu)==Profile;
 }
 } // namespace
@@ -503,6 +588,49 @@ bool Wire() {
 bool Available() {
     return ready.Get() && !stopping.Get() && RoomReady();
 }
+bool CanPrepare() {
+    return ready.Get() && !stopping.Get() && !module_loan.releasing && RoomStable();
+}
+Preparation Prepare() {
+    if (!CanPrepare()) return Preparation::Error;
+    if (module_loan.node && !SameLoan()) return Preparation::Error;
+    // 駅でロード済みの純正moduleは借りるだけ。既存のmoduleに解放要求は出さない。
+    if (!module_loan.node) {
+        if (Available()) return Preparation::Ready;
+        if (Module(false) || Read<std::uint8_t>(g_CurrentRoomId_addr)==Station || !RequestModule())
+            return Preparation::Error;
+    }
+    const auto node=module_loan.node;
+    if (Read<std::uint8_t>(node+232)==6) return Preparation::Error;
+    const Address name[]={SafeString,reinterpret_cast<Address>("ModuleStation.cro")};
+    // 純正非同期FileResはパスを個体のバッファにコピーするためpluginのポインタは残らない。
+    if (!reinterpret_cast<bool (*)(Address,const Address *,Address,unsigned)>(LoadModule)(
+            node,name,Read<Address>(DllHeap),4096)) return Preparation::Waiting;
+    if (!Write(node+288,std::uint8_t(2))) return Preparation::Error;
+    return Available() && Read<Address>(node+280) ? Preparation::Ready : Preparation::Error;
+}
+bool ReleaseModule() {
+    if (!module_loan.node) return true;
+    if (Busy()) return false;
+    module_loan.releasing=true;
+    // 実際の場面/読み込み段階の交代は純正DLL管理が引き取る。要求が一瞬出ただけで
+    // 同じ場面が続く時は所有を捨てず、触れる状態になるまで保留する。
+    if (!LoanIdentity() || Read<std::uint8_t>(module_loan.manager+3620)!=3) {
+        module_loan={}; return true;
+    }
+    if (!SameLoan()) return false;
+    const auto manager=module_loan.manager,node=module_loan.node;
+    if (!reinterpret_cast<bool (*)(Address)>(UnloadModule)(node)) return false;
+    if (Read<std::uint8_t>(node+232) || !SameLoan() || Read<Address>(node+280)) return false;
+    // 純正DLL managerが行う1ノードの返却。ほかのmoduleの状態とmanagerの段階は変えない。
+    reinterpret_cast<void (*)(Address)>(UnlinkModule)(node+292);
+    Write(manager+24,Read<unsigned>(manager+24)-1);
+    reinterpret_cast<void (*)(Address)>(DestroyModule)(node);
+    Write(node,Read<Address>(manager+28));
+    Write(manager+28,node);
+    module_loan={};
+    return true;
+}
 bool Start(std::span<const island_sessions::Session> sessions) {
     if (Busy() || !Available() || Read<std::uint8_t>(g_MenuOpenState_addr)!=1 ||
         Read<Address>(g_MenuScreenListHead_addr) ||
@@ -512,7 +640,8 @@ bool Start(std::span<const island_sessions::Session> sessions) {
         !heap::Measure(heap::Kind::Resource,0x80).Allows(0x28000,0x18000) ||
         !heap::Measure(heap::Kind::Command,0x80).Allows(0x50000,0x20000) ||
         !state.rows.Set(sessions)) return false;
-    state.module=Module(true); state.manager=Manager();
+    state.module=Module(true); state.manager=Manager(); state.scene=Read<Address>(Scene);
+    state.room=Read<std::uint8_t>(g_CurrentRoomId_addr);
     state.oldResult=Read<std::uint8_t>(g_MenuInputResult_addr);
     state.oldSelection=Read<std::uint32_t>(SelectedResult);
     confirmed.Clear();

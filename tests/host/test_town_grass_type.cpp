@@ -10,7 +10,7 @@ using namespace gohan::game::town_grass_type;
 
 namespace {
 std::uint8_t fake_value = 1;
-View fake_view{&fake_value, 1, 2, 3, true};
+View fake_view{&fake_value, 1, 2, 3, true, 4, 5, 6};
 Snapshot fake_snapshot;
 bool wired = false;
 bool readback_ok = true, readback_wrong = false;
@@ -68,7 +68,7 @@ int main() {
     // 形状と隣接する海・崖・区画・濃度を含む代役。指定の一バイトのみ変更する。
     std::array<std::uint8_t, 6> buffer{1, 2, 0, 97, 255, 5};
     const auto initial = buffer;
-    View view{&buffer[1], 1, 2, 3, true};
+    View view{&buffer[1], 1, 2, 3, true, 4, 5, 6};
     Snapshot snapshot;
     int current = -1;
     assert(ReadChoice(view, snapshot, current) && current == 2);
@@ -82,7 +82,7 @@ int main() {
     assert(ApplyChoice(view, snapshot, -1) == Result::Unsupported && buffer == before);
     assert(ApplyChoice(view, snapshot, Count) == Result::Unsupported && buffer == before);
     auto altered = view;
-    for (const auto why : {0, 1, 2, 3, 4}) {
+    for (const auto why : {0, 1, 2, 3, 4, 5, 6, 7}) {
         altered = view;
         switch (why) {
         case 0: altered.safe = false; break; // セーブ/通信中/遷移など
@@ -90,6 +90,9 @@ int main() {
         case 2: altered.owner++; break;
         case 3: altered.scene++; break;
         case 4: altered.actor++; break;
+        case 5: altered.player_id++; break;
+        case 6: altered.town_id++; break;
+        case 7: altered.net++; break;
         }
         assert(ReadChoice(view, snapshot, current));
         assert(ApplyChoice(altered, snapshot, 2) == Result::NotReady && buffer == before);

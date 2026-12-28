@@ -54,5 +54,54 @@ int main() {
         assert(letters>32);
         for (unsigned j=0;j<i;++j) assert(icons[j]!=icons[i]);
     }
-    std::puts("reaction book: 40 normal + 24 extra, page navigation, drag isolation, immutable unique icons OK");
+    // 実装と同じ画像準備経路。キャッシュ書き戻し前に全画素が生成済みであることも調べる。
+    struct Storage {
+        alignas(128) std::array<std::uint16_t,m::ImageBytes/2> pixels{};
+        bool allocated=false;
+        unsigned resets=0;
+        void *Get() { return allocated ? pixels.data() : nullptr; }
+        void Reset() { allocated=false; ++resets; }
+    } storage;
+    bool allowAllocate=true, allowAddress=true, allowFlush=true;
+    unsigned allocations=0, validations=0, flushes=0;
+    const auto prepare=[&] {
+        return m::EnsureImages(storage,[&] {
+            ++allocations;
+            storage.allocated=allowAllocate;
+            return allowAllocate;
+        },[&](const void *data,unsigned bytes) {
+            ++validations;
+            assert(data==storage.pixels.data() && bytes==49152);
+            return allowAddress;
+        },[&](const void *data,unsigned bytes) {
+            ++flushes;
+            assert(data==storage.pixels.data() && bytes==m::ImageBytes);
+            for (unsigned i=0;i<m::Extra.size();++i)
+                for (unsigned j=0;j<m::IconPixels;++j)
+                    assert(storage.pixels[i*m::IconPixels+j]==icons[i][j]);
+            return allowFlush;
+        });
+    };
+    assert(prepare()); // 初回表示で生成してから全範囲を書き戻す。
+    assert(allocations==1 && validations==1 && flushes==1 && storage.resets==0);
+    // 追加面へ移動して閉じ直した時、描画済みの不変画像を再利用する。
+    pages.Begin(1);
+    assert(pages.Turn(1) && pages.Id(0)==m::Extra[0]);
+    assert(pages.Turn(1) && pages.Id(23)==m::Extra[23]);
+    pages.Begin(pages.lastNormal);
+    assert(pages.current==1 && prepare());
+    assert(allocations==1 && validations==1 && flushes==1);
+    storage.Reset(); // 未使用で閉じた時は返し、次の入場で用意し直す。
+    allowAllocate=false;
+    assert(!prepare() && !storage.Get() && storage.resets==1 && flushes==1);
+    allowAllocate=true;
+    allowAddress=false;
+    assert(!prepare() && !storage.Get() && storage.resets==2 && flushes==1);
+    allowAddress=true;
+    allowFlush=false; // キャッシュ書き戻し不可なら純正のまま。画像は保持しない。
+    assert(!prepare() && !storage.Get() && storage.resets==3 && flushes==2);
+    allowFlush=true; // 次回の明示的ONで再試行可能。
+    assert(prepare() && storage.Get() && storage.resets==3 && flushes==3);
+    assert(allocations==5 && validations==4);
+    std::puts("reaction book: 40 normal + 24 extra, page navigation, drag isolation, immutable unique icons, cache flush lifecycle OK");
 }

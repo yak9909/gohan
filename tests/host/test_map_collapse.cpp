@@ -13,7 +13,7 @@ void Gestures(){
     assert(!g.Step(Field,false,0,0,false));
     assert(!g.Step(Field,true,18,222,false));assert(!g.Step(Field,false,0,0,false));
     // 上に引く。端の帯外から始めた移動は通常入力のまま。
-    assert(!g.Step(Field,true,160,170,false));assert(!g.Step(Field,true,160,90,false));
+    assert(!g.Step(Field,true,160,140,false));assert(!g.Step(Field,true,160,90,false));
     assert(!g.Step(Field,false,0,0,false));
     assert(g.Step(Field,true,160,207,false));assert(g.State().shift==0);
     assert(g.Step(Field,true,160,130,false));assert(g.State().shift==77);
@@ -47,6 +47,31 @@ void Gestures(){
     assert(g.Step(NoMargin,true,160,235,false));assert(g.Step(NoMargin,true,160,0,false));assert(!g.Step(NoMargin,false,0,0,false));
     assert(g.State().shift==224);
 }
+void NativeCases(){
+    // 村以外は村専用の印が立たない。種類別準備と現在の画面の確認は全種類必要。
+    assert(NativeMapReady(0,true,true));assert(!NativeMapReady(0,false,true));
+    for(unsigned kind=1;kind<6;++kind){
+        assert(NativeMapReady(kind,false,true));
+        assert(!NativeMapReady(kind,true,false));
+    }
+    assert(!NativeMapReady(6,true,true));
+    // 実際の村・商店街・島のレイアウト寸法を元にした、通常位置の地図内からの押下。
+    constexpr Context maps[]={{45,0,{71,45,249,207}},{46,1,{5,43,315,203}},{47,0x68,{61,30,259,208}}};
+    for(const auto &map:maps){
+        Gesture g;
+        const int bottom=map.box.bottom;
+        assert(!g.Step(map,true,160,bottom-64,false));
+        assert(!g.Step(map,false,0,0,false));
+        assert(g.Step(map,true,160,bottom-36,false));
+        assert(g.Step(map,true,160,30,false));
+        assert(!g.Step(map,false,0,0,false));
+        assert(g.State().shift==FoldShift(map.box));
+        assert(g.Step(map,true,160,8,false));
+        assert(g.Step(map,true,160,bottom-36,false));
+        assert(!g.Step(map,false,0,0,false));
+        assert(g.State().shift==0);
+    }
+}
 void Stereo(){
     Eyes eyes;assert(!eyes.MayDraw(false)&&!eyes.Ready());
     eyes.BeginLeft();assert(eyes.MayDraw(true));eyes.Finish(true,false);assert(!eyes.Ready()&&!eyes.MayDraw(false));
@@ -71,6 +96,25 @@ void Projection(){
     box=TransformClip({16,12,304,202},Bottom(186,Field.box),false,186);
     assert(box.left==16&&box.top==0&&box.right==304&&box.bottom==16);
     assert(!Nonempty(TransformClip({0,0,320,60},Bottom(186,Field.box),false,186)));
+    // 純正の逆原点シザーへ最後に変換。右下縮小地図も上16画素の残端も、
+    // 左上原点の箱を直接渡すと反対側に切れて見えなくなる。
+    auto native=EncodeScissor(MiniBox,400,240);
+    assert(native.x==6 && native.y==6 && native.w==128 && native.h==96);
+    auto decoded=DecodeScissor(native,400,240);
+    assert(decoded.left==266&&decoded.top==138&&decoded.right==394&&decoded.bottom==234);
+    native=EncodeScissor(box,320,240);
+    assert(native.x==16&&native.y==224&&native.w==288&&native.h==16);
+    decoded=DecodeScissor(native,320,240);
+    assert(decoded.left==16&&decoded.top==0&&decoded.right==304&&decoded.bottom==16);
+    // 元の記録に指定がある場合も逆変換してから新しい投影へ移す。
+    const Box old=DecodeScissor({20,32,180,120},320,240);
+    assert(old.left==120&&old.top==88&&old.right==300&&old.bottom==208);
+    const auto c=TransformClip(old,Mini(),true,0);
+    native=EncodeScissor(c,400,240);
+    decoded=DecodeScissor(native,400,240);
+    assert(decoded.left==c.left&&decoded.top==c.top&&decoded.right==c.right&&decoded.bottom==c.bottom);
+    assert(!Nonempty(DecodeScissor({0,0,-1,20},320,240)));
+    assert(!Nonempty(DecodeScissor({500,0,40,40},320,240)));
     // 他者アイコンや本人は同一の投影を使うので相対位置が変わらない。
     assert(Near(sx(40)-sx(0),16)&&Near(sy(0)-sy(20),8));
 }
@@ -90,4 +134,4 @@ void Budget(){
     assert(!FitsReplayBudget(1,0xFFFFFFFFu,gx,0,128,true,212992));
 }
 }
-int main(){Gestures();Projection();Stereo();Budget();std::puts("map collapse: gestures/projection/scissor/budget OK");}
+int main(){Gestures();NativeCases();Projection();Stereo();Budget();std::puts("map collapse: gestures/native kinds/projection/scissor/budget OK");}
