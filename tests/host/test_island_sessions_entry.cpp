@@ -553,12 +553,21 @@ int main(int argc, char **argv) {
     assert(!owner && !search_starts && message=="セーブ中か画面の切り替え中です");
     search::simulated=search::Entry::Ready;
 
+    search::simulated=search::Entry::FriendLogin;
+    assert(run()==menu::Result::Ok); Frame();
+    input_buttons=block::part::B; Frame(); input_buttons=0; FinishCancel();
+    assert(!owner && !search_starts && message=="中止しました");
+    search::simulated=search::Entry::Ready;
+
     // 屋外・屋内とも、先に自分で開始した接続が成功するまで検索一覧を開かない。
     for (const unsigned location : {0u, 0x43u}) {
         bottom.room=location; connected=false; connect_finish=false;
         reaction=game::reaction_exit::State::Waiting;
-        search::simulated=search::Entry::Service;
+        search::simulated=search::Entry::FriendLogin;
         assert(run()==menu::Result::Ok); Frame(); assert(!owner);
+        for (unsigned i=0;i<1900;++i) Frame();
+        assert(!owner && !connect_owned && message.find("本体のフレンド")!=std::string::npos);
+        search::simulated=search::Entry::Service;
         for (unsigned i=0;i<8;++i) Frame();
         assert(!owner && !connect_owned);
         search::simulated=search::Entry::Ready;

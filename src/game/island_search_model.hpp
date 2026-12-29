@@ -35,6 +35,9 @@ struct Services {
             if ((value[i]&0x7Fu)==8u) return !(value[i]&0x80u);
         return (value[9]&8u)!=0;
     }
+    bool StartingFriend() const {
+        return OnlyFriend() && value[8]==8 && !value[9] && Requested();
+    }
     bool Connected() const { return Quiet() && value[9]==8u; }
     bool Disconnected() const { return Quiet() && !value[9]; }
 };

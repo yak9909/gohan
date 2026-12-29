@@ -6,6 +6,13 @@ using gohan::game::island_sessions::Reception;
 int main() {
     // 純正のサービス3だけを許す。他サービス、処理中、取消待ちを区別。
     Services services{};
+    services.value[8]=8;
+    assert(services.StartingFriend());
+    services.value[8]=0x88;
+    assert(!services.StartingFriend());
+    services.value[8]=8; services.value[9]=8;
+    assert(!services.StartingFriend());
+    services={};
     assert(services.Disconnected() && !services.Requested());
     services.value[0]=8; assert(services.Requested() && !services.Connected() && services.OnlyFriend());
     services.value[0]=0; services.value[8]=8;

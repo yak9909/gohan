@@ -273,6 +273,16 @@ bool Refresh() {
     elapsed=drain_elapsed=0;
     return true;
 }
+// 純正の通信コマンド2は本体フレンドへのログイン完了イベントを待つ。
+// この間はまだ一覧用の管理オブジェクトが存在しない。
+static bool FriendLoginPending(const Services &services) {
+    if (!services.StartingFriend()) return false;
+    const auto fw=At<Address>(NetInstance+0xB8);
+    if (!Object(fw,0x156) || At<std::uint8_t>(fw+0x30)!=2) return false;
+    const auto system=At<Address>(fw+0x1C);
+    return Object(system,0x2D1) && At<Address>(system+0x2B8)==fw+0x30 &&
+        At<std::uint8_t>(system+0x2D0)==1 && At<Address>(NetInstance+0xB8)==fw;
+}
 Entry CheckEntry() {
     if (!wired.Get() || exchange.Stopped()) return Entry::Unavailable;
     if (exchange.Pending() || connection_closing || status==Status::Connecting) return Entry::Busy;
@@ -285,6 +295,7 @@ Entry CheckEntry() {
     Services services{};
     if (!NetIdle(mgr,services) || At<std::uint8_t>(mgr+0x1326B) || At<std::uint8_t>(mgr+0x132B4))
         return Entry::Service;
+    if (FriendLoginPending(services)) return Entry::FriendLogin;
     if (services.Connected()) return Available() ? Entry::Ready : Entry::Framework;
     return services.Disconnected() && !connection_owner ? Entry::Ready : Entry::Service;
 }
@@ -334,7 +345,7 @@ void Step() {
     if (status==Status::Connecting) {
         Services services{};
         if (!OwnField() || !NetIdle(start_net,services) || At<unsigned>(IslandKind)!=start_mode ||
-            !services.Requested() || ++elapsed>=TimeoutFrames ||
+            !services.Requested() || (!FriendLoginPending(services) && ++elapsed>=TimeoutFrames) ||
             (Call<bool>(NetError,NetInstance) && Call<unsigned>(ErrorLevel,NetInstance)>=2)) {
             status=Status::Error; return;
         }

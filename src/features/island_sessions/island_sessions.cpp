@@ -42,6 +42,7 @@ enum class Phase { Idle, AwaitMenu, Hiding, Searching, Results, Viewing, Closing
 Phase phase = Phase::Idle;
 std::uint32_t room = 0;
 unsigned waited = 0, entry_wait = 0;
+bool waiting_login = false;
 std::uint32_t last_refresh = 0;
 bool new_requested = false;
 unsigned verify_attempts = 0, verify_retry = 0;
@@ -212,6 +213,13 @@ void StepLocked() {
 #ifdef GOHAN_DEV
             island_entry_wait_mask |= 1u << static_cast<unsigned>(entry);
 #endif
+            if (entry==search::Entry::FriendLogin) {
+                if (!waiting_login) Tell("本体のフレンドに接続中です。Bで中止できます");
+                waiting_login=true;
+                waited=entry_wait=0;
+                break;
+            }
+            waiting_login=false;
             if (entry!=search::Entry::Ready) {
                 if (entry==search::Entry::Multiplayer || entry==search::Entry::Unavailable ||
                     ++entry_wait>=MenuWait) Cancel(EntryMessage(entry),true,FailureReason::Connect);
@@ -524,7 +532,7 @@ menu::Result Run() {
             Tell(EntryMessage(entry),true);
             return menu::Result::Told;
         }
-        room = screen.room; entry_wait=0;
+        room = screen.room; entry_wait=0; waiting_login=false;
         game::best_friend::SetIslandBusy(true);
         phase = Phase::AwaitMenu;
         waited = 0;
