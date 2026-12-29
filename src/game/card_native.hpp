@@ -33,12 +33,12 @@ constexpr Field TextField(std::string_view pane) {
     if (pane == "T_dream_00" || pane == "S_dream_00" || pane == "T_nmb_00" || pane == "S_nmb_00") return Field::Dream;
     return Field::None;
 }
-// 画面から読んだ本人と現在の本人が一致していて、通信中・退場中でないこと。
+// 画面から読んだ本人と現在の本人が一致していて、本人の保存先が安定していること。
 struct Identity {
     std::uintptr_t passport = 0, displayedPlayer = 0, localPlayer = 0;
-    bool ownScreen = false, neutral = false, offline = false;
+    bool ownScreen = false, neutral = false, stable = false;
     bool Own() const {
-        return ownScreen && offline && passport && localPlayer && localPlayer == displayedPlayer;
+        return ownScreen && stable && passport && localPlayer && localPlayer == displayedPlayer;
     }
 };
 struct HitTest {

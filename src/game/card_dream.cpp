@@ -11,6 +11,7 @@
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
 #include "game/player.hpp"
+#include "game/card_owner.hpp"
 #include "game/switch_watch.hpp"
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
@@ -78,15 +79,14 @@ template<class T> void Store(Address address, const T &value) {
 }
 bool ReadContext(Context &out) {
     const auto &fields = switch_watch::Fields;
-    std::uint8_t next = 0, online = 0, backupItems = 0, backupClothes = 0;
+    std::uint8_t next = 0, backupItems = 0, backupClothes = 0;
     std::uint16_t requested = 0;
     std::uint32_t backupTool = 0;
     const bool complete = LoadDirect(g_BsMenuMgr_addr, out.manager) && memory::IsHeapPointer(out.manager) &&
         LoadDirect(g_GardenSaveBasePtr_addr, out.garden) && memory::IsHeapPointer(out.garden) &&
         LoadDirect(g_NetGameMgrPtr_addr, out.net) && memory::IsHeapPointer(out.net) &&
-        LoadDirect(out.net + NetFlag, online) && !online &&
         LoadDirect(out.net + 78440, out.own) && LoadDirect(out.net + 78444, out.peers) &&
-        (!(out.peers & 0xF) || (out.own < 4 && !(out.peers & 0xF & ~(1u << out.own)))) &&
+        out.own <= 4 &&
         LoadDirect(fields[switch_watch::Room].address, out.room) &&
         LoadDirect(fields[switch_watch::NextRoom].address, next) && next == 0xA5 &&
         LoadDirect(fields[switch_watch::Requested].address, requested) && requested == 0xFFFF &&
@@ -116,12 +116,9 @@ bool Own(Address owner) {
         s[switch_watch::FirstBackup] || s[switch_watch::FirstBackup + 1] || s[switch_watch::FirstBackup + 2]) return false;
     Address net = 0, garden = 0;
     if (!Load(g_NetGameMgrPtr_addr, net) || !memory::IsHeapPointer(net) ||
-        !memory::Readable(net + 0x13268, NetFlag - 0x13268 + 1) || !clock::Offline() ||
+        !memory::Readable(net + 0x13268, NetFlag - 0x13268 + 1) ||
         !Load(g_GardenSaveBasePtr_addr, garden) || !memory::IsHeapPointer(garden)) return false;
-    auto slot = reinterpret_cast<vc_PLAYER_2_PPOFFSET_t>(vc_PLAYER_2_PPOFFSET_addr)(4);
-    if (slot >= 4 || owner != garden + offsetof(AcnlGardenSavePrefix, players) + slot * sizeof(AcnlPlayerSave)) return false;
-    if (reinterpret_cast<Address>(player::LocalSave()) != owner ||
-        reinterpret_cast<Address>(reinterpret_cast<Save_GetCurrentPlayer_t>(Save_GetCurrentPlayer_addr)()) != owner) return false;
+    if (!owner_check::Owns(owner,garden)) return false;
     return !(owner & 7) && Writable(owner + DreamOffset, 10);
 }
 bool ReadSaved(Address owner, SavedAddress &out) {
@@ -541,7 +538,7 @@ bool RestoreDisplay() {
         display = {}; return true;
     }
     if (!LoadDirect(OwnPassport, active)) return false;
-    const auto current = reinterpret_cast<Address>(player::LocalSave());
+    const auto current = owner_check::Local();
     if ((active && active != display.actor.address) || (current && current != display.owner)) {
         display = {}; return true;
     }

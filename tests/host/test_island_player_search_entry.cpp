@@ -44,25 +44,15 @@ id::VerifiedSnapshot snapshot{};
 gohan::menu::Question question{};
 std::string latest;
 void Tick(std::uint32_t advance=16) { now+=advance; helper::Step(); }
-void Choose(int row) {
-    assert(panels::Choices().InUse() && !panels::Choices().closing);
-    panels::Choices().Content().decision=row;
-    Tick(); assert(panels::Choices().closing);
-    Tick(); assert(panels::Choices().closing); // 片付くまでは再表示しない
-    panels::Choices().FinishClose();
-    Tick();
-}
 bool leased=false,activeKey=false;
 std::uint32_t answerID=0;
 void Digits(std::uint32_t value) {
     assert(activeKey && leased);
     answerID=value; Tick(); Tick();
 }
-void Inputs(bool confirm, bool two=true) {
+void Inputs(bool confirm) {
     assert(helper::Start()); Tick(); assert(scanning);
-    Digits(Target); Digits(R1);
-    if (two) { Choose(0); Digits(R2); }
-    Choose(1); assert(asked && !browse_starts);
+    Digits(Target); assert(asked && !browse_starts);
     auto cb=question.answer; asked=false; cb(confirm); Tick();
 }
 }
@@ -149,15 +139,15 @@ void SetScanning(bool value){test::scanning=value;}
 int main() {
     using namespace test;
     // 取消された確認からは、一切の通信を始めない。
-    Inputs(false,false); Tick(); assert(!helper::Busy() && !browse_starts);
+    Inputs(false); Tick(); assert(!helper::Busy() && !browse_starts);
     Inputs(true);
     Tick(4999); assert(!browse_starts);
     Tick(1); assert(browse_starts==1);
-    rows={Session{0x42,1,4,Reception::Open},Session{},Session{}}; rows_count=1;
+    rows={Session{0x42,4,4,Reception::Open},Session{},Session{}}; rows_count=1;
     browser_state=browser::Status::Ready; pending=true; Tick(); assert(!join_starts);
     Tick(6000); assert(browse_starts==1);
     pending=false; Tick(); Tick(5000); assert(browse_starts==2);
-    rows={Session{0x42,1,4,Reception::Open},Session{R2,1,4,Reception::Open},Session{R1,1,4,Reception::Open}}; rows_count=3;
+    rows={Session{0x42,4,4,Reception::Open},Session{R2,1,4,Reception::Open},Session{R1,1,4,Reception::Open}}; rows_count=3;
     browser_state=browser::Status::Ready; Tick(); assert(join_starts==1 && selected==R2);
     Tick(); Tick(); assert(helper::ExpectedSession()==R2);
     trip_state=trip::Phase::Travelling; joiner_state=joiner::Status::Started; Tick();
@@ -176,16 +166,16 @@ int main() {
     Tick(); assert(!helper::Busy() && !scanning);
     // 再検索の新しい入力・B中止は前回IDを流用しない。
     trip_state=trip::Phase::Home; browse_starts=join_starts=0;
-    Inputs(true,false); Tick(5000); assert(browse_starts==1);
+    Inputs(true); Tick(5000); assert(browse_starts==1);
     buttons=gohan::core::input_block::part::B; Tick(); buttons=0; Tick();
     assert(!helper::Busy() && !join_starts);
     // 別機能の確認へすり替わった場合、自分の確認の所有だけを失い、新しい確認を消さない。
-    assert(helper::Start()); Tick(); Digits(Target); Digits(R1); Choose(1);
+    assert(helper::Start()); Tick(); Digits(Target);
     assert(asked); question={ "別の確認", "はい", +[](bool){} };
     Tick(); Tick(); assert(!helper::Busy() && asked); asked=false; question={};
 
     // 入室後のBは次の試行を止めるだけ。純正帰還前には検索を再開しない。
-    browse_starts=join_starts=0; Inputs(true,false); Tick(5000);
+    browse_starts=join_starts=0; Inputs(true); Tick(5000);
     rows={Session{R1,1,4,Reception::Open},Session{},Session{}}; rows_count=1;
     browser_state=browser::Status::Ready; Tick(); Tick(); Tick();
     trip_state=trip::Phase::Travelling; joiner_state=joiner::Status::Started; Tick();

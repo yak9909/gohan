@@ -10,6 +10,7 @@
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
 #include "game/player.hpp"
+#include "game/card_owner.hpp"
 #include "game/switch_watch.hpp"
 #include <CTRPluginFramework.hpp>
 #include <array>
@@ -123,18 +124,12 @@ TabImage NativeTab() {
     return PhaseOf(tab) == TabPhase::Shown ? tab : TabImage{};
 }
 Address NativeOwner(unsigned &room) {
-    if (!clock::Offline()) return 0;
     switch_watch::Sample s;
     if (!switch_watch::Read(s) || s[switch_watch::NextRoom] != 0xA5 || s[switch_watch::Requested] != 0xFFFF ||
         !s[switch_watch::Scene] || !s[switch_watch::Actor]) return 0;
     room = s[switch_watch::Room];
-    const auto save = reinterpret_cast<Address>(player::LocalSave());
-    if (!save || reinterpret_cast<Address>(CALL(Save_GetCurrentPlayer)()) != save) return 0;
-    const auto slot = CALL(vc_PLAYER_2_PPOFFSET)(4);
-    const auto garden = At<Address>(g_GardenSaveBasePtr_addr);
-    if (slot >= 4 || !Live(garden, 1)) return 0;
-    const auto resident = garden + offsetof(AcnlGardenSavePrefix, players) + slot * sizeof(AcnlPlayerSave);
-    return resident == save ? save : 0;
+    const auto save = owner_check::Local();
+    return owner_check::Owns(save, At<Address>(g_GardenSaveBasePtr_addr)) ? save : 0;
 }
 bool CardType(Address p) {
     return Live(p, PassportBytes) && At<Address>(p) == PassportVtable && At<std::uint16_t>(p, 12) == PassportProfile &&
@@ -182,11 +177,10 @@ RawStamp Stamp() {
         !memory::Readable(g_GardenSaveBasePtr_addr, sizeof(Address))) return {};
     if (!memory::Readable(g_NetGameMgrPtr_addr, sizeof(Address))) return {};
     const auto net = At<Address>(g_NetGameMgrPtr_addr);
-    // clock::Offline と同じ保存済みの通信フラグ・参加枠を読むだけ。停止中にはゲーム関数を使わない。
-    constexpr unsigned OwnSlot = 78440, Peers = 78444, NetFlag = 0x132AD;
-    if (!Live(net, NetFlag + 1) || At<unsigned char>(net, NetFlag)) return {};
-    const unsigned own = At<unsigned char>(net, OwnSlot), peers = At<unsigned char>(net, Peers) & 0x0F;
-    if (peers && (own >= 4 || (peers & ~(1u << own)))) return {};
+    constexpr unsigned OwnSlot = 78440;
+    if (!Live(net, OwnSlot + 1)) return {};
+    const unsigned own = At<unsigned char>(net, OwnSlot);
+    if (own > 4) return {};
     return {At<Address>(g_GardenSaveBasePtr_addr), v[switch_watch::Scene], v[switch_watch::Actor], net, v[switch_watch::Room], own};
 }
 struct TextImage {

@@ -206,7 +206,8 @@ void Normal() {
     assert(reg.begins == 8 && dr.begins == 2 && co.begins == 2 && reg.commits == 8 && dr.commits == 2 && co.commits == 2);
     selected = Field::Dream; EditStep(true); assert(!hidden);
     Start(Field::Dream); assert(dr.busy);
-    offline = false; EditStep(false); assert(!dr.busy && dr.aborts == 1 && !hidden);
+    offline = false; EditStep(false); assert(dr.busy && hidden);
+    currentOwner = owner + 1; EditStep(false); assert(!dr.busy && dr.aborts == 1 && !hidden);
     offline = true; assert(EditStop()); EditShutdown(); Stopped();
 }
 void PartialBegin() {

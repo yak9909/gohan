@@ -1,4 +1,10 @@
 #include "game/card_native.hpp"
+#include "game/card_owner.hpp"
+namespace check = gohan::game::card::owner_check;
+static_assert(check::Matches(0xA9D510,7,0,42112));
+static_assert(check::Matches(0xA7E790,4,0,42112));
+static_assert(!check::Matches(0xA7E790,7,0,42112));
+static_assert(!check::Matches(0xA7E790,8,0,42112));
 #include <cassert>
 using namespace gohan::game::card;
 
@@ -18,7 +24,7 @@ int main() {
     static_assert(Route(Field::RegistrationDate).kind == InputKind::Date && Route(Field::RegistrationDate).mode == 46);
     const Identity own{1, 2, 2, true, true, true};
     Identity other = own; other.displayedPlayer = 3;
-    Identity online = own; online.offline = false;
+    Identity unstable = own; unstable.stable = false;
     Identity friendCard = own; friendCard.ownScreen = false;
     Identity moving = own; moving.neutral = false;
     const RouteContract full{true,true,true,true};
@@ -45,7 +51,7 @@ int main() {
         assert(!session.Decide(field, own, {true,true,false,true}));
         assert(!session.Decide(field, own, {true,true,true,false}));
         assert(!session.Decide(field, other, full));
-        assert(!session.Decide(field, online, full));
+        assert(!session.Decide(field, unstable, full));
         assert(!session.Decide(field, friendCard, full));
         assert(!session.Decide(field, moving, full));
         assert(session.Decide(field, own, full));
@@ -57,7 +63,7 @@ int main() {
         assert(!session.CanCommit(4, own, 2));
         assert(!session.CanCommit(5, own, 1));
         assert(!session.CanCommit(4, other, 1));
-        assert(!session.CanCommit(4, online, 1));
+        assert(!session.CanCommit(4, unstable, 1));
         assert(session.CanCommit(4, own, 1));
         const Identity childOnly{0, 0, 2, false, false, true};
         assert(session.TakeCommit(4, childOnly, 1));

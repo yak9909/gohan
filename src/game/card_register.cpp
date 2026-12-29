@@ -11,6 +11,7 @@
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
 #include "game/player.hpp"
+#include "game/card_owner.hpp"
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
 #endif
@@ -171,13 +172,8 @@ bool IdleSave() {
     return Load(SaveThread, thread) && Load(SaveIoOffset, offset) && Load(SaveIoSize, size) && !thread && !offset && !size;
 }
 bool Own(Address owner, Address garden) {
-    if (!owner || !garden || !memory::IsHeapPointer(owner) || !memory::IsHeapPointer(garden) ||
-        !clock::Offline() || !IdleSave()) return false;
-    const auto slot = reinterpret_cast<vc_PLAYER_2_PPOFFSET_t>(vc_PLAYER_2_PPOFFSET_addr)(4);
-    if (slot >= 4 || At<Address>(g_GardenSaveBasePtr_addr) != garden ||
-        owner != garden + offsetof(AcnlGardenSavePrefix, players) + slot * sizeof(AcnlPlayerSave)) return false;
-    return Addr(player::LocalSave()) == owner &&
-        Addr(reinterpret_cast<Save_GetCurrentPlayer_t>(Save_GetCurrentPlayer_addr)()) == owner;
+    return IdleSave() && At<Address>(g_GardenSaveBasePtr_addr)==garden &&
+           owner_check::Owns(owner,garden);
 }
 bool OwnStill() {
     return session.room == clock::Room() && Own(session.owner, session.garden);
@@ -302,6 +298,16 @@ bool CommitName() {
         if (!Writable(session.owner + PlayerId + 2, sizeof(Name)) ||
             !UpdateName(playerNow, session.player, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
         std::memcpy(reinterpret_cast<void *>(session.owner + PlayerId + 2), playerNow.name.data(), sizeof(Name));
+        return true;
+    }
+    // 旅先の村データは訪問先のもの。本人の写しの村名だけを編集する。
+    if (owner_check::Cached(session.owner)) {
+        NamedId localTown{};
+        if (!Load(session.owner + PlayerTownId, localTown) ||
+            !UpdateName(localTown, session.residentTown, accepted) ||
+            !Writable(session.owner + PlayerTownId + 2, sizeof(Name)) ||
+            !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
+        std::memcpy(reinterpret_cast<void *>(session.owner + PlayerTownId + 2), localTown.name.data(), sizeof(Name));
         return true;
     }
     NamedId townNow{}, residentNow{};
@@ -601,8 +607,11 @@ bool Begin(Field field, Address localPlayer) {
     Session next{};
     next.field = field; next.owner = localPlayer; next.garden = garden; next.room = clock::Room();
     if (!Load(localPlayer + PlayerId, next.player)) return false;
-    if (field == Field::Town && (!Load(localPlayer + PlayerTownId, next.residentTown) ||
-        !Load(garden + GardenTownId, next.town) || next.town.id != next.residentTown.id)) return false;
+    if (field == Field::Town) {
+        if (!Load(localPlayer + PlayerTownId, next.residentTown)) return false;
+        if (owner_check::Cached(localPlayer)) next.town = next.residentTown;
+        else if (!Load(garden + GardenTownId, next.town) || next.town.id != next.residentTown.id) return false;
+    }
     if (field == Field::Birthday && (!Load(localPlayer + Birth, next.month) ||
         !Load(localPlayer + Birth + 1, next.day))) return false;
     if (field == Field::RegistrationDate && !Load(localPlayer + RegisteredDate, next.registered)) return false;

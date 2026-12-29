@@ -28,8 +28,6 @@ namespace trip=game::island_test_trip;
 namespace obs=game::island_test_observe;
 namespace identity=game::island_identity;
 namespace panel=ui::native_panels;
-using detail::Entry;
-using detail::Edit;
 using obs::Event;
 constexpr const char *Title="プレイヤー検索";
 constexpr unsigned UiWait=10000;
@@ -38,15 +36,14 @@ Phase phase=Phase::Idle;
 detail::Editor editor;
 detail::MatchWatch watch;
 trip::Owner owner;
-std::uint32_t when=0, panel_gen=0;
-bool shown=false, ask=false, borrowed=false, reserved=false, next_room=false, travelled=false, entered=false, b_held=true;
+std::uint32_t when=0;
+bool ask=false, borrowed=false, reserved=false, next_room=false, travelled=false, entered=false, b_held=true;
 unsigned answer=0; // 0=待ち、1=取消、2=同意
 core::Signal exiting;
 std::uint32_t Now() { return game::island_sessions::Milliseconds(); }
 bool Elapsed(unsigned ms) { return Now()-when>=ms; }
 void SetPhase(Phase p) { phase=p; when=Now(); }
 void Tell(const char *s, bool red=false) { if (!exiting.Get()) menu::PostText(Title,s,red); }
-bool SamePanel() { return panel_gen && panel::Choices().Generation()==panel_gen; }
 bool Free() {
     const auto s=ui::bottom_screen_lease::Status();
     return s.restored && s.drained && !s.requested && !s.hidden && !s.restoring && !s.stopping &&
@@ -57,15 +54,11 @@ bool Field() {
     return game::InputControllerReady() && s.available && s.field_ready && s.screen_gone && !s.menu_open && !s.keyboard_open &&
         !panel::PanelInput().Blocked();
 }
-void ClosePanel() { if (SamePanel() && panel::Choices().InUse()) panel::Choices().Close(); shown=false; }
-void ClearClosedPanel() {
-    if (SamePanel() && !panel::Choices().InUse()) panel::Choices().Content().Prepare({},-1);
-}
 void Answer(bool yes);
 void CloseAsk() { if (ask && !answer) menu::CancelAskFor(Answer); ask=false; }
 void Reset(bool frame=true) {
-    if (frame) { ClosePanel(); ClearClosedPanel(); CloseAsk(); }
-    shown=ask=false; panel_gen=0;
+    if (frame) { CloseAsk(); }
+    ask=false;
     editor={}; watch.Reset(); owner={}; answer=0;
     borrowed=reserved=next_room=travelled=entered=false; b_held=true;
     if (frame) obs::SetScanning(false);
@@ -99,7 +92,7 @@ bool KeyStep(bool cancel) {
         if (cancel || Elapsed(UiWait)) { keyResult=keyboard::Result::Cancel; completed=true; }
         else if (!lease::Status().hidden) return false;
         else if (!keyboard::Open()) { keyResult=keyboard::Result::Error; completed=true; }
-        else Tell(editor.entry==Entry::Target ? "住人IDを16進数8文字で入力" : "セッションIDを16進数8文字で入力");
+        else Tell("識別番号を16進数8文字で入力");
     }
     if (!completed) {
         keyResult=keyboard::Poll(keyValue,cancel);
@@ -111,23 +104,9 @@ bool KeyStep(bool cancel) {
     if (keyResult!=keyboard::Result::Submit) {
         if (keyResult==keyboard::Result::Error) Tell("入力画面を開けませんでした",true);
         SetPhase(Phase::Drain);
-    } else if (editor.Submit(keyValue,owner.key)==Edit::Invalid) Tell("IDが無効か重複しています。入れ直してください",true);
+    } else if (!editor.Submit(keyValue,owner.key)) Tell("識別番号を確認してください",true);
+    else SetPhase(Phase::Confirm);
     keyValue=0;
-    return true;
-}
-bool ShowEditor() {
-    if (!Free() || !Field()) return false;
-    std::vector<std::u16string> rows;
-    int cancel_row;
-    if (editor.plan.count<detail::MaxRooms) {
-        rows={u"島IDを追加",u"検索を開始",u"やめる"};
-        cancel_row=2;
-    } else {
-        rows={u"検索を開始",u"やめる"};
-        cancel_row=1;
-    }
-    if (!panel::Choices().Show(std::move(rows),cancel_row)) return false;
-    panel_gen=panel::Choices().Generation(); shown=true; when=Now();
     return true;
 }
 // 先に始めた自分の検索だけを取り下げる。予約が引き継いだ検索はjoinが担当。
@@ -142,7 +121,7 @@ void Return(bool retry, const char *reason, bool red=false) {
     Tell(reason,red); SetPhase(Phase::Return);
 }
 void Fail(const char *why) {
-    ClosePanel(); CloseAsk(); obs::Mark(Event::Error); Tell(why,true); Drain(false);
+    CloseAsk(); obs::Mark(Event::Error); Tell(why,true); Drain(false);
 }
 void StopRequest() {
     if (phase==Phase::Idle) return;
@@ -154,7 +133,7 @@ void StopRequest() {
         return;
     }
     if (phase==Phase::Input || phase==Phase::Confirm) {
-        ClosePanel(); CloseAsk(); next_room=false; SetPhase(Phase::Drain);
+        CloseAsk(); next_room=false; SetPhase(Phase::Drain);
         Tell("中止しました"); return;
     }
     obs::Mark(Event::CancelRequested);
@@ -180,10 +159,10 @@ void Next() {
 }
 bool Start() {
     if (exiting.Get() || Busy() || !Free() || !Field() || !trip::Capture(owner)) return false;
-    editor={}; watch.Reset(); panel_gen=0;
-    answer=0; ask=shown=reserved=borrowed=next_room=travelled=entered=false; b_held=true;
+    editor={}; watch.Reset();
+    answer=0; ask=reserved=borrowed=next_room=travelled=entered=false; b_held=true;
     obs::SetScanning(true); SetPhase(Phase::Input);
-    Tell("自分の管理する同意済みのテスト島だけを指定してください");
+    Tell("探す人の識別番号を入力してください");
 
     return true;
 }
@@ -205,37 +184,16 @@ void Step() {
         phase!=Phase::MatchFinish) {
         StopRequest(); return;
     }
-    if (press && phase==Phase::Input && !shown && !leased) { StopRequest(); return; }
+    if (press && phase==Phase::Input && !leased) { StopRequest(); return; }
     if (trip_phase==trip::Phase::OtherOwner && phase!=Phase::Drain) {
-        ClosePanel(); CloseAsk(); Fail("本人が変わったため中止しました"); return;
+        CloseAsk(); Fail("本人が変わったため中止しました"); return;
     }
     switch (phase) {
     case Phase::Idle: break;
-    case Phase::Input:
-        if (editor.entry!=Entry::More) { KeyStep(false); break; }
-        if (panel_gen && !SamePanel()) { Fail("別の画面が開いたため中止しました"); break; }
-        if (!shown) {
-            if (ShowEditor()) break;
-            if (Elapsed(UiWait)) Fail("入力画面を開けませんでした");
-        } else {
-            auto &p=panel::Choices();
-            const int row=p.Content().TakeDecision();
-            if (row>=0) {
-                ClosePanel(); when=Now();
-                const auto result=editor.Decide(row,owner.key);
-                if (result==Edit::Cancel) { StopRequest(); break; }
-                if (result==Edit::Invalid) Tell("IDが無効か重複しています。入れ直してください",true);
-
-                if (result==Edit::Confirm) SetPhase(Phase::Confirm);
-            } else if (!p.InUse() || (p.Waiting() && Elapsed(UiWait))) {
-                Fail("入力画面が消えました");
-            }
-        }
-        break;
+    case Phase::Input: KeyStep(false); break;
     case Phase::Confirm:
         if (!ask) {
-            if (Free()) ClearClosedPanel();
-            if (Free() && Field() && menu::Ask({"指定した島へ直行します。帰りはかっぺいを利用してください。","開始",Answer})) {
+            if (Free() && Field() && menu::Ask({"順番に島へ参加します。帰りはかっぺいを利用してください。","開始",Answer})) {
                 ask=true; when=Now();
             } else if (Elapsed(UiWait)) Fail("確認画面を開けませんでした");
         } else if (!answer && (!menu::Asking(Answer) || Elapsed(120000))) { CloseAsk(); StopRequest(); }
@@ -243,7 +201,7 @@ void Step() {
         else if (answer==2) {
             CloseAsk(); obs::Clear(); obs::Mark(Event::Start);
             SetPhase(Phase::Delay);
-            Tell("指定した島だけを検索します。Bで中止できます");
+            Tell("島を順番に検索します。Bで中止できます");
         }
         break;
     case Phase::Delay:
@@ -252,11 +210,11 @@ void Step() {
         }
         if (trip_phase!=trip::Phase::Home || !Free() || !Field()) break;
         if (!Elapsed(detail::Interval)) break;
-        if (!editor.plan.Current() || !browse::CanStart() || !browse::Start()) {
-            Fail("指定した島の検索を開始できませんでした"); break;
+        if (!browse::CanStart() || !browse::Start()) {
+            Fail("島の検索を開始できませんでした"); break;
         }
         borrowed=true; SetPhase(Phase::Browse);
-        NoticeRoom("検索する島: ");
+        Tell("島を検索しています");
         break;
     case Phase::Browse:
         browse::Step();
@@ -272,13 +230,13 @@ void Step() {
         }
         if (browse::State()==browse::Status::Error || browse::State()==browse::Status::Cancelled)
             Fail("通信の検索に失敗しました");
-        else { Tell("指定した島は現在参加できません。次を調べます"); Drain(true); }
+        else { Tell("参加できる島をもう一度調べます"); Drain(true); }
         break;
     case Phase::Validate:
         join::Step();
         if (join::State()==join::Status::Armed) SetPhase(Phase::PortReturn);
         else if (join::State()!=join::Status::Validating) {
-            Tell("指定した島の受付を確認できませんでした"); Drain(true);
+            Tell("島の受付を確認できませんでした"); Drain(true);
         }
         break;
     case Phase::PortReturn:
@@ -288,7 +246,7 @@ void Step() {
             if (!join::DepartNow()) { Fail("島への接続を開始できませんでした"); break; }
             SetPhase(Phase::Port);
             NoticeRoom("予約した島: ");
-            Tell("指定した島に移動しています");
+            Tell("島に移動しています");
         } else if (Elapsed(UiWait)) Fail("接続を返せないため中止しました");
         break;
     case Phase::Port:
@@ -344,7 +302,6 @@ void Step() {
         break;
     case Phase::Drain:
         if (leased && !KeyStep(true)) break;
-        if (SamePanel() && panel::Choices().InUse() && !Elapsed(UiWait)) break;
         if (!NativeDrained()) break;
         if (trip_phase==trip::Phase::Island || (travelled && trip_phase!=trip::Phase::Home && trip_phase!=trip::Phase::OtherOwner)) {
             Return(next_room,"かっぺいから通常の手順で帰ってください"); break;

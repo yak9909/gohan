@@ -7,7 +7,7 @@
 namespace gohan::features::island_sessions::player_search::detail {
 using game::island_identity::PlayerId;
 using game::island_sessions::Session;
-inline constexpr unsigned MaxRooms=4;
+inline constexpr unsigned MaxRooms=game::island_sessions::MaxSessions;
 inline constexpr std::uint32_t Interval=5000, StableTime=3000, ObserveTimeout=20000;
 struct Plan {
     PlayerId target=0;
@@ -19,40 +19,32 @@ struct Plan {
         rooms[count++]=id; return true;
     }
     std::uint32_t Current() const { return count && cursor<count ? rooms[cursor] : 0; }
-    void Next() { if (count) cursor=(cursor+1)%count; }
+    void Next() { if (cursor<count) ++cursor; }
 };
-enum class Entry { Target, Room, More, Confirm, Cancel };
-enum class Edit { Changed, Invalid, Confirm, Cancel };
 struct Editor {
     Plan plan{};
-    Entry entry=Entry::Target;
-    Edit Decide(int row, PlayerId) {
-        if (entry!=Entry::More) return Edit::Invalid;
-        const bool canAdd=plan.count<MaxRooms;
-        if (canAdd && row==0) { entry=Entry::Room; return Edit::Changed; }
-        if (row==int(canAdd)) { entry=Entry::Confirm; return Edit::Confirm; }
-        return Edit::Cancel;
-    }
-    Edit Submit(std::uint32_t value, PlayerId self) {
-        if (entry==Entry::Target) {
-            if (!game::island_identity::ValidPlayerId(value) || value==self) return Edit::Invalid;
-            plan.target=value; entry=Entry::Room;
-        } else if (entry==Entry::Room && plan.Add(value)) entry=Entry::More;
-        else return Edit::Invalid;
-        return Edit::Changed;
+    bool Submit(PlayerId value, PlayerId self) {
+        if (!game::island_identity::ValidPlayerId(value) || value==self) return false;
+        plan.target=value; return true;
     }
 };
-// 選択はユーザーの明示IDだけ。重複・満員・受付不明を拒否。
-inline bool Select(const Plan &plan, std::span<const Session> rows, Session &out) {
+// 一巡ごとに一覧の順番を取り直す。入室前には最新の行で受付と空きを再確認する。
+inline bool Select(Plan &plan, std::span<const Session> rows, Session &out) {
     out={};
-    if (!plan.Current() || rows.size()>game::island_sessions::MaxSessions) return false;
-    bool found=false;
-    for (const auto &row: rows) {
-        if (row.id!=plan.Current()) continue;
-        if (found || !game::island_sessions::CanJoin(row)) { out={}; return false; }
-        out=row; found=true;
+    if (!plan.target || rows.size()>MaxRooms) return false;
+    if (!plan.Current()) {
+        plan.count=plan.cursor=0;
+        for (const auto &r:rows)
+            if (game::island_sessions::CanJoin(r)) plan.Add(r.id);
     }
-    return found;
+    while (plan.Current()) {
+        unsigned matches=0;
+        for (const auto &r:rows)
+            if (r.id==plan.Current()) { ++matches; out=r; }
+        if (matches==1 && game::island_sessions::CanJoin(out)) return true;
+        out={}; plan.Next();
+    }
+    return false;
 }
 enum class Evidence { Waiting, Match, NotFound };
 struct Sample {

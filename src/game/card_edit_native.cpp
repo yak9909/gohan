@@ -11,6 +11,7 @@
 #endif
 #include "game/clock.hpp"
 #include "game/player.hpp"
+#include "game/card_owner.hpp"
 
 namespace gohan::game::card {
 namespace {
@@ -22,8 +23,12 @@ constexpr unsigned Bit(Field field) { return 1u << static_cast<unsigned>(field);
 bool RoutesBusy() { return (registerReady && registration::Busy()) || (dreamReady && dream::Busy()) || (countryReady && country::Busy()); }
 // 画面を受け渡す途中でもセーブ先が同じ本人か毎回照合する。
 bool SameOwner(std::uintptr_t owner) {
-    return !Stopping() && EditingEnabled() && !blocked && owner && clock::Offline() &&
+    return !Stopping() && EditingEnabled() && !blocked && owner &&
+#ifdef __arm__
+           owner_check::Local() == owner &&
+#else
            reinterpret_cast<std::uintptr_t>(player::LocalSave()) == owner &&
+#endif
            (editor.State() == EditState::Idle || touch::Healthy());
 }
 Field Select(std::uintptr_t &owner) {

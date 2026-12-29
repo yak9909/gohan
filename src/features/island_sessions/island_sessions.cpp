@@ -169,7 +169,7 @@ void StepLocked() {
         if (stopping.Get()) drained.Set();
         return;
     }
-    // 検証走査の間は、同じ純正通信を入口と走査側の両方で操作しない。
+    // プレイヤー検索の間は、同じ純正通信を入口と走査側の両方で操作しない。
     if (phase == Phase::Verification) {
         if (stopping.Get() || cancel) { player_search::Cancel(); cancel = false; }
         game::island_test_observe::Step(player_search::ExpectedSession());
@@ -408,12 +408,12 @@ void StepLocked() {
             if (verify_retry) --verify_retry;
             else if (player_search::Start()) phase = Phase::Verification;
             else if (++verify_attempts >= 8) {
-                Tell("検証検索を開始できません", true);
+                Tell("プレイヤー検索を開始できません", true);
                 Reset();
             } else verify_retry = 15;
         }
         if (phase == Phase::VerificationRestoring && ++waited > MenuWait)
-            Cancel("検証検索の画面が復帰できません", true);
+            Cancel("プレイヤー検索の画面が復帰できません", true);
         break;
     }
     case Phase::Verification: break; // 上の専用処理だけで進める

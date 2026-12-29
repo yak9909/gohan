@@ -61,7 +61,7 @@ Field ReadNativeTextHit(const Identity &id, unsigned pixelX, unsigned pixelY) {
 Field ReadNativeTextHit(const Identity &, unsigned, unsigned) { return Field::None; }
 #endif
 bool Session::SameOwner(const Identity &id) const {
-    return id.offline && owner_ && owner_ == id.localPlayer && (!id.displayedPlayer || id.displayedPlayer == owner_);
+    return id.stable && owner_ && owner_ == id.localPlayer && (!id.displayedPlayer || id.displayedPlayer == owner_);
 }
 bool Session::Decide(Field field, const Identity &id, const RouteContract &contract) {
     if (phase_ != Phase::Idle || !id.Own() || !id.neutral ||

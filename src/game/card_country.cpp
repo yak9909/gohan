@@ -7,6 +7,7 @@
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
 #include "game/player.hpp"
+#include "game/card_owner.hpp"
 #include "game/switch_watch.hpp"
 #include "core/input_block.hpp"
 #include "core/signal.hpp"
@@ -63,13 +64,10 @@ bool Writable(Address address, unsigned n) {
 }
 bool Own(Address owner, Address &garden) {
     unsigned thread = 0, offset = 0, size = 0;
-    if (!owner || !memory::IsHeapPointer(owner) || !clock::Offline() ||
+    if (!owner ||
         !Load(SaveThread, thread) || !Load(SaveIoOffset, offset) || !Load(SaveIoSize, size) ||
         thread || offset || size || !Load(g_GardenSaveBasePtr_addr, garden) || !memory::IsHeapPointer(garden)) return false;
-    const auto slot = reinterpret_cast<vc_PLAYER_2_PPOFFSET_t>(vc_PLAYER_2_PPOFFSET_addr)(4);
-    return slot < 4 && owner == garden + offsetof(AcnlGardenSavePrefix, players) + slot * sizeof(AcnlPlayerSave) &&
-        reinterpret_cast<Address>(player::LocalSave()) == owner &&
-        reinterpret_cast<Address>(reinterpret_cast<Save_GetCurrentPlayer_t>(Save_GetCurrentPlayer_addr)()) == owner &&
+    return owner_check::Owns(owner,garden) &&
         Writable(owner + LocationOffset, sizeof(Location));
 }
 bool Context(switch_watch::Sample &s) {
