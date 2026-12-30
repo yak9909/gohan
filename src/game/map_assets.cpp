@@ -1,8 +1,6 @@
 #include "game/map_assets.hpp"
 #include "game/darc.hpp"
 #include "game/hidden_icon_archive.hpp"
-#include "game/map_board.hpp"
-#include "game/map_icons.hpp"
 #include "game/romfs_pictures.hpp"
 #include "game/terrain_acres.hpp"
 #include "map_layout.hpp"
@@ -60,17 +58,6 @@ void Load(Assets &a) {
     a.town.Finish();
     char path[96];
     if (core::files::CommonPath(path, sizeof(path), "hidden_item_icons.arc")) a.hidden = core::files::ReadAll(path, items::HiddenIconArchive::Limit);
-    // ゲームは .bclim を全部 VRAM へ写すので、直接貼る物は別の名前にする。
-    constexpr const char *Pictures[] = {"map0.bin", "map1.bin"};
-    for (const char *name : Pictures) out.Add(name, std::vector<std::uint8_t>(std::size_t(Side * Side * 2)));
-    out.Add("icons.bin", std::vector<std::uint8_t>(std::size_t(Board::IconPlaces) * IconBytes));
     a.archive = out.Build();
-    darc::Entry e;
-    for (int i = 0; i < 2; ++i) {
-        if (!darc::Find(a.archive, Pictures[i], e)) { a.failure = "画面の部品を作れませんでした"; return; }
-        a.picture[i] = e.offset;
-    }
-    if (!darc::Find(a.archive, "icons.bin", e)) { a.failure = "画面の部品を作れませんでした"; return; }
-    a.icons = e.offset;
 }
 } // namespace gohan::game::map

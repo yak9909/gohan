@@ -16,7 +16,6 @@ struct Assets {
     std::array<Sprite, Kinds> chips;
     core::files::Buffer hidden;                    // gohan が持つアイテムの絵。無くても使える
     std::vector<std::uint8_t> archive, group;      // 画面の絵と、範囲の枠のレイアウト
-    std::uint32_t picture[2]{}, icons = 0;         // archive の中の、直接貼る絵の場所（地図 2 枚・アイテムの絵の並び）
     const char *failure = nullptr;                 // だめだった理由
 };
 void Load(Assets &assets);

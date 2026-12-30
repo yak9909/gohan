@@ -22,7 +22,6 @@ Hit HitTest(int x, int y, bool bag) {
 
 #ifdef __3DS__
 #include "game/editor_look.hpp"
-#include "game/heap.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -70,9 +69,10 @@ PanelBuild Board::Build() {
     }
     if (!list_.LoadStep()) return PanelBuild::Pending;
     if (!arc_.Ready()) {
-        const auto bytes = std::uint32_t(assets_->archive.size()) + ResourceSpare;
-        if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
+        const auto bytes = std::uint32_t(assets_->archive.size()) + (pixels_.Get() ? 0 : PixelBytes) + ResourceSpare;
+        if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, PixelBytes) ||
             !heap::Measure(heap::Kind::Command, 0x80).Allows(MainCommands + GroupCommands + CommandSpare, MainCommands)) return Fail(NoMemory);
+        if (!pixels_.Get() && !pixels_.Allocate(heap::Kind::Resource, PixelBytes, 0x80)) return Fail(NoMemory);
         if (!arc_.Copy(assets_->archive.data(), assets_->archive.size(), true)) return Fail("画面の部品を読み込めませんでした");
         return PanelBuild::Pending;
     }
@@ -143,9 +143,9 @@ void Board::DrawMap() {
         if (to.any && v.tile >= IconTile) to.icon = icons_.Find(from.value);
     }
     Render({&assets_->town, &assets_->chips, v.tile, v.left, v.top, cells}, canvas_);
-    auto *pixels = Pixels(assets_->picture[buffer_]);
+    auto *pixels = Pixels(unsigned(buffer_) * PictureBytes);
     Tile(canvas_, pixels);
-    CALL(GpuCache_QueueFlushRange)(pixels, unsigned(Side * Side * 2));
+    CALL(GpuCache_QueueFlushRange)(pixels, PictureBytes);
     lyt::SetTexture(Picture("Map"), pixels, unsigned(Side), unsigned(grass::Format::Rgb565));
     buffer_ ^= 1;
 }
@@ -244,7 +244,7 @@ bool Board::PutIcon(unsigned place, const char *pane, int index, std::uint32_t i
     const auto *raw = none ? nullptr : icons_.FindRaw(item);
     lyt::SetVisible(&picture->pane, raw != nullptr);
     if (!raw) { placed_[place] = none ? item : 0xFFFFFFFF; return none; }
-    auto *pixels = Pixels(assets_->icons) + place * IconBytes;
+    auto *pixels = Pixels(2 * PictureBytes + place * IconBytes);
     std::memcpy(pixels, raw->data(), IconBytes);
     CALL(GpuCache_QueueFlushRange)(pixels, unsigned(IconBytes));
     lyt::SetTexture(picture, pixels, unsigned(IconSide), unsigned(grass::Format::Etc1A4));
@@ -391,6 +391,7 @@ void Board::Reset() {
     group_win_ = group_start_ = group_end_ = nullptr;
     main_.Reset();
     arc_.Reset();
+    pixels_.Reset();
     icons_.Close();
     if (retired_) assets_.reset();
     std::vector<Want>().swap(cells_);

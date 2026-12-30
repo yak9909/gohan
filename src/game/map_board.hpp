@@ -1,5 +1,6 @@
 #pragma once
 #include "game/choice_window.hpp"
+#include "game/heap.hpp"
 #include "game/lyt/arc_layout.hpp"
 #include "game/map_assets.hpp"
 #include "game/map_icons.hpp"
@@ -97,7 +98,8 @@ class Board final : public PanelContent {
     PanelBuild Fail(const char *why) { failure_ = why; return PanelBuild::Failed; }
     generated::NwLytPane *Find(const char *format, int index = 0);
     generated::NwLytPicture *Picture(const char *format, int index = 0) { return reinterpret_cast<generated::NwLytPicture *>(Find(format, index)); }
-    std::uint8_t *Pixels(std::uint32_t offset) { return static_cast<std::uint8_t *>(arc_.Reader()->arc_data) + offset; } // 資源の写しの中の絵
+    static constexpr unsigned PictureBytes = Side * Side * 2, PixelBytes = 2 * PictureBytes + IconPlaces * IconBytes; // 地図 2 枚と、アイテムの絵の並び
+    std::uint8_t *Pixels(unsigned offset) { return static_cast<std::uint8_t *>(pixels_.Get()) + offset; }
     void Press(Part part, bool on, bool off);
     void DrawMap();
     void ApplyMarks();
@@ -112,6 +114,7 @@ class Board final : public PanelContent {
     generated::SsysMaLayoutNode *NameLayout();
     std::shared_ptr<const Assets> assets_;
     Icons icons_;
+    heap::TailBlock pixels_; // 書き換えながら直接貼る絵。GPU から読める所に置く
     lyt::Arc arc_;
     lyt::ArcLayout main_, group_; // group_: 範囲の枠（cip_group_00）
     generated::NwLytPane *group_win_ = nullptr, *group_start_ = nullptr, *group_end_ = nullptr;
