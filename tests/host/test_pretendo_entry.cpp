@@ -11,7 +11,7 @@
 
 using namespace gohan;
 namespace {
-bool ready = true, connected = false, keep_fails = false;
+bool ready = true, connected = false, keep_fails = false, town_blocked = false;
 unsigned fixes = 0, sets = 0;
 const menu::Bound &Binding(menu::MenuId id) {
     for (const auto &b : features::pretendo::Bindings())
@@ -39,6 +39,7 @@ Result Set(bool on) {
 bool IsOn() { return connected; }
 Result Keep(unsigned wanted) { fixes = wanted; return !ready ? Result::Unsupported : keep_fails ? Result::Failed : Result::Ok; }
 bool TakeBlocked() { return false; }
+bool TakeBlockedTown() { const bool taken = town_blocked; town_blocked = false; return taken; }
 } // namespace gohan::game::pretendo
 
 int main() {
@@ -54,6 +55,17 @@ int main() {
     assert(connected && fixes == game::pretendo::AllFixes && sets == 1 && !menu::TakeNotice(notice));
     core::frame::Dispatch();
     assert(sets == 1);
+    // 村のデータの守りも項目で切れて、防いだ時は 1 回だけ知らせる。
+    assert(menu::kMenuItems[static_cast<menu::u16>(Id::GamePretendoTownGuard)].def == 1);
+    Apply(Id::GamePretendoTownGuard, false);
+    core::frame::Dispatch();
+    assert(connected && fixes == (game::pretendo::AllFixes & ~game::pretendo::TownGuard));
+    Apply(Id::GamePretendoTownGuard, true);
+    town_blocked = true;
+    core::frame::Dispatch();
+    assert(fixes == game::pretendo::AllFixes && menu::TakeNotice(notice) && notice.red);
+    core::frame::Dispatch();
+    assert(!menu::TakeNotice(notice));
     // OFF にして、もう一度 ON。
     Apply(Id::GamePretendoConnect, false);
     core::frame::Dispatch();

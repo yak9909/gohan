@@ -11,7 +11,7 @@
 namespace gohan::features::pretendo {
 namespace {
 using game::pretendo::Fix;
-core::Signal connect_off, island_off, friends_off, chat_off, guard_off, changed;
+core::Signal connect_off, island_off, friends_off, chat_off, guard_off, town_off, changed;
 void Failed(menu::Result why) {
     menu::Notice notice;
     menu::NoticeFailed(notice, "Pretendo", why);
@@ -23,7 +23,8 @@ void Step() {
     if (changed.Take()) {
         const auto wanted = [](const core::Signal &off, Fix fix) { return off.Get() ? 0u : unsigned(fix); };
         const unsigned fixes = wanted(island_off, Fix::IslandRoom) | wanted(friends_off, Fix::FriendRoom) |
-                               wanted(chat_off, Fix::PrivateChat) | wanted(guard_off, Fix::PostGuard);
+                               wanted(chat_off, Fix::PrivateChat) | wanted(guard_off, Fix::PostGuard) |
+                               wanted(town_off, Fix::TownGuard);
         auto result = game::pretendo::Keep(fixes);
         // 直しを入れられない時は、つながない。OFF は、直しの結果に関わらず必ず試す。
         if (const bool on = !connect_off.Get(); on != game::pretendo::IsOn() && (!on || result == game::Result::Ok)) {
@@ -33,6 +34,7 @@ void Step() {
         if (result != game::Result::Ok) Failed(menu::FromGame(result));
     }
     if (game::pretendo::TakeBlocked()) menu::PostText("通信", "ゲームを壊す掲示板の書き込みを防ぎました", true);
+    if (game::pretendo::TakeBlockedTown()) menu::PostText("通信", "ゲームを壊す村のデータを防ぎました", true);
 }
 bool Wire() {
     game::pretendo::Wire(); // 使えない版では、最初のフレームで「使えない」と知らせる
@@ -52,6 +54,7 @@ const core::Feature feature{"pretendo", Wire, Shutdown, core::ShutdownStage::Gam
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::GamePretendoConnect, menu::SettingValue{.applied = Keep<connect_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoGuard, menu::SettingValue{.applied = Keep<guard_off>}),
+    GOHAN_ITEM(menu::MenuId::GamePretendoTownGuard, menu::SettingValue{.applied = Keep<town_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoIsland, menu::SettingValue{.applied = Keep<island_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoFriends, menu::SettingValue{.applied = Keep<friends_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoChat, menu::SettingValue{.applied = Keep<chat_off>}),

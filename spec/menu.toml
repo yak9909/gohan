@@ -747,6 +747,15 @@ source = "setting"
 default = true
 
 [[item.item.item]]
+id = "game.pretendo.town_guard"
+label = "村のデータの攻撃を防ぐ"
+desc = "ほかの人の村をたずねる時に届く村のデータに、おかしな位置や長さの物があると、ゲームのメモリが壊れます。ONの間は、ホストから届いた正しい位置と長さの物だけを受け取り、ほかは捨てて通知します。壊れたデータを送る村には入れない事があります。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
 id = "game.pretendo.island"
 label = "島の部屋の修正"
 desc = "Pretendoの島で、自分で作った部屋がほかの人から見つからないのを直します。部屋の種類と募集中の印を、Pretendoに合わせます。Pretendoに接続がONの間だけ効きます。"

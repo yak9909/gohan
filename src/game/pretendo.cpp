@@ -1,12 +1,14 @@
 #include "game/pretendo.hpp"
 #include "core/signal.hpp"
 #include "core/trace.hpp"
+#include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/pretendo_rules.hpp"
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace gohan::game::pretendo {
 namespace {
@@ -15,6 +17,9 @@ template <class T = std::uint32_t> T &At(Address base, Address offset = 0) { ret
 
 // 掲示板の書き込みを受け取る。置き場より長い物も、そのまま写してしまう。
 constexpr Address ReceivePost = 0x001844B4;
+// 村をたずねた時に、村のデータの 1 片を受け取る。片の位置と長さのまま、自分の村のデータの上へ写してしまう。
+constexpr Address ReceiveTown = 0x00187030, TownPrefix = 0x0094D64C; // 付け足しの長さ
+constexpr unsigned MyIndex = 0x13268; // 通信の係の中。この処理が、自分の番号として読む所
 // 相手（フレンド）の番号から部屋を探して入る。
 constexpr Address JoinByOwner = 0x005129F4;
 constexpr Address JoinById = 0x00513510, Search = 0x00510114, MakeCriteria = 0x0040A8F0, SetMost = 0x0040A038, SetLeast = 0x0040A058;
@@ -52,7 +57,7 @@ PatchSet server(NativePatchMemory(), server_words), island(NativePatchMemory(), 
 core::Signal private_chat; // 個人あてのチャットを、お知らせに乗せ替えている
 unsigned kept = AllFixes;
 
-core::Signal blocked, unguarded; // unguarded: 守りを切っている
+core::Signal blocked, unguarded, blocked_town, unguarded_town; // unguarded: 守りを切っている
 __attribute__((noinline)) void OnReceivePost(unsigned from, const void *post, std::uint32_t size) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
     const auto safe = unguarded.Get() ? size : SafePostBytes(size);
@@ -61,6 +66,25 @@ __attribute__((noinline)) void OnReceivePost(unsigned from, const void *post, st
         core::trace::Mark("長すぎる掲示板", from, size);
     }
     context.OriginalFunction<void>(from, post, safe);
+}
+
+TownStream town_stream; // 受け取りの処理だけが触る
+__attribute__((noinline)) void OnReceiveTown(unsigned from, const void *chunk, std::uint32_t size) {
+    if (!unguarded_town.Get()) {
+        const Address net = At(generated::g_NetGameMgrPtr_addr);
+        if (!net || !chunk) return;
+        std::uint32_t offset = 0;
+        if (size >= TownOffsetBytes) std::memcpy(&offset, chunk, sizeof(offset));
+        const bool known = town_stream.broken;
+        if (!town_stream.Accept({At<std::uint8_t>(net, MyIndex), from, offset, size, At(TownPrefix)})) {
+            // 切り詰めずに捨てる。続けて捨てる残りの片では、もう知らせない。
+            if (known && from == 0) return;
+            blocked_town.Set();
+            core::trace::Mark("壊れた村のデータ", from << 24 | (size & 0xFFFFFF), offset);
+            return;
+        }
+    }
+    CTRPluginFramework::HookContext::GetCurrent().OriginalFunction<void>(from, chunk, size);
 }
 
 // 今の一覧に入る数。つないだ時に決まるので、項目の ON・OFF とは別に、実物を見る。
@@ -125,7 +149,8 @@ __attribute__((noinline)) int OnReceiveNotice(Address self, Address notice, int 
     // 最後の 0 は、個人あての印。
     return Call<int>(arrived, &from, At<const char16_t *>(notice, NoticeText + TextChars), length, 0);
 }
-const HookSpec guard_hooks[] = {{{ReceivePost, 32, 0xB504C1ED}, reinterpret_cast<Address>(OnReceivePost), HookKind::Mitm}};
+const HookSpec guard_hooks[] = {{{ReceivePost, 32, 0xB504C1ED}, reinterpret_cast<Address>(OnReceivePost), HookKind::Mitm},
+                                {{ReceiveTown, 32, 0x4268224A}, reinterpret_cast<Address>(OnReceiveTown), HookKind::Mitm}};
 const HookSpec join_hooks[] = {{{JoinByOwner, 32, 0x1AE0236A}, reinterpret_cast<Address>(OnJoinByOwner), HookKind::Mitm},
                                {{SendPrivate, 32, 0x1C9568C0}, reinterpret_cast<Address>(OnSendPrivate), HookKind::Mitm},
                                {{ReceiveNotice, 32, 0x52C4413E}, reinterpret_cast<Address>(OnReceiveNotice), HookKind::Mitm}};
@@ -167,8 +192,10 @@ Result Set(bool on) {
 Result Keep(unsigned fixes) {
     kept = fixes & AllFixes;
     unguarded.Set(!(kept & PostGuard));
+    unguarded_town.Set(!(kept & TownGuard));
     return ready ? Apply(server.IsApplied()) : Result::Unsupported;
 }
 bool IsOn() { return ready && server.IsApplied(); }
 bool TakeBlocked() { return blocked.Take(); }
+bool TakeBlockedTown() { return blocked_town.Take(); }
 } // namespace gohan::game::pretendo

@@ -49,7 +49,7 @@ COND_PATTERN = re.compile(r'^\s*([a-z][a-z0-9_.]*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s
 COND_OPS = {'==': 'Eq', '!=': 'Ne', '<': 'Lt', '<=': 'Le', '>': 'Gt', '>=': 'Ge'}
 S32_MAX = 2**31 - 1
 NO_ITEM = 0xFFFF
-MAX_ITEMS = 228  # src/core/limits.hpp の MenuItems と同じ
+MAX_ITEMS = 230 # src/core/limits.hpp の MenuItems と同じ
 MAX_OPTIONS = 31
 VALUE_BYTES = 64  # src/menu/engine.hpp の RowView::value と同じ（終わりの 0 を含む）
 # 次の起動に残す物の形式（src/menu/persist.hpp）。大きさは spec の全項目から計算し、上限を超えたら誤り。
