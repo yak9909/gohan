@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 // マップエディターでマスを直に書き替えた事を、相手へ順に伝える列。ゲームに触れない。PC で試験する。
 namespace gohan::game::field_share {
@@ -16,18 +17,17 @@ struct Port {
 class Outbox {
   public:
     // 1 フレームに送る数。広く消しても、通信の列をあふれさせない。
-    static constexpr unsigned Capacity = 2048, PerFrame = 8, Delayed = 32;
+    static constexpr unsigned PerFrame = 8, Delayed = 32;
     explicit Outbox(const Port &port) : port_(port) {}
-    // 伝える順番は、書き替えた順のまま。いっぱいなら、その場で 1 つ送って空ける。
+    // 伝える順番は、書き替えた順のまま。村全体を一度に変える事もあるので、列は要るだけ伸ばす。
     void Add(const Change &change) {
         if (change.wait) {
             for (auto &one : delayed_) if (!one.wait) { one = change; return; }
         }
-        if (count_ == Capacity) port_.send(Pop());
-        items_[(first_ + count_++) % Capacity] = change;
+        items_.push_back(change);
     }
     void Step() {
-        for (unsigned i = 0; i < PerFrame && count_; ++i) port_.send(Pop());
+        for (unsigned i = 0; i < PerFrame && Waiting(); ++i) port_.send(Pop());
         for (auto &one : delayed_) {
             if (!one.wait || --one.wait) continue;
             // 待っている間に自分が置き直したマスは、伝えない。
@@ -35,20 +35,24 @@ class Outbox {
         }
     }
     void Clear() {
-        count_ = 0;
+        std::vector<Change>().swap(items_);
+        first_ = 0;
         for (auto &one : delayed_) one.wait = 0;
     }
-    unsigned Waiting() const { return count_; }
+    std::size_t Waiting() const { return items_.size() - first_; }
 
   private:
     Change Pop() {
-        const Change change = items_[first_];
-        first_ = (first_ + 1) % Capacity;
-        --count_;
+        const Change change = items_[first_++];
+        if (first_ == items_.size()) { // 送り終えたら、メモリも返す
+            std::vector<Change>().swap(items_);
+            first_ = 0;
+        }
         return change;
     }
     const Port &port_;
-    Change items_[Capacity]{}, delayed_[Delayed]{};
-    unsigned first_ = 0, count_ = 0;
+    std::vector<Change> items_;
+    std::size_t first_ = 0;
+    Change delayed_[Delayed]{};
 };
 } // namespace gohan::game::field_share

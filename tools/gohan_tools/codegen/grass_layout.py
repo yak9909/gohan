@@ -31,12 +31,16 @@ def slab(a: base.Layout, name: str, x: float, y: float, w: float, h: float, whit
                   (us[i] / 64, us[j] / 64, us[i + 1] / 64, us[j + 1] / 64), white=white, black=black, alpha=alpha)
 
 
-def dark(a: base.Layout, name: str, icon: str, size: int, dx: float = 0, dy: float = 0, white=(255, 255, 255), black=CREAM, corner: int = 12) -> None:
-    x, y, w, h = RECT[name]
+def dark(a: base.Layout, name: str, icon: str, size: int, dx: float = 0, dy: float = 0, white=(255, 255, 255), black=CREAM, corner: int = 12, rect=None,
+         text: str = '', centre: float | None = None, size_text: float = 17) -> None:
+    """rect が無ければ、この画面のボタンの場所。text があれば、絵は左から centre の所、字は右に置く。"""
+    x, y, w, h = rect or RECT[name]
     slab(a, name + 's', x + 2, y + 3, w, h, SHADE, (*SHADE[:3], 0), 60, corner)
     a.group(name, x + w / 2, y + h / 2)
     slab(a, name + 'b', x, y, w, h, (115, 75, 75, 255), (55, 0, 35, 0), 255, corner)
-    a.pic(name + 'i', x + (w - size) / 2 + dx, y + (h - size) / 2 + dy, size, size, icon, white=(*white, 255), black=(*black, 0))
+    a.pic(name + 'i', x + (w / 2 if centre is None else centre) - size / 2 + dx, y + (h - size) / 2 + dy, size, size, icon, white=(*white, 255), black=(*black, 0))
+    if text:
+        a.text(name + 't', x + 57, y + h / 2 - 1, 80, 20, text, size_text, (255, 252, 225, 255))
     a.end()
 
 
@@ -46,19 +50,19 @@ def field(a: base.Layout, name: str, x: float, y: float, w: float, h: float, tex
     a.text(name + 'T', x + w / 2, y + h / 2 - 1, w + 12, 18, text, size, INK, room=8)
 
 
-def key(a: base.Layout, name: str, sign: str) -> None:
-    x, y, w, h = RECT[name]
+def key(a: base.Layout, name: str, sign: str, rect=None, size: float = 18) -> None:
+    x, y, w, h = rect or RECT[name]
     a.pic(name + 's', x + 1, y + 2, w, h, FLAT, white=SHADE, alpha=60)
     a.group(name, x + w / 2, y + h / 2)
     light, deep = (250, 200, 120, 255), (215, 153, 80, 255)  # ゲームのキーの色
     a.pic(name + 'b', x, y, w, h, 'KtpQweKey00.bclim', white=WHITE4, black=(115, 80, 25, 0), vertex=(light, light, deep, deep))
-    a.text(name + 't', x + w / 2, y + h / 2 - 1, 24, 20, sign, 18, (90, 30, 0, 255))
+    a.text(name + 't', x + w / 2, y + h / 2 - 1, 24, 20, sign, size, (90, 30, 0, 255))
     a.end()
 
 
-def common(a: base.Layout, name: str, text: str) -> None:
+def common(a: base.Layout, name: str, text: str, rect=None) -> None:
     """ゲームの共通のボタン。縞が 16 画素の繰り返しなので、真ん中の 32 画素を抜いて 116 → 84 画素にし、列の幅に合わせる。色は C++ が入れる。"""
-    x, y, w, h = RECT[name]
+    x, y, w, h = rect or RECT[name]
     half, left = 48 * w / 84, x - 6 * w / 84
     sides = (('L', left, (0, 0, 48 / 128, 1)), ('R', left + half, (80 / 128, 0, 1, 1)))
     for side, at, uv in sides:

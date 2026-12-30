@@ -55,8 +55,6 @@ class Board final : public PanelContent {
     PanelBuild Fail(const char *why) { failure_ = why; return PanelBuild::Failed; }
     generated::NwLytPane *Find(const char *format, int index = 0);
     generated::NwLytPicture *Picture(const char *format, int index = 0) { return reinterpret_cast<generated::NwLytPicture *>(Find(format, index)); }
-    void Text(const char *name, const char *text);
-    void Clip(generated::NwLytPicture *, float x, float y, float w, float h, float u, float v, float du, float dv); // 地図の中の画素。はみ出す所を切る
     void Press(Part part, bool on);
     void Common(Part part, unsigned look, bool on);
     void Upload();     // 草の表

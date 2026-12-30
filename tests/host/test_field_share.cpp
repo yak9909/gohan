@@ -22,8 +22,13 @@ int main() {
     for (unsigned i = 0; i < 20; ++i) assert(sent[i].value == i && sent[i].erase == (i % 2 == 0));
     // あふれても、捨てずに順番のまま送る。
     sent.clear();
-    for (unsigned i = 0; i < Outbox::Capacity + 5; ++i) box.Add(Make(i, true));
-    assert(sent.size() == 5 && sent[0].value == 0 && sent[4].value == 4 && box.Waiting() == Outbox::Capacity);
+    // 村全体を一度に変えても、1 フレームに送る数は変わらず、順番も崩れない
+    constexpr unsigned Whole = 112 * 96 * 2;
+    for (unsigned i = 0; i < Whole; ++i) box.Add(Make(i, true));
+    assert(sent.empty() && box.Waiting() == Whole);
+    for (unsigned i = 0; i < Whole / Outbox::PerFrame; ++i) { box.Step(); assert(sent.size() == (i + 1) * Outbox::PerFrame); }
+    for (unsigned i = 0; i < Whole; ++i) assert(sent[i].value == i);
+    assert(!box.Waiting());
     box.Clear(); sent.clear(); box.Step(); assert(sent.empty());
     // 飛んでいる途中の物は、着き終わる頃に伝える。その間に置き直していれば伝えない。
     box.Add(Make(7, true, 3)); box.Step(); box.Step(); assert(sent.empty());

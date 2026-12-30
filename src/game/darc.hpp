@@ -40,6 +40,14 @@ inline bool Find(const std::vector<std::uint8_t> &table, std::string_view name, 
     }
     return false;
 }
+// 資源の全体が手元にある時に、名前で探す。
+inline bool Find(const std::vector<std::uint8_t> &archive, const char *name, Entry &out) {
+    std::uint8_t head[28];
+    if (archive.size() < sizeof(head)) return false;
+    std::memcpy(head, archive.data(), sizeof(head));
+    const auto at = Table(head, archive.size());
+    return at.bytes && Find({archive.begin() + at.offset, archive.begin() + at.offset + at.bytes}, name, archive.size(), out);
+}
 // 絵だけの資源（timg/<名前>）。名前は ASCII。
 class Writer {
   public:

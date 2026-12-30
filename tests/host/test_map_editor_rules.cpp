@@ -19,19 +19,34 @@ void Modes() {
     assert(StepRange(1, false) == 1 && StepRange(1, true) == 3 && StepRange(7, true) == 7 && StepRange(5, false) == 3);
     assert(RangeSide(5, Mode::Pick) == 1 && RangeSide(5, Mode::Place) == 5 && RangeSide(9, Mode::Erase) == 7);
 }
+void Views() {
+    // 一番大きい見え方は 9×7、一番小さい見え方は村全体（外周の一部つき）
+    auto v = MakeView({40, 40}, LevelCount - 1);
+    assert(v.tile == 24 && v.cols == 9 && v.rows == 7 && v.left == 36 && v.top == 37);
+    v = MakeView({40, 40}, 0);
+    assert(v.tile == 2 && v.cols == 108 && v.rows == 84);
+    for (int y = 0; y < TilesY; ++y) for (int x = 0; x < TilesX; ++x) {
+        const auto w = MakeView({x, y}, 0);
+        assert(w.Has(16, 16) && w.Has(95, 79)); // 木やアイテムのある所は、いつも全部入る
+    }
+    for (int level = 0; level < LevelCount; ++level) for (int y = 0; y < TilesY; ++y) for (int x = 0; x < TilesX; ++x) {
+        const auto w = MakeView({x, y}, level);
+        assert(w.Has(x, y) && w.left >= 0 && w.top >= 0 && w.left + w.cols <= TilesX && w.top + w.rows <= TilesY);
+        assert(w.cols * w.tile == MapW && w.rows * w.tile == MapH);
+    }
+}
 void Coordinates() {
     float fx, fy;
-    TileCoord({0, 0}, 160, 120, fx, fy);
-    assert(fx == 3.5f && fy == 3.5f);
+    const auto v = MakeView({14, 23}, LevelCount - 1); // 左上は (10, 20)
+    TileCoord(v, MapX + 36, MapY + 60, fx, fy);
+    assert(fx == 1.5f && fy == 2.5f);
     Cell c;
-    assert(TouchTile({0, 0}, 10, 20, 90, 50, c) && c.x == 10 && c.y == 20);
-    assert(TouchTile({0, 0}, 10, 20, 229, 189, c) && c.x == 16 && c.y == 26);
-    assert(!TouchTile({0, 0}, 10, 20, 230, 50, c) && !TouchTile({0, 0}, 10, 20, 89, 50, c));
-    // 盤面の中心が右上へずれていれば、同じ画素は左下のマスになる。
-    assert(TouchTile({20, 20}, 0, 0, 160, 120, c) && c.x == 2 && c.y == 4);
+    assert(TouchTile(v, MapX, MapY, c) && c.x == 10 && c.y == 20);
+    assert(TouchTile(v, MapX + MapW - 1, MapY + MapH - 1, c) && c.x == 18 && c.y == 26);
+    assert(!TouchTile(v, MapX + MapW, MapY, c) && !TouchTile(v, MapX - 1, MapY, c) && !TouchTile(v, MapX, MapY + MapH, c));
 }
 void Traces() {
-    Cell out[80];
+    Cell out[400];
     unsigned n = Trace(0.5f, 0.5f, 6.5f, 0.5f, out, 80);
     assert(n == 7);
     for (int i = 0; i < 7; ++i) assert(out[i].x == i && out[i].y == 0);
@@ -53,28 +68,23 @@ void Traces() {
     assert(out[n - 1] == (Cell{6, 5}));
     n = Trace(0.2f, 0.2f, 0.8f, 0.8f, out, 80);
     assert(n == 1);
-    n = Trace(0.5f, 0.5f, 100.5f, 0.5f, out, 80); // 長い線は 64 マス進んで止める
-    assert(n == 65 && out[64].x == 64);
+    n = Trace(0.5f, 0.5f, 300.5f, 0.5f, out, 400); // 長い線は途中で止める
+    assert(n == TraceSteps + 1 && out[TraceSteps].x == int(TraceSteps));
     n = Trace(0.5f, 0.5f, 6.5f, 0.5f, out, 3); // 器の大きさで止める
     assert(n == 3);
 }
 void Snaps() {
-    assert(SnapLine(0) == -10 && SnapLine(0.5f) == -10 && SnapLine(1) == 10 && SnapLine(20) == 10 && SnapLine(21) == 30);
-    assert(SnapLine(-1) == -10 && SnapLine(-20) == -10 && SnapLine(-21) == -30); // ちょうど半分は 0 寄り
-    Cell g = GridAt({0, 0}, 0, 0, 160, 120);
-    assert(g.x == 3 && g.y == 4);
-    g = GridAt({0, 0}, 10, 20, 0, 0); // 盤面の外は辺で止める
-    assert(g.x == 10 && g.y == 20);
-    g = GridAt({0, 0}, 10, 20, 319, 239);
-    assert(g.x == 17 && g.y == 27);
+    const auto v = MakeView({14, 23}, LevelCount - 1);
+    assert(GridAt(v, MapX + 11, MapY + 12) == (Cell{10, 21}) && GridAt(v, MapX + 12, MapY + 35) == (Cell{11, 21})); // 近い方の線
+    assert(GridAt(v, 0, 0) == (Cell{10, 20}) && GridAt(v, 319, 239) == (Cell{19, 27}));                             // 地図の外は辺で止める
     Rect r;
     assert(RectFromGrid({2, 3}, {5, 6}, r) && r == (Rect{2, 3, 4, 5}));
     assert(RectFromGrid({5, 6}, {2, 3}, r) && r == (Rect{2, 3, 4, 5}));
     assert(!RectFromGrid({2, 3}, {2, 6}, r) && !RectFromGrid({2, 3}, {5, 3}, r));
-    assert(CenterRange(10, 20, 3) == (Rect{12, 22, 14, 24}) && CenterRange(10, 20, 1) == (Rect{13, 23, 13, 23}));
+    assert(CenterRange({13, 23}, 3) == (Rect{12, 22, 14, 24}) && CenterRange({13, 23}, 1) == (Rect{13, 23, 13, 23}));
     assert(Bounding({12, 22, 14, 24}, {13, 20, 15, 22}) == (Rect{12, 20, 15, 24}));
-    assert(NearView(10, 20, 9, 19) && NearView(10, 20, 17, 27) && !NearView(10, 20, 8, 20) && !NearView(10, 20, 18, 20));
-    assert(!NearView(0, 0, -1, 0));
+    assert(NearView({13, 23}, 9, 19) && NearView({13, 23}, 17, 27) && !NearView({13, 23}, 8, 20) && !NearView({13, 23}, 18, 20));
+    assert(!NearView({3, 3}, -1, 0));
 }
 void Chips() {
     assert(Classify(0x80001234u, 0, false) == Chip::Buried);
@@ -88,31 +98,29 @@ void Chips() {
     assert(PickValue(0x80001234u) == 0x1234 && PickValue(0x0000F234u) == 0x7234);
 }
 void Marks() {
-    Cell out[View * View];
-    unsigned n = MarkCells(10, 20, out);
+    Cell out[Near * Near];
+    unsigned n = MarkCells({13, 23}, out);
     assert(n == 32);
     assert(!HasCell(out, n, 13, 23) && !HasCell(out, n, 11, 21) && !HasCell(out, n, 15, 25) && !HasCell(out, n, 13, 21));
     assert(HasCell(out, n, 10, 20) && HasCell(out, n, 12, 22) && HasCell(out, n, 16, 26));
-    n = MarkCells(107, 20, out); // 村の右端を越えるマスは置かない
+    n = MarkCells({110, 23}, out); // 村の右端を越えるマスは置かない
     for (unsigned i = 0; i < n; ++i) assert(out[i].x < TilesX);
     assert(n < 32);
 }
 void BoundsTest() {
     auto b = BoundsFromAcres(1, 1, 5, 4);
-    assert(b.x0 == 16 && b.y0 == 16 && b.x1 == 89 && b.y1 == 73);
+    assert(b.x0 == 16 && b.y0 == 16 && b.x1 == 95 && b.y1 == 79);
     b = BoundsFromAcres(1, 1, 7, 4); // エーカーの外
-    assert(b.x0 == 0 && b.y0 == 0 && b.x1 == TilesX - View && b.y1 == TilesY - View);
+    assert(b.x0 == 0 && b.y0 == 0 && b.x1 == TilesX - 1 && b.y1 == TilesY - 1);
     b = BoundsFromAcres(3, 1, 2, 4);
-    assert(b.x0 == 0 && b.x1 == TilesX - View);
+    assert(b.x0 == 0 && b.x1 == TilesX - 1);
     b = BoundsFromAcres(1, 1, 5, 4);
-    int vx = 5, vy = 100;
-    ClampView(b, vx, vy);
-    assert(vx == 16 && vy == 73);
+    assert(Clamp(b, {5, 100}) == (Cell{16, 79}));
 }
 void Cursors() {
     CursorCell out[MaxCursor];
     View3D v;
-    v.vx = 10; v.vy = 20; v.mode = Mode::Erase; v.center = true; v.side = 3;
+    v.at = {13, 23}; v.mode = Mode::Erase; v.center = true; v.side = 3;
     unsigned n = CursorCells(v, out, MaxCursor);
     assert(n == 9 && FindCursor(out, n, 13, 23)->dims == 0 && FindCursor(out, n, 12, 22)->dims == 1);
     v.finger = true; v.finger_cell = {13, 23}; // 指と重なるマスは足さない
@@ -147,7 +155,7 @@ void Cursors() {
 }
 void Tints() {
     View3D v;
-    v.vx = 10; v.vy = 20; v.center = true; v.side = 3; v.mode = Mode::Place;
+    v.at = {13, 23}; v.center = true; v.side = 3; v.mode = Mode::Place;
     assert(TintAt(v, 13, 23) == Tint::White && TintAt(v, 12, 22) == Tint::None);
     v.mode = Mode::Erase;
     assert(TintAt(v, 12, 22) == Tint::Red && TintAt(v, 11, 22) == Tint::None);
@@ -166,15 +174,16 @@ void Tints() {
 }
 void CarryRules() {
     // 指の動き → マスのずれ: 四捨五入、前のずれと 1 違う時は境目から 2/32 マス以内なら前のまま。
-    assert(SnapAxis(0.0f, 0) == 0 && SnapAxis(40.0f, 0) == 2 && SnapAxis(-40.0f, 0) == -2);
-    assert(SnapAxis(11.0f, 0) == 0);   // 0.55 マス: 境目 0.5 から 0.05 < 0.0625
-    assert(SnapAxis(12.0f, 0) == 1);   // 0.6 マス
-    assert(SnapAxis(9.0f, 1) == 1);    // 0.45 マス: 前が 1 なら残る
-    assert(SnapAxis(8.0f, 1) == 0);    // 0.4 マス
-    assert(SnapAxis(31.0f, 0) == 2);   // 2 違えば遊びは無い
+    assert(SnapAxis(0.0f, 20, 0) == 0 && SnapAxis(40.0f, 20, 0) == 2 && SnapAxis(-40.0f, 20, 0) == -2);
+    assert(SnapAxis(11.0f, 20, 0) == 0);   // 0.55 マス: 境目 0.5 から 0.05 < 0.0625
+    assert(SnapAxis(12.0f, 20, 0) == 1);   // 0.6 マス
+    assert(SnapAxis(9.0f, 20, 1) == 1);    // 0.45 マス: 前が 1 なら残る
+    assert(SnapAxis(8.0f, 20, 1) == 0);    // 0.4 マス
+    assert(SnapAxis(3.0f, 2, 0) == 2 && SnapAxis(1.0f, 2, 0) == 0); // 1 マス 2 画素でも同じ
+    assert(SnapAxis(31.0f, 20, 0) == 2);   // 2 違えば遊びは無い
     // 持ち上げている間のカーソルは行き先のうち盤面の周りだけ。
     View3D v;
-    v.vx = 10; v.vy = 20; v.center = true; v.side = 7; v.carrying = true;
+    v.at = {13, 23}; v.center = true; v.side = 7; v.carrying = true;
     const Cell dest[3] = {{12, 22}, {9, 19}, {30, 40}};
     v.destinations = dest; v.destination_count = 3;
     CursorCell out[MaxCursor];
@@ -193,6 +202,7 @@ void CarryRules() {
 
 int main() {
     Modes();
+    Views();
     Coordinates();
     Traces();
     Snaps();

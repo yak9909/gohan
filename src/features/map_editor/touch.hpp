@@ -6,7 +6,7 @@
 #include <vector>
 
 // マップエディターのタッチと A（真ん中の実行範囲）の流れ（PC でも試す）。ゲームには World を通して触る。
-// 毎フレーム 1 点: Step（モード一覧の指の振り分け → 盤面の指 → 範囲選択の毎フレーム）→ Center（A）。
+// 毎フレーム 1 点: Step（地図の指 → 範囲選択の毎フレーム）→ Center（A）。画面のボタンの上で始まった指は、呼ぶ側が渡さない。
 namespace gohan::features::map_editor {
 namespace sound = game::sound;
 
@@ -38,53 +38,48 @@ class Touch {
     enum class Kind : std::uint8_t { None, Ignore, Paint, Erase, Hold, Pick, SelPendIn, SelPendOut, SelDrag, CarryDrag };
     // 運ぶ状態。*Armed は一覧で「複製」「移動」を選び、次のタッチか A を待っている。
     enum class Carry : std::uint8_t { None, Move, Copy, CopyArmed, MoveArmed };
-    enum class Look : std::uint8_t { Plain, Selected, Dropped };
     struct Carried { std::int16_t x, y; std::uint32_t value; };
     struct Input {
         rules::Mode mode = rules::Mode::Place;
-        rules::Origin origin;
-        int vx = 0, vy = 0;
+        rules::View view;
         bool down = false;
         int px = 0, py = 0;
-        bool busy = false; // 盤面の出入りのアニメの途中（押していない扱い）
-        bool list = false; // この点がモード一覧の矩形の中
+        bool busy = false; // 画面の出入りの途中・ボタンの上で始まった指（押していない扱い）
     };
     void Reset();
     // 1 フレームの点。
     void Step(const Input &, World &);
     // A（真ん中の実行範囲）。side はメニューの一辺（RangeSide の前）。
-    void Center(rules::Mode, int vx, int vy, int side, bool pressed, bool held, World &);
+    void Center(rules::Mode, const rules::View &, int side, bool pressed, bool held, World &);
     // 範囲選択を離れた: 音を出さずに一覧を閉じ、運ぶのをやめ、選択を解く。
     void LeaveSelect(World &);
     // 一覧で決まった行（game::MapBoard::ListRow の番号）。
-    void RunListAction(int row, int vx, int vy, World &);
+    void RunListAction(int row, const rules::View &, World &);
     // 運ぶのをやめる（音なし）。
     void CancelCarry();
 
-    // 上画面と盤面に見せる今の状態。
+    // 上画面と下画面に見せる今の状態。
     bool CenterShown() const { return carry_ == Carry::None && !list_busy_ && !down_; }
     bool Finger(rules::Cell &c) const { c = finger_; return finger_valid_; }
+    bool Down() const { return down_; } // 地図の指を受けている
     bool Dragging() const { return kind_ == Kind::SelDrag; }
     bool ShownSelection(rules::Rect &) const;
     // 選択のマスの印（無ければ四角の中が全部）。
     const rules::SelectionMask *Mask() const { return masked_ ? mask_.get() : nullptr; }
     bool Selected(int x, int y) const { return selected_ && selection_.Has(x, y) && (!masked_ || mask_->Has(x, y)); }
-    // 盤面のアイテムのコマの見た目（範囲の中 = 選択、置いた直後の 4 フレームは置いた直後）。
-    Look ItemLook(int x, int y) const;
     // 範囲の枠（格子線の番号の 2 点）。markers は引いている途中の始点・終点の印。出さなければ false。
-    // 運んでいる間は行き先のずれ（盤面 vx, vy の時）だけ動く。
-    bool Frame(int vx, int vy, rules::Cell &a, rules::Cell &b, bool &markers) const;
-    // 運んでいる物と行き先のずれ（盤面 vx, vy の時）。
+    // 運んでいる間は行き先のずれだけ動く。
+    bool Frame(const rules::View &, rules::Cell &a, rules::Cell &b, bool &markers) const;
+    // 運んでいる物と行き先のずれ。指で運ぶ間は見える所の動き、待っている間は真ん中のマスの動きを足す。
     Carry Carrying() const { return carry_; }
     std::span<const Carried> CarriedItems() const { return carried_; }
-    void CarryOffset(int vx, int vy, int &ox, int &oy) const { ox = snap_x_ + (vx - carry_vx_); oy = snap_y_ + (vy - carry_vy_); }
+    void CarryOffset(const rules::View &v, int &ox, int &oy) const {
+        const auto now = CarryBase(v);
+        ox = held_.x + snap_x_ + now.x - carry_from_.x; oy = held_.y + snap_y_ + now.y - carry_from_.y;
+    }
     bool Moving() const { return carry_ == Carry::Move || carry_ == Carry::MoveArmed; }
-    unsigned CarryFrames() const { return carry_frames_; }
-    unsigned DropFrames() const { return drop_frames_; }
     // スポイトの長押しの進み（0〜1。出さなければ負）と、押した画素。
     float Progress(int &px, int &py) const { px = pick_x_; py = pick_y_; return progress_; }
-    // モード一覧へ渡す指。
-    bool ListHeld(int &x, int &y) const { x = list_x_; y = list_y_; return list_held_; }
     Kind State() const { return kind_; }
 
   private:
@@ -99,12 +94,14 @@ class Touch {
     void CancelSelection(World &);
     void ClearSelection() { selected_ = false; masked_ = false; }
     unsigned Capture(World &);
-    void StartCarry(Carry, int vx, int vy, int px, int py, World &);
-    bool Lift(Carry, int vx, int vy, int px, int py, World &);
-    void MoveCarry(int px, int py);
+    bool Armed() const { return carry_ == Carry::CopyArmed || carry_ == Carry::MoveArmed; }
+    rules::Cell CarryBase(const rules::View &v) const { return Armed() ? v.at : rules::Cell{v.left, v.top}; }
+    void StartCarry(Carry, const rules::View &, int px, int py, World &);
+    bool Lift(Carry, const rules::View &, int px, int py, World &);
+    void MoveCarry(const rules::View &, int px, int py);
     bool Placeable(int ox, int oy, World &) const;
     float CarryWorldX(int ox) const;
-    void Commit(int vx, int vy, World &);
+    void Commit(const rules::View &, World &);
     bool down_ = false, finger_valid_ = false;
     rules::Cell finger_{}, last_{-1, -1}, hold_{};
     int start_x_ = 0, start_y_ = 0, last_px_ = 0, last_py_ = 0;
@@ -124,12 +121,8 @@ class Touch {
     // 運ぶ
     Carry carry_ = Carry::None;
     std::vector<Carried> carried_;
-    int carry_vx_ = 0, carry_vy_ = 0, press_x_ = 0, press_y_ = 0;
-    float base_x_ = 0, base_y_ = 0, pix_x_ = 0, pix_y_ = 0;
+    rules::Cell carry_from_{}, held_{}; // 動きを数え始めた所と、待っている間に動いた分
+    int press_x_ = 0, press_y_ = 0;
     int snap_x_ = 0, snap_y_ = 0, sound_x_ = 0, sound_y_ = 0;
-    unsigned carry_frames_ = 0, drop_frames_ = ~0u;
-    // モード一覧の指（エディターの指が無い時に一覧の上で始まった指は、離すまで一覧だけが受ける）
-    bool list_stroke_ = false, list_held_ = false, list_shown_down_ = false, list_up_next_ = false;
-    int list_x_ = 0, list_y_ = 0;
 };
 } // namespace gohan::features::map_editor

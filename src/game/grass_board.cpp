@@ -30,7 +30,7 @@ float KnobAt(int opacity) { return float(layout::BarTravel) * (1 - 2 * float(opa
 } // namespace gohan::game::grass
 
 #ifdef GOHAN_DEV
-#include "core/utf.hpp"
+#include "game/editor_look.hpp"
 #include "game/grass_town.hpp"
 #include "game/heap.hpp"
 #include <cstdio>
@@ -45,19 +45,8 @@ constexpr unsigned MainCommands = 0x18000, DialogCommands = game::Dialog::Comman
 constexpr std::uint8_t Priority = 0xFF;
 constexpr unsigned BackFrames = 125; // 背景の 1 周はゲームと同じ
 constexpr float MapCentreX = float(layout::MapX) + float(layout::MapW) / 2, MapCentreY = float(layout::MapY) + float(layout::MapH) / 2;
-using Colour = std::uint8_t[4];
-
-void Paint(NwLytPicture *p, unsigned index, const Colour &c) {
-    if (!p || !p->material) return;
-    std::memcpy(reinterpret_cast<std::uint8_t *>(p->material->colors) + 4 * index, c, 4);
-    p->material->flags &= ~4u;
-}
-void Paint(NwLytPane *pane, const Colour &top, const Colour &bottom) {
-    auto *box = reinterpret_cast<NwLytTextBox *>(pane);
-    if (!box) return;
-    std::memcpy(&box->top_color, top, 4);
-    std::memcpy(&box->bottom_color, bottom, 4);
-    box->dirty |= 1u;
+void Clip(NwLytPicture *p, float x, float y, float w, float h, float u, float v, float du, float dv) {
+    editor::Clip(p, float(layout::MapW), float(layout::MapH), x, y, w, h, u, v, du, dv);
 }
 float Ease(float t) { t = 1 - t; return 1 - t * t * t; }
 } // namespace
@@ -111,25 +100,6 @@ void Board::Show(bool shown) {
     frame_ = frame_ && frame_ < Slide ? Slide - frame_ : 0; // 途中で反転したら、進んだ分だけ戻る
     shown_ = shown;
     if (!shown) dialog_.Dismiss();
-}
-void Board::Text(const char *name, const char *text) {
-    auto *box = reinterpret_cast<NwLytTextBox *>(main_.Find(name));
-    if (!box) return;
-    char16_t wide[8];
-    const auto n = core::ToUtf16(text, wide, std::size(wide)).written;
-    CALL(nwlyt_TextBox_SetString)(box, reinterpret_cast<const std::uint16_t *>(wide), 0, unsigned(n));
-}
-void Board::Clip(NwLytPicture *p, float x, float y, float w, float h, float u, float v, float du, float dv) {
-    const float l = std::max(x, 0.0f), t = std::max(y, 0.0f), r = std::min(x + w, float(layout::MapW)), b = std::min(y + h, float(layout::MapH));
-    const bool whole = l == x && t == y && r == x + w && b == y + h, turned = p->pane.rotate[2] != 0;
-    const bool shown = r > l && b > t && (whole || !turned); // 回した絵は切れないので、全部入る時だけ出す
-    lyt::SetVisible(&p->pane, shown);
-    if (!shown) return;
-    const float u0 = u + du * (l - x) / w, u1 = u + du * (r - x) / w, v0 = v + dv * (t - y) / h, v1 = v + dv * (b - y) / h;
-    const float uv[4][2] = {{u0, v0}, {u1, v0}, {u0, v1}, {u1, v1}};
-    lyt::SetUv(p, 0, uv);
-    lyt::SetSize(&p->pane, r - l, b - t);
-    lyt::SetPosition(&p->pane, float(layout::MapX) + (l + r) / 2 - MapCentreX, MapCentreY - float(layout::MapY) - (t + b) / 2);
 }
 void Board::Upload() {
     auto *to = Pixels(assets_->cells);
@@ -238,44 +208,14 @@ void Board::Press(Part part, bool on) {
     auto *group = main_.Find(button.name);
     const bool key = part == Part::Smaller || part == Part::Larger;
     lyt::SetPosition(group, group->translate[0], rest_[unsigned(part)] - (on ? key ? 1.0f : 2.0f : 0.0f));
-    char name[12];
-    if (key) {
-        std::snprintf(name, sizeof(name), "%sb", button.name);
-        lyt::SetTexture(Picture(name), arc_, on ? "KtpQweKey00on.bclim" : "KtpQweKey00.bclim");
-        return;
-    }
-    const Colour low[] = {{55, 0, 35, 0}, {255, 70, 25, 0}}, high[] = {{115, 75, 75, 255}, {255, 150, 55, 255}};
-    for (int i = 0; i < 9; ++i) {
-        std::snprintf(name, sizeof(name), "%sb%d%d", button.name, i / 3, i % 3);
-        Paint(Picture(name), 0, low[on]);
-        Paint(Picture(name), 1, high[on]);
-    }
+    if (key) editor::Key(main_, arc_, button.name, on);
+    else editor::Dark(main_, button.name, on ? editor::Slab::Held : editor::Slab::Plain);
 }
-// ゲームの共通のボタンの色と動き。look: 0 = ふだん（水色）、1 = 選ばれている（橙）、2 = 押せない。
 void Board::Common(Part part, unsigned look, bool on) {
-    static constexpr struct { Colour low, high, shade, top, bottom; } Looks[] = {
-        {{0, 200, 195, 0}, {235, 255, 255, 255}, {215, 255, 255, 255}, {105, 45, 20, 255}, {35, 10, 0, 255}},
-        {{255, 165, 40, 0}, {255, 245, 205, 255}, {255, 233, 170, 255}, {198, 95, 0, 255}, {208, 35, 0, 255}},
-        {{103, 170, 185, 0}, {103, 170, 185, 255}, {215, 255, 255, 0}, {15, 115, 115, 255}, {15, 115, 115, 255}},
-    };
-    const char *base = layout::Buttons[unsigned(part)].name;
-    auto *group = main_.Find(base);
+    const char *name = layout::Buttons[unsigned(part)].name;
+    auto *group = main_.Find(name);
     lyt::SetPosition(group, group->translate[0], rest_[unsigned(part)] - (on ? 2.0f : 0.0f));
-    char name[12];
-    for (const bool right : {false, true}) {
-        std::snprintf(name, sizeof(name), "%sb%c", base, right ? 'R' : 'L');
-        auto *picture = Picture(name);
-        Paint(picture, 0, Looks[look].low);
-        Paint(picture, 1, Looks[look].high);
-        // 押すと、つやの向きが半回転する
-        const float from = right ? 80.0f / 128 : 0, to = from + 48.0f / 128, u0 = on ? 1 - from : from, u1 = on ? 1 - to : to, v0 = on ? 1.0f : 0.0f, v1 = 1 - v0;
-        const float uv[4][2] = {{u0, v0}, {u1, v0}, {u0, v1}, {u1, v1}};
-        lyt::SetUv(picture, 0, uv);
-    }
-    std::snprintf(name, sizeof(name), "%sS", base);
-    Paint(main_.Find(name), Looks[look].shade, Looks[look].shade);
-    std::snprintf(name, sizeof(name), "%sT", base);
-    Paint(main_.Find(name), Looks[look].top, Looks[look].bottom);
+    editor::Common(main_, name, look, on);
 }
 void Board::ApplyTools() {
     const auto &now = view_, &was = applied_;
@@ -297,7 +237,7 @@ void Board::ApplyTools() {
     const auto number = [&](const char *name, const char *format, int value, int before) {
         if (!all && value == before) return;
         std::snprintf(text, sizeof(text), format, value);
-        Text(name, text);
+        editor::Text(main_, name, text);
     };
     number("zmT", "×%d", now.pixels / 2, was.pixels / 2);
     number("szT", "%d", now.size, was.size);

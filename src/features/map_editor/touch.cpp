@@ -3,7 +3,6 @@
 namespace gohan::features::map_editor {
 using rules::Cell;
 using rules::Mode;
-using rules::View;
 
 void Touch::Reset() { *this = Touch{}; }
 
@@ -15,10 +14,10 @@ void Touch::Release() {
     progress_ = -1.0f;
 }
 
-// マスを 1 つ通った（盤面の番号）。直前と同じマスは飛ばす。盤面の外は −1 として覚える。
+// マスを 1 つ通った（見える所の左上からの番号）。直前と同じマスは飛ばす。地図の外は −1 として覚える。
 void Touch::Visit(const Input &in, int cx, int cy, World &w) {
-    const bool inside = cx >= 0 && cy >= 0 && cx < View && cy < View;
-    const Cell t = inside ? Cell{in.vx + cx, in.vy + cy} : Cell{-1, -1};
+    const bool inside = cx >= 0 && cy >= 0 && cx < in.view.cols && cy < in.view.rows;
+    const Cell t = inside ? Cell{in.view.left + cx, in.view.top + cy} : Cell{-1, -1};
     if (t == last_) return;
     last_ = t;
     if (!inside) return;
@@ -28,8 +27,8 @@ void Touch::Visit(const Input &in, int cx, int cy, World &w) {
 // 直前の点 → 今の点の線がまたぐマスを、通る順に全部。
 void Touch::TraceTo(const Input &in, World &w) {
     float ax, ay, bx, by;
-    rules::TileCoord(in.origin, last_px_, last_py_, ax, ay);
-    rules::TileCoord(in.origin, in.px, in.py, bx, by);
+    rules::TileCoord(in.view, last_px_, last_py_, ax, ay);
+    rules::TileCoord(in.view, in.px, in.py, bx, by);
     Cell cells[rules::TraceSteps + 1];
     const unsigned n = rules::Trace(ax, ay, bx, by, cells, rules::TraceSteps + 1);
     for (unsigned i = 0; i < n; ++i) Visit(in, cells[i].x, cells[i].y, w);
@@ -45,16 +44,12 @@ bool Touch::ShownSelection(rules::Rect &r) const {
     r = selection_;
     return selected_;
 }
-Touch::Look Touch::ItemLook(int x, int y) const {
-    if (!Selected(x, y)) return Look::Plain;
-    return drop_frames_ <= rules::PulseEnd ? Look::Dropped : Look::Selected;
-}
 // 枠: 引いている間は吸着した 2 点と印。離した後は選んだ四角（運んでいる間は行き先のずれだけ動く）。
-bool Touch::Frame(int vx, int vy, Cell &a, Cell &b, bool &markers) const {
+bool Touch::Frame(const rules::View &view, Cell &a, Cell &b, bool &markers) const {
     if (kind_ == Kind::SelDrag) { a = grid0_; b = grid1_; markers = true; return true; }
     if (!selected_) return false;
     int ox = 0, oy = 0;
-    if (carry_ != Carry::None) CarryOffset(vx, vy, ox, oy);
+    if (carry_ != Carry::None) CarryOffset(view, ox, oy);
     a = {selection_.x0 + ox, selection_.y0 + oy};
     b = {selection_.x1 + 1 + ox, selection_.y1 + 1 + oy};
     markers = false;
@@ -73,28 +68,24 @@ unsigned Touch::Capture(World &w) {
         }
     return unsigned(carried_.size());
 }
-void Touch::StartCarry(Carry mode, int vx, int vy, int px, int py, World &w) {
+void Touch::StartCarry(Carry mode, const rules::View &view, int px, int py, World &w) {
     carry_ = mode;
-    carry_vx_ = vx; carry_vy_ = vy;
+    carry_from_ = CarryBase(view);
+    held_ = {};
     press_x_ = px; press_y_ = py;
-    base_x_ = base_y_ = pix_x_ = pix_y_ = 0.0f;
     snap_x_ = snap_y_ = sound_x_ = sound_y_ = 0;
-    carry_frames_ = 0;
-    drop_frames_ = ~0u;
     w.Sound(sound::PickUp);
 }
-// 持ち上げる。基準 = 今の指の位置と今の盤面。
-bool Touch::Lift(Carry mode, int vx, int vy, int px, int py, World &w) {
+// 持ち上げる。基準 = 今の指の位置と、今の見える所。
+bool Touch::Lift(Carry mode, const rules::View &view, int px, int py, World &w) {
     if (!Capture(w)) return false;
     w.HideName();
-    StartCarry(mode, vx, vy, px, py, w);
+    StartCarry(mode, view, px, py, w);
     return true;
 }
-void Touch::MoveCarry(int px, int py) {
-    pix_x_ = base_x_ + float(px) - float(press_x_);
-    pix_y_ = base_y_ + float(py) - float(press_y_);
-    snap_x_ = rules::SnapAxis(pix_x_, snap_x_);
-    snap_y_ = rules::SnapAxis(pix_y_, snap_y_);
+void Touch::MoveCarry(const rules::View &view, int px, int py) {
+    snap_x_ = rules::SnapAxis(float(px - press_x_), view.tile, snap_x_);
+    snap_y_ = rules::SnapAxis(float(py - press_y_), view.tile, snap_y_);
 }
 // 置けるか: 行き先が全部村の中（物があれば上書きするので、ほかに置けない場所は無い）。
 bool Touch::Placeable(int ox, int oy, World &w) const {
@@ -108,14 +99,13 @@ bool Touch::Placeable(int ox, int oy, World &w) const {
 float Touch::CarryWorldX(int ox) const {
     return carried_.empty() ? 0.0f : (float(carried_[0].x + ox) + 0.5f) * rules::WorldTile;
 }
-void Touch::Commit(int vx, int vy, World &w) {
+void Touch::Commit(const rules::View &view, World &w) {
     int ox, oy;
-    CarryOffset(vx, vy, ox, oy);
+    CarryOffset(view, ox, oy);
     const bool move = Moving();
     carry_ = Carry::None;
     if (!Placeable(ox, oy, w)) { w.Sound(sound::Invalid); return; } // 置けないので元へ戻す
     w.Sound(sound::Put);
-    drop_frames_ = 0;
     if (!ox && !oy) return; // 元の場所（移動なら何もしない・複製なら同じ物を上書きするだけ）
     if (move) for (const auto &c : carried_) w.Erase(c.x, c.y);
     for (const auto &c : carried_) {
@@ -145,11 +135,12 @@ void Touch::CancelCarry() {
 
 // ---- 範囲選択のタッチ ----
 void Touch::SelectPress(const Input &in, bool inside, Cell t, World &w) {
-    if (carry_ == Carry::CopyArmed || carry_ == Carry::MoveArmed) {
-        if (inside) { // 次のタッチで写し（移動なら元の物）を動かす。今までの動きを基準に足す
+    if (Armed()) {
+        if (inside) { // 次のタッチで写し（移動なら元の物）を動かす。待っている間に動いた分は、そのまま残す
+            held_ = {in.view.at.x - carry_from_.x, in.view.at.y - carry_from_.y};
             carry_ = carry_ == Carry::CopyArmed ? Carry::Copy : Carry::Move;
             press_x_ = in.px; press_y_ = in.py;
-            base_x_ = pix_x_; base_y_ = pix_y_;
+            carry_from_ = CarryBase(in.view);
             kind_ = Kind::CarryDrag;
         } else {
             CancelCarry();
@@ -158,7 +149,7 @@ void Touch::SelectPress(const Input &in, bool inside, Cell t, World &w) {
         }
         return;
     }
-    if (!inside) { // 盤面の外: 名前を隠して選択を解く
+    if (!inside) { // 地図の外: 名前を隠して選択を解く
         w.HideName();
         CancelSelection(w);
         kind_ = Kind::Ignore;
@@ -167,7 +158,7 @@ void Touch::SelectPress(const Input &in, bool inside, Cell t, World &w) {
     sel_start_ = t;
     if (Selected(t.x, t.y)) { kind_ = Kind::SelPendIn; return; } // 範囲の中: 離せば一覧、長押し・動かすと持ち上げ
     CancelSelection(w); // 範囲の外を押した = 前の選択を解く
-    grid0_ = grid1_ = rules::GridAt(in.origin, in.vx, in.vy, in.px, in.py);
+    grid0_ = grid1_ = rules::GridAt(in.view, in.px, in.py);
     kind_ = Kind::SelPendOut;
 }
 void Touch::SelectMove(const Input &in, World &w) {
@@ -175,23 +166,23 @@ void Touch::SelectMove(const Input &in, World &w) {
     case Kind::SelPendIn: { // 24 画素動いたら持ち上げる（基準は押した点）
         const float dx = float(in.px - start_x_), dy = float(in.py - start_y_);
         if (dx * dx + dy * dy >= rules::HoldSlop * rules::HoldSlop) {
-            if (Lift(Carry::Move, in.vx, in.vy, start_x_, start_y_, w)) { kind_ = Kind::CarryDrag; MoveCarry(in.px, in.py); }
+            if (Lift(Carry::Move, in.view, start_x_, start_y_, w)) { kind_ = Kind::CarryDrag; MoveCarry(in.view, in.px, in.py); }
             else kind_ = Kind::Ignore;
         }
         break;
     }
     case Kind::SelPendOut: {
         Cell t;
-        if (!rules::TouchTile(in.origin, in.vx, in.vy, in.px, in.py, t) || !(t == sel_start_)) {
+        if (!rules::TouchTile(in.view, in.px, in.py, t) || !(t == sel_start_)) {
             w.HideName(); // マスを出たら範囲を引く
             kind_ = Kind::SelDrag;
             w.Sound(sound::RangeStart);
-            step_ = grid1_ = rules::GridAt(in.origin, in.vx, in.vy, in.px, in.py);
+            step_ = grid1_ = rules::GridAt(in.view, in.px, in.py);
         }
         break;
     }
-    case Kind::SelDrag: grid1_ = rules::GridAt(in.origin, in.vx, in.vy, in.px, in.py); break;
-    case Kind::CarryDrag: MoveCarry(in.px, in.py); break;
+    case Kind::SelDrag: grid1_ = rules::GridAt(in.view, in.px, in.py); break;
+    case Kind::CarryDrag: MoveCarry(in.view, in.px, in.py); break;
     default: break;
     }
 }
@@ -204,7 +195,6 @@ void Touch::SelectRelease(const Input &in, World &w) {
     case Kind::SelPendOut: // 範囲の外のタップ: そのマスだけを選ぶ（物なら名前も）
         selected_ = true; masked_ = false;
         selection_ = {sel_start_.x, sel_start_.y, sel_start_.x, sel_start_.y};
-        drop_frames_ = ~0u;
         w.Sound(sound::SelectOn);
         w.ShowName(sel_start_.x, sel_start_.y);
         break;
@@ -213,33 +203,30 @@ void Touch::SelectRelease(const Input &in, World &w) {
         if (!rules::RectFromGrid(grid0_, grid1_, r)) { ClearSelection(); break; }
         selected_ = true; masked_ = false;
         selection_ = r;
-        drop_frames_ = ~0u;
         w.Sound(sound::SelectOn);
         break;
     }
-    case Kind::CarryDrag: Commit(in.vx, in.vy, w); break;
+    case Kind::CarryDrag: Commit(in.view, w); break;
     default: break;
     }
 }
-// 毎フレーム（範囲選択の間）: 範囲の中の長押しで持ち上げる・引いている間の音・行き先が変わった音・置いた直後の拍。
+// 毎フレーム（範囲選択の間）: 範囲の中の長押しで持ち上げる・引いている間の音・行き先が変わった音。
 void Touch::SelectFrame(const Input &in, World &w) {
     if (kind_ == Kind::SelPendIn && down_ && ++hold_frames_ >= rules::LiftFrames)
-        kind_ = Lift(Carry::Move, in.vx, in.vy, last_px_, last_py_, w) ? Kind::CarryDrag : Kind::Ignore;
+        kind_ = Lift(Carry::Move, in.view, last_px_, last_py_, w) ? Kind::CarryDrag : Kind::Ignore;
     if (kind_ == Kind::SelDrag && !(grid1_ == step_)) { // 終点が格子線 1 本動いた
         step_ = grid1_;
         w.PitchedSound(sound::RangeStep, float(grid1_.x) * rules::WorldTile);
     }
     if (carry_ != Carry::None) {
-        ++carry_frames_;
         int ox, oy;
-        CarryOffset(in.vx, in.vy, ox, oy);
+        CarryOffset(in.view, ox, oy);
         if (ox != sound_x_ || oy != sound_y_) {
             sound_x_ = ox; sound_y_ = oy;
             if (Placeable(ox, oy, w)) w.PitchedSound(sound::CarryStep, CarryWorldX(ox));
             else w.Sound(sound::Invalid);
         }
     }
-    if (drop_frames_ <= rules::PulseEnd) ++drop_frames_;
 }
 
 void Touch::Sample(const Input &in, World &w) {
@@ -268,7 +255,7 @@ void Touch::Sample(const Input &in, World &w) {
         hold_frames_ = 0;
         w.BeginStroke();
         Cell t;
-        const bool inside = rules::TouchTile(in.origin, in.vx, in.vy, in.px, in.py, t);
+        const bool inside = rules::TouchTile(in.view, in.px, in.py, t);
         last_ = inside ? t : Cell{-1, -1};
         finger_ = last_; finger_valid_ = inside;
         if (in.mode == Mode::Select) SelectPress(in, inside, t, w);
@@ -304,14 +291,14 @@ void Touch::Sample(const Input &in, World &w) {
         break;
     case Kind::Pick: { // 名前は指に付いていき、指の下のマスの名前になる
         Cell t;
-        if (rules::TouchTile(in.origin, in.vx, in.vy, in.px, in.py, t)) w.ShowNameAtPoint(t.x, t.y, in.px, in.py);
+        if (rules::TouchTile(in.view, in.px, in.py, t)) w.ShowNameAtPoint(t.x, t.y, in.px, in.py);
         else w.HideName();
         break;
     }
     case Kind::Hold: {
         // 長押しのマスを出たら配置に切り替え、なぞった先に置く（長押しのマス自体は物があるので置かない）。
         Cell t;
-        if (!rules::TouchTile(in.origin, in.vx, in.vy, in.px, in.py, t) || !(t == hold_)) {
+        if (!rules::TouchTile(in.view, in.px, in.py, t) || !(t == hold_)) {
             progress_ = -1.0f;
             kind_ = Kind::Paint;
             last_ = hold_;
@@ -328,7 +315,7 @@ void Touch::Sample(const Input &in, World &w) {
     }
     last_px_ = in.px; last_py_ = in.py;
     Cell f;
-    finger_valid_ = rules::TouchTile(in.origin, in.vx, in.vy, in.px, in.py, f);
+    finger_valid_ = rules::TouchTile(in.view, in.px, in.py, f);
     finger_ = finger_valid_ ? f : Cell{-1, -1};
     // 配置モードの名前は指に付いて動き、指の下のマスの名前にする。物が無ければ隠す。
     if (in.mode == Mode::Place) {
@@ -338,24 +325,9 @@ void Touch::Sample(const Input &in, World &w) {
 
 void Touch::Step(const Input &in, World &w) {
     list_busy_ = w.ListBusy();
-    // 前のフレームでモード一覧へ渡した指の後始末（押したことを 1 フレーム以上渡してから離す）。
-    if (list_held_) list_shown_down_ = true;
-    if (list_up_next_) { list_held_ = false; list_up_next_ = false; }
-    if (list_stroke_) {
-        if (in.down) { list_x_ = in.px; list_y_ = in.py; }
-        else {
-            list_stroke_ = false;
-            if (list_shown_down_) list_held_ = false; else list_up_next_ = true;
-        }
-    } else if (in.down && !in.busy && !down_ && !list_busy_ && !wait_up_ && in.list) { // 旧版との差: 範囲の一覧が使った指は離すまで渡さない（旧版は閉じ終わった時にモード一覧の押下になった）
-        list_stroke_ = list_held_ = true;
-        list_shown_down_ = list_up_next_ = false;
-        list_x_ = in.px; list_y_ = in.py;
-    } else {
-        Input sample = in;
-        sample.down = in.down && !in.busy; // 出入りの途中は受け付けない
-        Sample(sample, w);
-    }
+    Input sample = in;
+    sample.down = in.down && !in.busy;
+    Sample(sample, w);
     if (in.mode == Mode::Select) SelectFrame(in, w);
     if (kind_ != Kind::Hold || !down_) return;
     ++hold_frames_;
@@ -370,13 +342,13 @@ void Touch::Step(const Input &in, World &w) {
     }
 }
 
-void Touch::Center(Mode mode, int vx, int vy, int side, bool pressed, bool held, World &w) {
+void Touch::Center(Mode mode, const rules::View &view, int side, bool pressed, bool held, World &w) {
     list_busy_ = w.ListBusy();
     const bool shown = CenterShown();
-    const auto r = rules::CenterRange(vx, vy, rules::RangeSide(side, mode));
-    // 「複製」「移動」で浮かべて待っている間の A = 今の盤面の分だけずらして置く（スライドパッドで動かしてから A）。
-    if (pressed && (carry_ == Carry::CopyArmed || carry_ == Carry::MoveArmed) && !down_ && !list_busy_) {
-        Commit(vx, vy, w);
+    const auto r = rules::CenterRange(view.at, rules::RangeSide(side, mode));
+    // 「複製」「移動」で浮かべて待っている間の A = 動かした分だけずらして置く（スライドパッドで動かしてから A）。
+    if (pressed && Armed() && !down_ && !list_busy_) {
+        Commit(view, w);
         return;
     }
     if (pressed && shown) {
@@ -392,7 +364,6 @@ void Touch::Center(Mode mode, int vx, int vy, int side, bool pressed, bool held,
             w.HideName();
             selected_ = true; masked_ = false;
             selection_ = r;
-            drop_frames_ = ~0u;
             w.Sound(sound::SelectOn);
             anchor_ = r;
             a_selecting_ = true;
@@ -406,9 +377,9 @@ void Touch::Center(Mode mode, int vx, int vy, int side, bool pressed, bool held,
     }
     if (!a_selecting_) return;
     if (!held || mode != Mode::Select || !shown || !selected_) {
-        // A を離した: 選んだ範囲の一覧を出す（タッチで範囲の中をタップした時と同じ一覧。基準は盤面の真ん中）。
+        // A を離した: 選んだ範囲の一覧を出す（タッチで範囲の中をタップした時と同じ一覧。基準は真ん中のマス）。
         if (!held && mode == Mode::Select && shown && selected_) {
-            w.OpenList(vx + View / 2, vy + View / 2);
+            w.OpenList(view.at.x, view.at.y);
             list_busy_ = w.ListBusy();
         }
         a_selecting_ = false;
@@ -429,10 +400,10 @@ void Touch::LeaveSelect(World &w) {
     ClearSelection();
 }
 
-void Touch::RunListAction(int row, int vx, int vy, World &w) {
+void Touch::RunListAction(int row, const rules::View &view, World &w) {
     switch (row) {
     case 0: // 複製: 写しが浮かび、次のタッチで動かして離した所に置く（A でも置ける）
-        if (Capture(w)) StartCarry(Carry::CopyArmed, vx, vy, 0, 0, w);
+        if (Capture(w)) StartCarry(Carry::CopyArmed, view, 0, 0, w);
         break;
     case 1: // 削除: 選択のマスを全部消す
         for (int y = selection_.y0; y <= selection_.y1; ++y)
@@ -444,7 +415,7 @@ void Touch::RunListAction(int row, int vx, int vy, World &w) {
             for (int x = selection_.x0; x <= selection_.x1; ++x) if (Selected(x, y)) w.Place(x, y);
         break;
     case 3: // 移動: 浮かべて、次のタッチで動かして離した所へ（元は消える）
-        if (Capture(w)) StartCarry(Carry::MoveArmed, vx, vy, 0, 0, w);
+        if (Capture(w)) StartCarry(Carry::MoveArmed, view, 0, 0, w);
         break;
     default: // やめる
         break;

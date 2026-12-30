@@ -1,6 +1,7 @@
 #pragma once
 #include "game/generated/api.hpp"
 #include "game/patch_set.hpp"
+#include <array>
 
 namespace gohan::game::items {
 inline constexpr std::uint16_t EmptyPocketItem = 0x7FFE; // 空の枠を表す番号。入れる物には使えない
@@ -20,6 +21,7 @@ void RefreshPocket(const PocketAccess &);
 bool WirePocket();
 void ShutdownPocket();
 Result AddPocket(std::uint16_t id, int *slot = nullptr);
+bool ReadPocket(std::array<std::uint32_t, 16> &out); // 今のプレイヤーの持ち物。空きは EmptyPocketItem
 bool WireHidden();
 void ShutdownHidden();
 Result SetHidden(HiddenMode mode);

@@ -71,7 +71,11 @@ $(OBJDIR)/src/game/terrain_assets.o $(OBJDIR)/src/game/terrain_board.o: $(GEN)/t
 $(GEN)/grass_layout.hpp: tools/gohan_tools/codegen/grass_layout.py tools/gohan_tools/codegen/terrain_layout.py
 	$(PYTHON) $< --out $@
 $(OBJDIR)/src/game/grass_assets.o $(OBJDIR)/src/game/grass_board.o $(OBJDIR)/src/features/grass/editor.o: $(GEN)/grass_layout.hpp
-$(OBJDIR)/src/game/grass_assets.o: $(GEN)/terrain_layout.hpp
+$(OBJDIR)/src/game/terrain_acres.o: $(GEN)/terrain_layout.hpp
+# マップエディターの下画面のレイアウト。
+$(GEN)/map_layout.hpp: tools/gohan_tools/codegen/map_layout.py tools/gohan_tools/codegen/grass_layout.py tools/gohan_tools/codegen/terrain_layout.py
+	$(PYTHON) $< --out $@
+$(OBJDIR)/src/game/map_assets.o $(OBJDIR)/src/game/map_board.o $(OBJDIR)/src/features/map_editor/map_editor.o: $(GEN)/map_layout.hpp
 # モデルを選ぶカタログに重ねる物のレイアウト。
 $(GEN)/turn_layout.hpp: tools/gohan_tools/codegen/turn_layout.py tools/gohan_tools/codegen/terrain_layout.py
 	$(PYTHON) $< --out $@
