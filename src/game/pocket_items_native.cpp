@@ -5,6 +5,7 @@
 #include "game/lyt/icon_cache.hpp"
 #include "game/memory.hpp"
 #include "game/pocket_screen.hpp"
+#include <cstring>
 
 namespace gohan::game::items {
 namespace {
@@ -42,6 +43,13 @@ bool WirePocket() {
     return pocketReady;
 }
 void ShutdownPocket() { pocketReady = false; }
+bool ReadPocket(std::array<std::uint32_t, 16> &out) {
+    const auto *player = pocketReady ? Player() : nullptr;
+    if (!player) return false;
+    static_assert(sizeof(player->pocket) == sizeof(out));
+    std::memcpy(out.data(), player->pocket, sizeof(out));
+    return true;
+}
 Result AddPocket(std::uint16_t id, int *slot) { return pocketReady ? AddPocket(access, id, mode, slot) : Result::Unsupported; }
 bool WireHidden() {
     if (!VerifyNative(iconCheck)) return false;

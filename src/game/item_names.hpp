@@ -44,6 +44,7 @@ class Names {
     std::size_t HiddenCount() const { return hidden_.Count(); }
     const HiddenEntry *HiddenAt(std::size_t index) const { return hidden_.At(index); }
     const HiddenEntry *CustomName(std::uint16_t id) const;
+    const HiddenEntry *Hidden(std::uint16_t id) const { return hiddenReady_.Get() ? hidden_.Find(id) : nullptr; } // 「ボツアイテム表示」の設定に関係なく引く
     void SetCustom(bool on);
     bool Custom() const { return custom_.Get(); }
     bool Settled() const { return hiddenStarted_ && normalStarted_ && hiddenLoad_.GetState() == core::files::AsyncLoad::State::Empty && normalLoad_.GetState() == core::files::AsyncLoad::State::Empty; }
