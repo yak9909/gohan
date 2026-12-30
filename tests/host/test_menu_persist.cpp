@@ -851,6 +851,29 @@ void QuietToggleFixedForThisRunOnly() {
     assert(saved.count == 0);
 }
 
+// 製品の項目: ON で固定したトグルは、どれも次の起動で ON に戻る。起動の間だけの物を残さない。
+void ProductTogglesSurviveRestart() {
+    unsigned checked = 0;
+    for (u16 i = 0; i < kMenuItemCount; ++i) {
+        const ItemDef &d = kMenuItems[i];
+        if (d.control != Control::Toggle || (d.behavior != Behavior::State && d.behavior != Behavior::Hold)) continue;
+        Engine before(kMenuItems, kMenuItemCount), after(kMenuItems, kMenuItemCount);
+        before.SetDevVisible(true);
+        after.SetDevVisible(true);
+        assert(before.SetValue(i, 1) && before.SetFixed(i, true, 1000));
+        persist::Saved saved, decoded;
+        before.Capture(saved);
+        Buffer buffer(core::limits::PersistBytes);
+        const std::size_t size = persist::Encode(saved, kMenuItems, kMenuItemCount, buffer.data(), buffer.size());
+        assert(persist::Decode(buffer.data(), size, kMenuItems, kMenuItemCount, after.PersistRules(), decoded));
+        after.Restore(decoded);
+        if (after.Applied(i) != 1 || !after.State(i).fixed) std::printf("次の起動で戻らない: %s\n", d.key);
+        assert(after.Applied(i) == 1 && after.State(i).fixed);
+        ++checked;
+    }
+    assert(checked > 30);
+}
+
 // 値のトグルを固定して保存し、読み直すと固定のまま戻る。効果は呼ばない。固定を外して保存すると、次は既定。
 void ValueToggleFixedRoundTrip() {
     ItemDef defs[2] = {ValueToggleDef("vt.lamp", 0, true), ValueToggleDef("vt.quiet", 0, false)};
@@ -982,6 +1005,7 @@ void KeyItemsRoundTripWithoutFixing() {
 
 int main() {
     RoundTrip();
+    ProductTogglesSurviveRestart();
     UnfixedGameValueIsNotWritten();
     BrokenInputs();
     TruncatedInputs();

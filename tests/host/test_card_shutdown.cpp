@@ -189,6 +189,8 @@ void WireFailure() {
     const auto &feature = features::passport::Feature();
     Reset(); routeReady = false;
     assert(!feature.Wire() && wires == 1 && stops == 0 && !installed);
+    // 次の起動の戻しが待ち続けないよう、使えないと答える。
+    assert(features::passport::Bindings()[0].patch.set(true) == menu::Result::Unsupported && !requested);
     feature.Shutdown(); assert(stops == 0);
     Reset(); Fill(std::make_index_sequence<core::limits::FrameSteps>{});
     assert(!feature.Wire() && wires == 1 && stops == 1 && !installed);

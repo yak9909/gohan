@@ -11,25 +11,32 @@
 namespace gohan::features::pretendo {
 namespace {
 using game::pretendo::Fix;
-core::Signal island_off, friends_off, chat_off, guard_off, changed;
+core::Signal connect_off, island_off, friends_off, chat_off, guard_off, changed;
 void Failed(menu::Result why) {
     menu::Notice notice;
     menu::NoticeFailed(notice, "Pretendo", why);
     menu::PostNotice(notice);
 }
-menu::Result Set(bool on) { return menu::FromGame(game::pretendo::Set(on)); }
 // 値は起動の途中やメニューのスレッドからも来る。ゲームの命令は、フレームの処理で書き換える。
 template <core::Signal &Off> void Keep(menu::s32 on) { Off.Set(!on); changed.Set(); }
 void Step() {
     if (changed.Take()) {
-        const unsigned fixes = (island_off.Get() ? 0 : Fix::IslandRoom) | (friends_off.Get() ? 0 : Fix::FriendRoom) |
-                               (chat_off.Get() ? 0 : Fix::PrivateChat) | (guard_off.Get() ? 0 : Fix::PostGuard);
-        if (const auto result = game::pretendo::Keep(fixes); result != game::Result::Ok) Failed(menu::FromGame(result));
+        const auto wanted = [](const core::Signal &off, Fix fix) { return off.Get() ? 0u : unsigned(fix); };
+        const unsigned fixes = wanted(island_off, Fix::IslandRoom) | wanted(friends_off, Fix::FriendRoom) |
+                               wanted(chat_off, Fix::PrivateChat) | wanted(guard_off, Fix::PostGuard);
+        auto result = game::pretendo::Keep(fixes);
+        // 直しを入れられない時は、つながない。OFF は、直しの結果に関わらず必ず試す。
+        if (const bool on = !connect_off.Get(); on != game::pretendo::IsOn() && (!on || result == game::Result::Ok)) {
+            const auto connected = game::pretendo::Set(on);
+            if (result == game::Result::Ok) result = connected;
+        }
+        if (result != game::Result::Ok) Failed(menu::FromGame(result));
     }
     if (game::pretendo::TakeBlocked()) menu::PostText("通信", "ゲームを壊す掲示板の書き込みを防ぎました", true);
 }
 bool Wire() {
-    game::pretendo::Wire(); // 使えない版では、項目が「使えない」と答える
+    game::pretendo::Wire(); // 使えない版では、最初のフレームで「使えない」と知らせる
+    changed.Set(); // 既定の値は届かないので、最初のフレームで今の値（初めは全部 ON）を入れる
     const auto added = core::frame::Global().Add(Step, 59).result;
     if (added == core::frame::Result::Queued || added == core::frame::Result::Unchanged) return true;
     game::PausedGame pause;
@@ -43,7 +50,7 @@ void Shutdown() {
 }
 const core::Feature feature{"pretendo", Wire, Shutdown, core::ShutdownStage::GameHooks};
 const menu::Bound bindings[] = {
-    GOHAN_ITEM(menu::MenuId::GamePretendoConnect, menu::Patch{.set = Set, .is_active = game::pretendo::IsOn}),
+    GOHAN_ITEM(menu::MenuId::GamePretendoConnect, menu::SettingValue{.applied = Keep<connect_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoGuard, menu::SettingValue{.applied = Keep<guard_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoIsland, menu::SettingValue{.applied = Keep<island_off>}),
     GOHAN_ITEM(menu::MenuId::GamePretendoFriends, menu::SettingValue{.applied = Keep<friends_off>}),

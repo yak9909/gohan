@@ -15,6 +15,7 @@ namespace gohan::features::passport {
 namespace {
 core::Signal stopping;
 core::Signal drained, wired, exiting;
+core::Signal unusable; // 導入できなかった。待っても使えるようにならない
 core::SpinMutex lifecycle;
 void RequestStop() {
     if (stopping.RaiseOnce()) game::card::EditRequestStop();
@@ -55,7 +56,8 @@ bool Wire() {
     if (exiting.Get() || !lifecycle.TryLock()) return false;
     if (wired.Get()) { lifecycle.Unlock(); return true; }
     stopping.Set(false); drained.Set(false);
-    if (!game::card::EditWire()) { lifecycle.Unlock(); return false; }
+    unusable.Set(false);
+    if (!game::card::EditWire()) { unusable.Set(); lifecycle.Unlock(); return false; }
     if (exiting.Get()) {
         RequestStop();
         game::card::FinishStopped(game::card::EditShutdown);
@@ -64,6 +66,7 @@ bool Wire() {
     // 貸し出しの処理（110）の後で下画面の状態を見る。
     const auto added = core::frame::Global().Add(Step, 120).result;
     if (added != core::frame::Result::Queued && added != core::frame::Result::Unchanged) {
+        unusable.Set();
         RequestStop();
         game::card::FinishStopped(game::card::EditShutdown);
         lifecycle.Unlock(); return false;
@@ -81,6 +84,8 @@ void Shutdown() {
     Finalize();
 }
 menu::Result SetEnabled(bool enabled) {
+    // 起動時の戻しは NotReady の間ずっと待つので、使えない時は使えないと答える。
+    if (unusable.Get()) return menu::Result::Unsupported;
     if (!wired.Get() || stopping.Get() || exiting.Get()) return menu::Result::NotReady;
     return game::card::EditSetEnabled(enabled) ? menu::Result::Ok : menu::Result::NotReady;
 }

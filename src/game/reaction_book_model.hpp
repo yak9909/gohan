@@ -117,9 +117,10 @@ constexpr std::uint16_t IconPixel(unsigned id, unsigned x, unsigned y) {
     return 0x235F;
 }
 inline void MakeIcon(std::uint16_t *pixels, unsigned id) {
+    // 純正の絵と同じく、上の行から置く。
     for (unsigned y=0;y<IconSide;++y)
         for (unsigned x=0;x<IconSide;++x)
-            pixels[Morton(x,IconSide-1-y)] = IconPixel(id,x,y);
+            pixels[Morton(x,y)] = IconPixel(id,x,y);
 }
 inline constexpr unsigned ImageBytes = IconPixels * sizeof(std::uint16_t) * Extra.size();
 // 確保済みの不変画像は再利用する。全画像を書き戻せたときだけ描画に渡せる。

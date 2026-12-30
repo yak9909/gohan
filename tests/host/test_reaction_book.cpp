@@ -132,7 +132,8 @@ int main() {
         unsigned letters=0;
         for (unsigned y=0;y<32;++y)
             for (unsigned x=0;x<32;++x) {
-                const auto pixel=icons[i][m::Morton(x,31-y)];
+                // 純正の絵と同じく、絵の上の行を先に置く。
+                const auto pixel=icons[i][m::Morton(x,y)];
                 assert(pixel==m::IconPixel(m::Extra[i],x,y));
                 letters+=pixel==0xFF8F;
             }

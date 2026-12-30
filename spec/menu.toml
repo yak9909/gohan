@@ -131,7 +131,6 @@ label = "ほかのプレイヤーに押されない"
 desc = "ほかのプレイヤーとの接触で押し出される移動を防ぎます。壁抜けとは別です。OFFで元の判定に戻ります。"
 control = "toggle"
 behavior = "state"
-persist = false
 
 [[item.item]]
 id = "player.wall"
@@ -178,7 +177,6 @@ label = "リアクション帳の拡張"
 desc = "ししょーのリアクション帳の左右の矢印から追加ページを開き、番号が付いたリアクションを選べるようにします。習得やセーブの内容は変えません。OFFで通常の帳に戻します。"
 control = "toggle"
 behavior = "state"
-persist = false
 
 [[item.item]]
 id = "player.songs"
@@ -200,7 +198,6 @@ label = "ソパカの文字を編集"
 desc = "通信中も自分のソパカの村名・名前・誕生日・夢番地・出身地・登録日をタッチして編集できます。OFFで入力を取り消します。セーブデータをバックアップしてから使用してください。"
 control = "toggle"
 behavior = "state"
-persist = false
 
 [[item.item]]
 id = "player.switch"
@@ -730,14 +727,16 @@ label = "Pretendo"
 desc = "有志のサーバーPretendoに関するチートです。"
 control = "folder"
 
+# この下は値として持つトグル。初めから ON で、固定すると OFF も次の起動に残る。
 [[item.item.item]]
 id = "game.pretendo.connect"
 label = "Pretendoに接続"
-desc = "有志のサーバーPretendoで通信できるようにします。本体の側の設定とPretendoのアカウントが別に必要です。通信を始める前にONにしてください。"
+desc = "有志のサーバーPretendoで通信できるようにします。初めからONです。本体の側の設定とPretendoのアカウントが別に必要です。変える時は、通信を始める前にしてください。OFFで固定すると、次の起動でもOFFのままです。"
 control = "toggle"
-behavior = "state"
+behavior = "value"
+source = "setting"
+default = true
 
-# 値として持つトグル。初めから ON で、固定すると OFF も次の起動に残る。
 [[item.item.item]]
 id = "game.pretendo.guard"
 label = "掲示板の攻撃を防ぐ"

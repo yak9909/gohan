@@ -45,6 +45,15 @@ def test_game_hooks_fit():
     assert used <= limit('GameHooks')
 
 
+def test_exit_stops_saving_before_features():
+    """終了で機能が自分から OFF になるより先に、新しい保存を止める。後だと、その OFF が次の起動に残る。"""
+    main = (SRC / 'main.cpp').read_text(encoding='utf-8')
+    handler = main[main.index('void OnProcessEvent('):main.index('} // namespace\n')]
+    stops = re.findall(r'gohan::([\w:]+)\(\);', handler)
+    assert stops[0] == 'features::menu_screen::RequestStopSaving'
+    assert 'features::menu_screen::StopSavingForExit' in stops
+
+
 def test_island_search_checks_before_friend_hook():
     """純正の停止関数を照合してから、その入口に観測フックを付ける。終了は逆順。"""
     main = (SRC / 'main.cpp').read_text(encoding='utf-8')

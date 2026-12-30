@@ -211,7 +211,7 @@ Wire・Shutdown から同じ登録表を呼び直すことはできません。
 `main` の最初で `Process::SetProcessEventCallback` に CTRPF の終了の合図（`Process::Event::EXIT`）を結びます。
 この合図は CTRPF が作業の管理（Scheduler）とファイルの接続を閉じる前に、CTRPF の見張りのスレッド
 （スタック 4 KiB）で呼ばれます。ここでは登録表の `ShutdownAll` を呼ばず、`menu_screen` の
-`StopSavingForExit` だけを呼びます。新しい保存の頼みを止め、動いている保存の作業を約 1 秒まで待つだけで、
+`RequestStopSaving` と、各機能の `StopForExit`、`StopSavingForExit` をこの順に呼びます。先に新しい保存の頼みを止め、動いている保存の作業を約 1 秒まで待つだけで、
 ゲームを止めず、描画にも CTRPF の排他にも触りません。そのため終了の直前の保存は、ファイルが閉じられる前に
 書き切れます。ゲームのフックの `Shutdown` を合図のスレッドで動かさないのは、`Process::Pause` の中の
 `WaitFramePaused` に上限が無く、終了の途中でコマが止まっていると合図の返答（`PLGLDR__Reply`）まで届かず、

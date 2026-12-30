@@ -212,6 +212,8 @@ def main() -> int:
     run(['tests/host/test_particle_guard.cpp'], 'test_particle_guard')
     run(['tests/host/test_field_share.cpp'], 'test_field_share')
     run(['tests/host/test_pretendo.cpp'], 'test_pretendo')
+    run(['tests/host/test_pretendo_entry.cpp', 'src/features/pretendo/pretendo.cpp', 'src/core/frame.cpp', 'src/core/format.cpp',
+         'src/menu/notice.cpp', 'build/host/gen-sample/menu_table.cpp'], 'test_pretendo_entry', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_memory_image.cpp'], 'test_memory_image')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')
@@ -386,7 +388,7 @@ def main() -> int:
     persist_exe = build_exe(['tests/host/test_menu_screen_persist.cpp', *game_menu], 'test_menu_screen_persist',
                             ('tests/host/fakes', 'src', 'build/host/gen-sample', 'build/gen'))
     for scenario in ('empty', 'broken', 'valid', 'save', 'shutdown-gate', 'shutdown-task',
-                     'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire'):
+                     'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire', 'exit-keep'):
         executions.append([str(persist_exe), scenario])
     # 描く文字がすべて字形の表にあるか（無い文字は実機で何も出ない）。
     run(['tests/host/test_menu_scenes.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen,

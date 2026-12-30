@@ -140,6 +140,7 @@ bool OpenCtrpfMenu() {
 // ほかの合図（スリープ・HOME・入れ替え）では何もしない。
 void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
+        gohan::features::menu_screen::RequestStopSaving(); // 下の停止で外れた効果を、次の起動の OFF として残さない。
         gohan::features::reactions_unlocks::StopForExit();
         gohan::features::best_friend::StopForExit();
         gohan::features::island_overlay::StopForExit();

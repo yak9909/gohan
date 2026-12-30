@@ -377,6 +377,7 @@ bool RequestToggle() { return toggle_request.TrySubmit(true); }
 // 開発版の入口（ゲームの描画スレッド、エンジンの実行の中から）。一覧を閉じた後に開く。
 void RequestDesktopForDev() { desktop.RequestOpen(); }
 
+void RequestStopSaving() { Gate().RequestStop(); }
 void StopSavingForExit() {
     if (exit_tried.Get()) return;
     Gate().RequestStop();
