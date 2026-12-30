@@ -39,6 +39,12 @@ int main() {
     assert(!stream.Accept({1, 2, Whole, 104, Prefix}) && !stream.Accept({1, 2, 0, Most + 4, Prefix}) && stream.Accept(last));
     assert(!stream.Accept({1, 0, 0, 4, Prefix}) && !stream.Accept(last)); // 短い初めの片
 
+    // オンラインの島では、先頭の人からの正しい形の片でも、全部断る。
+    assert(OnIsland(2) && !OnIsland(0) && !OnIsland(1));
+    assert(!SafeTownChunk({1, 0, 0, Most + 4, Prefix, true}) && !SafeTownChunk({1, 0, Whole - 100, 104, Prefix, true}));
+    TownStream visit;
+    assert(visit.Accept(first) && !visit.Accept({1, 0, Most, Most + 4, Prefix, true}) && visit.Accept(second));
+
     const Session sessions[] = {{100, 7}, {101, 0}, {102, 9}, {103, 9}};
     assert(FindByOwner(sessions, 7) == 0);
     assert(FindByOwner(sessions, 9) == 2); // 同じ相手の部屋が 2 つなら、先の物

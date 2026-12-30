@@ -14,10 +14,16 @@ struct TownChunk {
     std::uint32_t me, sender;     // 通信の番号。0 がホスト
     std::uint32_t offset, size;   // 片の頭の位置と、頭を含む片の長さ
     std::uint32_t prefix;         // 付け足しの長さ
+    bool island = false;          // オンラインの島にいる。島では村を送り合わない
 };
+// 島かどうかは、つなぎ方の種類だけで決める。ゲームの島の印は、ほかの人からの通信で立てたり消したりできるので使わない。
+inline constexpr std::uint8_t IslandMode = 2;
+constexpr bool OnIsland(std::uint8_t mode) { return mode == IslandMode; }
+// 村のデータを受け取ってよい場面か。村を送るのは、たずねた村のホストだけ。
+constexpr bool ExpectsTown(const TownChunk &c) { return !c.island && c.me != 0 && c.sender == 0; }
 // ゲームは位置も長さも送り手も確かめずに、村のデータの上へ写す。正しい片だけを通す。
 constexpr bool SafeTownChunk(const TownChunk &c) {
-    if (c.me == 0 || c.sender != 0) return false; // 村を送るのはホストだけ。自分がホストなら、受け取らない
+    if (!ExpectsTown(c)) return false;
     if (c.size <= TownOffsetBytes) return false;
     const std::uint32_t body = c.size - TownOffsetBytes;
     if (c.offset < c.prefix) return c.offset == 0 && body >= c.prefix && body - c.prefix <= TownBytes;
@@ -29,7 +35,7 @@ constexpr bool SafeTownChunk(const TownChunk &c) {
 struct TownStream {
     bool broken = false;
     constexpr bool Accept(const TownChunk &c) {
-        if (c.me == 0 || c.sender != 0) return false;
+        if (!ExpectsTown(c)) return false;
         if (c.offset == 0) broken = false;
         if (!SafeTownChunk(c)) broken = true;
         return !broken;

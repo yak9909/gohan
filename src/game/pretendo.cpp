@@ -20,6 +20,7 @@ constexpr Address ReceivePost = 0x001844B4;
 // 村をたずねた時に、村のデータの 1 片を受け取る。片の位置と長さのまま、自分の村のデータの上へ写してしまう。
 constexpr Address ReceiveTown = 0x00187030, TownPrefix = 0x0094D64C; // 付け足しの長さ
 constexpr unsigned MyIndex = 0x13268; // 通信の係の中。この処理が、自分の番号として読む所
+constexpr unsigned ConnectMode = 0x13266; // 同じ係の中。つなぎ方の種類
 // 相手（フレンド）の番号から部屋を探して入る。
 constexpr Address JoinByOwner = 0x005129F4;
 constexpr Address JoinById = 0x00513510, Search = 0x00510114, MakeCriteria = 0x0040A8F0, SetMost = 0x0040A038, SetLeast = 0x0040A058;
@@ -75,10 +76,12 @@ __attribute__((noinline)) void OnReceiveTown(unsigned from, const void *chunk, s
         if (!net || !chunk) return;
         std::uint32_t offset = 0;
         if (size >= TownOffsetBytes) std::memcpy(&offset, chunk, sizeof(offset));
+        const TownChunk piece{At<std::uint8_t>(net, MyIndex), from, offset, size, At(TownPrefix),
+                              OnIsland(At<std::uint8_t>(net, ConnectMode))};
         const bool known = town_stream.broken;
-        if (!town_stream.Accept({At<std::uint8_t>(net, MyIndex), from, offset, size, At(TownPrefix)})) {
+        if (!town_stream.Accept(piece)) {
             // 切り詰めずに捨てる。続けて捨てる残りの片では、もう知らせない。
-            if (known && from == 0) return;
+            if (known && ExpectsTown(piece)) return;
             blocked_town.Set();
             core::trace::Mark("壊れた村のデータ", from << 24 | (size & 0xFFFFFF), offset);
             return;
