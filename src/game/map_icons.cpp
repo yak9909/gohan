@@ -26,12 +26,11 @@ struct Icons::Job {
     std::vector<Picture> pictures;
 };
 bool Icons::Wire() { return ready = VerifyNative(Checks); }
-void Icons::Open(core::files::Buffer hidden) {
+void Icons::Open(std::span<const std::uint8_t> hidden) {
     Close();
     alive_ = std::make_shared<Icons *>(this);
-    hidden_data_ = std::move(hidden);
     hidden_ = std::make_unique<items::HiddenIconArchive>();
-    if (!hidden_data_ || !hidden_->Parse(hidden_data_.data.get(), hidden_data_.size)) hidden_.reset();
+    if (hidden.empty() || !hidden_->Parse(hidden.data(), hidden.size())) hidden_.reset();
 }
 void Icons::Close() {
     if (alive_) *alive_ = nullptr;
@@ -39,8 +38,8 @@ void Icons::Close() {
     std::vector<Slot>().swap(slots_);
     std::vector<std::uint32_t>().swap(wanted_);
     hidden_.reset();
-    hidden_data_ = {};
-    reading_ = false;
+    std::vector<std::uint32_t>().swap(asked_);
+    reading_ = full_ = named_ = false;
     ++revision_;
 }
 std::uint32_t Icons::KeyOf(std::uint32_t item) const {
@@ -50,7 +49,7 @@ std::uint32_t Icons::KeyOf(std::uint32_t item) const {
         alignas(4) const std::uint32_t word = item;
         return reinterpret_cast<std::uint32_t (*)(const std::uint32_t *)>(IconName)(&word);
     }
-    const auto *entry = items::SharedNames().CustomName(id);
+    const auto *entry = items::SharedNames().Hidden(id);
     return entry && hidden_ && hidden_->Find(entry->icon) ? entry->icon : 0;
 }
 Icons::Slot *Icons::Get(std::uint32_t key) {
@@ -62,7 +61,7 @@ Icons::Slot *Icons::Add(std::uint32_t key) {
     if (slots_.size() < Limit) { slots_.emplace_back(); to = &slots_.back(); }
     else {
         auto oldest = std::min_element(slots_.begin(), slots_.end(), [](const Slot &a, const Slot &b) { return a.used < b.used; });
-        if (oldest->used + 1 >= age_) { full_at_ = age_; return nullptr; } // 全部、今の画面で使っている
+        if (oldest->used + 1 >= age_) { full_ = true; return nullptr; } // 全部、今の画面で使っている
         to = &*oldest;
         *to = {};
     }
@@ -83,7 +82,8 @@ const Sprite *Icons::Find(std::uint32_t item) {
         DecodeIcon(*slot->raw, *slot->sprite);
     }
     if (!slot) {
-        if (full_at_ != age_ && std::find(wanted_.begin(), wanted_.end(), key) == wanted_.end() && wanted_.size() < Limit) wanted_.push_back(key);
+        const auto has = [key](const std::vector<std::uint32_t> &list) { return std::find(list.begin(), list.end(), key) != list.end(); };
+        if (!full_ && !has(wanted_) && !has(asked_) && wanted_.size() < Limit) wanted_.push_back(key);
         return nullptr;
     }
     return slot->sprite.get();
@@ -126,17 +126,21 @@ void Icons::Done(void *context) {
     auto *self = *job->owner;
     if (!self) return; // 閉じた
     self->reading_ = false;
+    self->asked_.clear();
+    bool any = false;
     for (auto &picture : job->pictures) {
         auto *slot = self->Add(picture.key);
         if (!slot) continue;
         slot->raw = std::move(picture.raw);
         slot->sprite = std::move(picture.sprite);
         slot->missing = !slot->sprite;
+        any = true;
     }
-    ++self->revision_;
+    if (any) ++self->revision_;
 }
 void Icons::Discard(void *context) { delete static_cast<Job *>(context); }
 void Icons::Step() {
+    if (!named_ && items::SharedNames().Settled()) { named_ = true; ++revision_; } // 表を読み終えたら、木や花の絵が引ける
     if (reading_ || wanted_.empty() || !alive_) return;
     auto job = std::unique_ptr<Job>(new (std::nothrow) Job{alive_, {}});
     if (!job) return;
@@ -147,6 +151,7 @@ void Icons::Step() {
     }
     if (!core::jobs::Submit({job.get(), Work, Done, Discard})) return; // 次のフレームでもう一度
     job.release();
+    asked_.assign(wanted_.begin(), wanted_.begin() + std::ptrdiff_t(count));
     wanted_.erase(wanted_.begin(), wanted_.begin() + std::ptrdiff_t(count));
     reading_ = true;
 }

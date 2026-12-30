@@ -59,7 +59,9 @@ class Board final : public PanelContent {
     using ListKeys = ChoiceWindow::Keys;
 
     static bool Wire() { return Icons::Wire(); }
-    void Prepare(std::shared_ptr<Assets> assets) { assets_ = std::move(assets); failure_ = ""; }
+    // 素材は、ゲームが途中で下画面を出し直しても組み直せるように、Retire を呼ぶまで持つ。
+    void Prepare(std::shared_ptr<const Assets> assets) { assets_ = std::move(assets); failure_ = ""; retired_ = false; }
+    void Retire() { retired_ = true; if (!built_ && !name_made_) assets_.reset(); } // 閉じた。片付いたら素材も返す
     void Set(const View &view) { view_ = view; }
     void Look(int tile, int left, int top) { view_.tile = tile; view_.left = left; view_.top = top; } // 名前や一覧を頼む前に、今の見える所を渡す
     void SetCells(std::span<const Want> cells); // 見える所のマス。左上から横の順。変わった時だけ描き直す
@@ -108,7 +110,7 @@ class Board final : public PanelContent {
     void Name(int x, int y, std::uint32_t value, float at_x, float at_y, float height);
     void StepName();
     generated::SsysMaLayoutNode *NameLayout();
-    std::shared_ptr<Assets> assets_;
+    std::shared_ptr<const Assets> assets_;
     Icons icons_;
     lyt::Arc arc_;
     lyt::ArcLayout main_, group_; // group_: 範囲の枠（cip_group_00）
@@ -119,6 +121,7 @@ class Board final : public PanelContent {
     std::vector<Want> cells_;
     std::vector<std::uint16_t> canvas_;
     unsigned icons_seen_ = 0;
+    bool named_seen_ = false;
     int buffer_ = 0;      // 次に描く方の絵。GPU が読んでいる方は書き換えない
     bool redraw_ = true;
     std::array<std::uint32_t, IconPlaces> placed_{}; // 今貼ってあるアイテム
@@ -132,7 +135,7 @@ class Board final : public PanelContent {
     int name_x_ = -1, name_y_ = -1;
     ChoiceWindow list_;
     ListKeys list_keys_{};
-    bool applied_valid_ = false, built_ = false, shown_ = false, abandoned_ = false;
+    bool applied_valid_ = false, built_ = false, shown_ = false, abandoned_ = false, retired_ = false;
     unsigned frame_ = 0, time_ = 0, bag_frame_ = 0;
     int room_ = -1;
     const char *failure_ = "";

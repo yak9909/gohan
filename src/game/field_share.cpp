@@ -44,6 +44,7 @@ Outbox outbox(port);
 bool Wire() { return ready = VerifyNative(Checks); }
 void Step() { if (ready) outbox.Step(); }
 void Clear() { ready = false; outbox.Clear(); }
+unsigned SecondsLeft() { return unsigned(outbox.Waiting() / (Outbox::PerFrame * 30)); }
 bool Busy() { return outbox.Waiting() != 0; }
 void Erased(int x, int y, std::uint32_t value, bool moving) {
     if (ready && Shared()) outbox.Add({value, std::uint8_t(x), std::uint8_t(y), true, moving ? Flight : std::uint8_t(0)});

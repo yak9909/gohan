@@ -59,7 +59,7 @@ SsysMaLayoutNode *Board::NameLayout() { return reinterpret_cast<SsysMaLayoutNode
 // ---- 組み立て（1 フレームに 1 段）----
 PanelBuild Board::Build() {
     if (*failure_) return PanelBuild::Failed;
-    if (!assets_ || (!arc_.Ready() && assets_->archive.empty())) return Fail("画面の部品がありません");
+    if (!assets_ || assets_->archive.empty()) return Fail("画面の部品がありません");
     if (room_ < 0) room_ = RoomId();
     // 読み込みの途中では壊さない（BottomScreenPanel は Building の間 Reset しない）。どちらの窓も、自分の保持体に読む。
     auto *window = reinterpret_cast<ItemSelectNameWindow *>(name_);
@@ -74,7 +74,6 @@ PanelBuild Board::Build() {
         if (!heap::LayoutReserveLeft() || !heap::Measure(heap::Kind::Resource, 0x80).Allows(bytes, bytes) ||
             !heap::Measure(heap::Kind::Command, 0x80).Allows(MainCommands + GroupCommands + CommandSpare, MainCommands)) return Fail(NoMemory);
         if (!arc_.Copy(assets_->archive.data(), assets_->archive.size(), true)) return Fail("画面の部品を読み込めませんでした");
-        std::vector<std::uint8_t>().swap(assets_->archive); // 写したので、こちらはもう要らない
         return PanelBuild::Pending;
     }
     if (!main_.Ready()) {
@@ -103,7 +102,7 @@ PanelBuild Board::Build() {
     }
     for (int i = 0; i < layout::Marks; ++i) mark_panes_[i] = Picture("h%02d", i);
     canvas_.assign(std::size_t(Width * Height), 0);
-    icons_.Open(std::move(assets_->hidden));
+    icons_.Open({assets_->hidden.data.get(), assets_->hidden.size});
     placed_.fill(0xFFFFFFFF);
     built_ = redraw_ = true;
     applied_valid_ = false;
@@ -127,11 +126,12 @@ void Board::SetCells(std::span<const Want> cells) {
 }
 void Board::DrawMap() {
     const auto &v = view_, &was = applied_;
-    if (applied_valid_ && !redraw_ && icons_seen_ == icons_.Revision() && v.tile == was.tile && v.left == was.left && v.top == was.top && v.show_marks == was.show_marks) return;
+    const bool moved = !applied_valid_ || redraw_ || v.tile != was.tile || v.left != was.left || v.top != was.top || v.show_marks != was.show_marks;
+    if (!moved && icons_seen_ == icons_.Revision()) return;
     if (cells_.size() != std::size_t(Width / v.tile * (Height / v.tile))) return; // マスがまだ届いていない
     redraw_ = false;
     icons_seen_ = icons_.Revision();
-    icons_.Sweep();
+    icons_.Sweep(moved);
     std::vector<Cell> cells(cells_.size());
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const auto &from = cells_[i];
@@ -252,6 +252,7 @@ bool Board::PutIcon(unsigned place, const char *pane, int index, std::uint32_t i
     return true;
 }
 void Board::ApplyItem() {
+    if (named_seen_ != icons_.Named()) { named_seen_ = icons_.Named(); placed_.fill(0xFFFFFFFF); } // 表を読む前に貼った葉の絵を、貼り直す
     PutIcon(Slots, "Now", 0, view_.item);
     if (view_.bag) for (unsigned i = 0; i < Slots; ++i) PutIcon(i, "c%02d", int(i), view_.slots[i]);
     if (!applied_valid_ || view_.name != applied_.name) {
@@ -391,7 +392,7 @@ void Board::Reset() {
     main_.Reset();
     arc_.Reset();
     icons_.Close();
-    assets_.reset();
+    if (retired_) assets_.reset();
     std::vector<Want>().swap(cells_);
     std::vector<std::uint16_t>().swap(canvas_);
     view_ = applied_ = {};
@@ -399,6 +400,7 @@ void Board::Reset() {
     built_ = shown_ = abandoned_ = applied_valid_ = false;
     frame_ = bag_frame_ = 0;
     buffer_ = 0;
+    named_seen_ = false;
     room_ = -1;
 }
 #undef CALL

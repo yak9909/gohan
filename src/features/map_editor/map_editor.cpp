@@ -94,6 +94,7 @@ struct Finger {
     int count = 0;
 } finger;
 bool bag = false; // 持ち物を開いている
+bool share_told = false; // 相手に伝え終わるまでの長さを知らせた
 ui::MapPanel &Panel() { return ui::native_panels::Map(); }
 map::Board &Board() { return Panel().Content(); }
 // 判断の種類（rules::Chip）と、画面のコマ・ボタンの番号は同じ並び。
@@ -486,6 +487,7 @@ void StopVisuals() {
         CollectCells();
         UpdateFrame();
     }
+    Board().Retire();
     Panel().Close(); // 退場の後に片付けて下画面を返す
     touch.Reset();
     finger = {};
@@ -698,6 +700,17 @@ void StepPad(const ui::input::Snapshot &pad) {
         Look({view.at.x + way(ui::CursorRepeat::Right, ui::CursorRepeat::Left), view.at.y + way(ui::CursorRepeat::Down, ui::CursorRepeat::Up)});
     }
 }
+// 通信中に広い範囲を変えると、相手へ伝え終わるまで時間がかかり、その間は次のドロップの演出も始まらない。
+void TellShare() {
+    constexpr unsigned Long = 5; // 秒
+    const unsigned seconds = game::field_share::SecondsLeft();
+    if (!seconds) share_told = false;
+    if (seconds < Long || share_told) return;
+    share_told = true;
+    char text[96];
+    std::snprintf(text, sizeof(text), "相手の画面に反映し終わるまで、約 %u 秒かかります", seconds);
+    Notify(text);
+}
 bool StepOpen(const ui::input::Snapshot &pad, std::uint16_t pressed) {
     ++frames;
     if (pressed & button::B) {
@@ -737,6 +750,7 @@ bool StepOpen(const ui::input::Snapshot &pad, std::uint16_t pressed) {
     int x, y;
     std::uint32_t value;
     if (Board().NameShown(x, y) && (!ReadCell(x, y, value) || rules::IsEmpty(value))) Board().HideName();
+    TellShare();
     CollectCells();
     UpdateFrame();
     Publish();
@@ -751,7 +765,9 @@ bool StepOpen(const ui::input::Snapshot &pad, std::uint16_t pressed) {
 // false を返すと、メニューは画面を閉じた扱いにする（close は呼ばない）ので、ここで片付ける。
 bool Step() {
     // メニューを開いている間はボタンを 0、タッチは離した扱い。
-    const auto pad = gate.Filter(ui::input::Read(), ui::native_panels::PanelInput().Blocked());
+    const bool blocked = ui::native_panels::PanelInput().Blocked();
+    const auto pad = gate.Filter(ui::input::Read(), blocked);
+    if (blocked) finger = {}; // ボタンに触れたままメニューを開いた時は、離して決めた事にしない
     const std::uint16_t pressed = pad.buttons & ~previous;
     previous = pad.buttons;
     FlushNotice();
