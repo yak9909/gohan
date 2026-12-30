@@ -5,7 +5,11 @@
 #include "features/inventory_options/inventory_options.hpp"
 #include "features/pocket_trash/pocket_trash.hpp"
 #include "features/chat/chat_commands.hpp"
+#include "features/passport/passport.hpp"
 #include "features/drop_item/drop_item.hpp"
+#include "features/feet_name/feet_name.hpp"
+#include "features/player_call/player_call.hpp"
+#include "features/badge/badge.hpp"
 #include "core/trace.hpp"
 #include "game/crash_screen.hpp"
 #include "menu/engine.hpp"
@@ -18,6 +22,12 @@
 #include "features/player/player.hpp"
 #include "features/field/field.hpp"
 #include "features/town/town.hpp"
+#include "features/town/fruit.hpp"
+#include "features/unlock_works/unlock_works.hpp"
+#include "features/town/grass_type.hpp"
+#include "features/town_street/town_street.hpp"
+#include "features/map_collapse/map_collapse.hpp"
+#include "features/map_players/map_players.hpp"
 #include "features/radial/radial.hpp"
 #include "features/public_works/public_works.hpp"
 #include "features/map_editor/map_editor.hpp"
@@ -36,12 +46,18 @@
 #include "features/drop_method/drop_method.hpp"
 #include "features/player_switch/player_switch.hpp"
 #include "features/pretendo/pretendo.hpp"
+#include "features/island_sessions/island_sessions.hpp"
+#include "features/best_friend/best_friend.hpp"
+#include "features/island_overlay/island_overlay.hpp"
+#include "features/reactions_unlocks/reactions_unlocks.hpp"
+#include "game/island_village_list.hpp"
 #include "features/shizue_skip/shizue_skip.hpp"
 #include "features/day_change/day_change.hpp"
 #include "game/input_hook.hpp"
 #include "game/lyt/top_overlay.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "ui/native_panels.hpp"
+#include "ui/lease/bottom_screen_lease.hpp"
 #include "world/fgobj_draw_hook.hpp"
 #include "world/unit_cursor.hpp"
 #include "world/preview.hpp"
@@ -118,12 +134,18 @@ bool OpenCtrpfMenu() {
     return allow;
 }
 
-// CTRPF の終了の合図（PLG_ABOUT_TO_EXIT）のスレッドで動く。CTRPF が作業の管理と fs を閉じる前に、保存の作業だけを書き切らせる。
+// CTRPF の終了の合図（PLG_ABOUT_TO_EXIT）のスレッドで動く。CTRPF が作業の管理と fs を閉じる前に保存の作業を終え、ソパカはフレームを待たない専用停止経路を通す。
 // features.ShutdownAll は呼ばない: ゲームのフックの Shutdown は Process::Pause（上限の無い WaitFramePaused）を通り、
 // 終了の途中でコマが止まっていると合図の返答まで届かなくなるおそれがある。ShutdownAll は menu.Run() の後だけ。
 // ほかの合図（スリープ・HOME・入れ替え）では何もしない。
 void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
+        gohan::features::menu_screen::RequestStopSaving(); // 下の停止で外れた効果を、次の起動の OFF として残さない。
+        gohan::features::reactions_unlocks::StopForExit();
+        gohan::features::best_friend::StopForExit();
+        gohan::features::island_overlay::StopForExit();
+        gohan::features::island_sessions::StopForExit(); // 終了時は新規検索と一覧の開始を止める。
+        gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
         gohan::core::jobs::StopForExit();
         gohan::game::kanji::StopForExit();
@@ -149,7 +171,14 @@ int main() {
     features.Add(gohan::game::memory::Feature());
     features.Add(gohan::game::lyt::TopOverlayFeature());
     features.Add(gohan::ui::renderer::RendererFeature());
+    // 強制終了でも、純正の駅の一覧が退場するまで下画面の資源を返した扱いにしない。
+    if (!gohan::ui::bottom_screen_lease::ConfigureCleanup(11, +[] {
+        gohan::game::island_village_list::Step();
+        return !gohan::game::island_village_list::Busy();
+    })) return 1;
     features.Add(gohan::ui::native_panels::Feature());
+    features.Add(gohan::features::map_collapse::Feature());
+    features.Add(gohan::features::map_players::Feature());
     features.Add(gohan::world::FgobjDrawHook::Feature());
     features.Add(gohan::world::UnitCursor::Feature());
     features.Add(gohan::world::Preview::Feature());
@@ -164,11 +193,19 @@ int main() {
     features.Add(gohan::features::room_decorate::Feature());
     features.Add(gohan::features::room_interior::Feature());
     features.Add(gohan::features::chat::Feature());
+    features.Add(gohan::features::passport::Feature());
     features.Add(gohan::features::kanji::Feature());
     features.Add(gohan::features::drop_item::Feature());
+    features.Add(gohan::features::feet_name::Feature());
+    features.Add(gohan::features::player_call::Feature());
+    features.Add(gohan::features::badge::Feature());
     features.Add(gohan::features::player::Feature());
     features.Add(gohan::features::field::Feature());
     features.Add(gohan::features::town::Feature());
+    features.Add(gohan::features::town::fruit::Feature());
+    features.Add(gohan::features::unlock_works::Feature());
+    features.Add(gohan::features::town::grass_type::Feature());
+    features.Add(gohan::features::town_street::Feature());
     features.Add(gohan::features::public_works::Feature());
     features.Add(gohan::features::map_editor::Feature());
     features.Add(gohan::features::gameplay::Feature());
@@ -180,18 +217,26 @@ int main() {
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
     features.Add(gohan::features::pretendo::Feature());
-    for (auto bindings : {gohan::features::player::Bindings(), gohan::features::field::Bindings(),
-                          gohan::features::town::Bindings(), gohan::features::gameplay::Bindings(),
+    // 島検索はサービス終了関数を純正の形で照合する。フレンドの観測フックはその後。
+    features.Add(gohan::features::island_sessions::Feature());
+    features.Add(gohan::features::best_friend::Feature());
+    features.Add(gohan::features::island_overlay::Feature());
+    features.Add(gohan::features::reactions_unlocks::Feature());
+    for (auto bindings : {gohan::features::player::Bindings(), gohan::features::passport::Bindings(), gohan::features::field::Bindings(),
+                          gohan::features::town::Bindings(), gohan::features::town::fruit::Bindings(), gohan::features::unlock_works::Bindings(), gohan::features::town::grass_type::Bindings(), gohan::features::town_street::Bindings(),
+                          gohan::features::map_collapse::Bindings(), gohan::features::map_players::Bindings(), gohan::features::gameplay::Bindings(),
                           gohan::features::resources::Bindings(), gohan::features::movement::Bindings(),
                           gohan::features::actions::Bindings(), gohan::features::shizue_skip::Bindings(),
                           gohan::features::drop_method::Bindings(), gohan::features::day_change::Bindings(), gohan::features::pocket_items::Bindings(),
-                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(),
+                          gohan::features::hidden_items::Bindings(), gohan::features::drop_item::Bindings(), gohan::features::feet_name::Bindings(), gohan::features::player_call::Bindings(), gohan::features::badge::Bindings(),
                           gohan::features::public_works::Bindings(), gohan::features::map_editor::Bindings(),
                           gohan::features::inventory_options::Bindings(), gohan::features::chat::Bindings(),
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings()}) {
+                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings(),
+                          gohan::features::island_sessions::Bindings(), gohan::features::best_friend::Bindings(),
+                          gohan::features::island_overlay::Bindings(), gohan::features::reactions_unlocks::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;
     }
 #ifdef GOHAN_DEV

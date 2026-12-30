@@ -45,7 +45,7 @@ inline Bytes Pack(const Bytes &data, std::size_t raw, std::size_t window = 4098)
 
 struct Dictionary { Bytes bytes; std::uint32_t offsets[6]{}, sizes[6]{}; };
 // 並びは njcon・njexyomi・njfzk・njtan・njubase1・njubase2。データの並び順は変えて置く。
-inline Dictionary MakeDictionary(std::size_t total) {
+inline Dictionary MakeDictionary(std::size_t total, const std::uint32_t *sizes = nullptr) {
     constexpr std::uint32_t None = 0xFFFFFFFF;
     const char *names[] = {"njcon.a", "njexyomi.a", "njfzk.a", "njtan.a", "njubase1.a", "njubase2.a"};
     constexpr unsigned placed[] = {3, 0, 5, 1, 4, 2};
@@ -71,7 +71,7 @@ inline Dictionary MakeDictionary(std::size_t total) {
     for (unsigned i = 0; i < 10; ++i) Put(b, i * 4, header[i]);
     std::uint32_t at = 16;
     for (const auto i : placed) {
-        const auto size = 0x401 + i * 0x123;
+        const auto size = sizes ? sizes[i] : 0x401 + i * 0x123;
         d.offsets[i] = data + at; d.sizes[i] = size;
         for (std::uint32_t k = 0; k < size; ++k) b[data + at + k] = std::uint8_t(k * 7 + i * 31);
         std::memcpy(&b[data + at], "NJDC", 4); std::memcpy(&b[data + at + size - 4], "NJDC", 4);

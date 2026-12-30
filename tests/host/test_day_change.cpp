@@ -25,7 +25,7 @@ void Table() { // 表そのもの: 重なりが無く、組と選択肢が表を
     for (const auto &s : Sites) {
         const bool arm = s.how == How::SkipArm || s.how == How::ZeroArm || s.how == How::ReturnArm;
         assert(!(s.address & (arm ? 3 : 1)));
-        for (unsigned k = 0; k < (s.how == How::SkipRegister ? 2u : 4u); k += 2) assert(halves.insert(s.address + k).second);
+        for (unsigned k = 0; k < ((s.how == How::SkipRegister || s.how == How::KeepItems) ? 2u : 4u); k += 2) assert(halves.insert(s.address + k).second);
     }
     for (const auto &g : Groups) { assert(g.first == option && g.count && g.count <= 31); option += g.count; }
     for (const auto &o : Options) { assert(o.first == site && o.count); site += o.count; }
@@ -86,9 +86,9 @@ void WithRealCode(const char *path) {
         std::swap(want, memory);
         for (unsigned k = 0; k < Options[Groups[g].first + i].count; ++k) {
             const auto &site = Sites[Options[Groups[g].first + i].first + k];
-            const std::uint32_t code = site.how == How::Zero ? 0x46C02000 : site.how == How::SkipArm ? 0xE320F000 : site.how == How::ZeroArm ? 0xE3A00000 : site.how == How::ReturnArm ? 0xE12FFF1E : 0x46C046C0;
+            const std::uint32_t code = site.how == How::KeepItems ? 0x2000 : site.how == How::Zero ? 0x46C02000 : site.how == How::SkipArm ? 0xE320F000 : site.how == How::ZeroArm ? 0xE3A00000 : site.how == How::ReturnArm ? 0xE12FFF1E : 0x46C046C0;
             Put(site.address, std::uint16_t(code));
-            if (site.how != How::SkipRegister) Put(site.address + 2, std::uint16_t(code >> 16));
+            if (site.how != How::SkipRegister && site.how != How::KeepItems) Put(site.address + 2, std::uint16_t(code >> 16));
             assert(Half(site.address) == std::uint16_t(code));
         }
         std::swap(want, memory);

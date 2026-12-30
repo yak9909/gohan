@@ -28,6 +28,8 @@ class Shell {
     void IgnoreHeld(u16 held) { ignored_ = static_cast<u16>(ignored_ | held); }
     // 何か描くものがある（メニュー・動き・ダイアログ・通知）。偽になったら空の画面を 1 回描けば足りる。
     bool NeedsDraw(u32 now) const;
+    // 通知を除いた一覧・説明・入力枠の表示。ゲーム側の常時表示との重なりを避ける。
+    bool ContentNeedsDraw(u32 now) const;
     core::input_block::Claim InputDemand() const;
     void Notify(const Notice &notice, u32 now) { notices_.Add(notice, now); }
     void Draw(Surface &surface, u32 now);

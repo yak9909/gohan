@@ -1,4 +1,5 @@
 #include "mem_pool.h"
+#include <cstdint>
 
 /*
 // This method is currently unused
@@ -40,7 +41,7 @@ bool MemPool::Allocate(MemChunk& chunk, u32 size, int align)
 	if(align == 0)
 		return false;
 
-	u32 alignMask = (1 << align) - 1;
+	u32 alignMask = (1u << align) - 1;
 
 	// Check if size doesn't fit neatly in alignment
 	if(size & alignMask)
@@ -57,7 +58,7 @@ bool MemPool::Allocate(MemChunk& chunk, u32 size, int align)
 	for (auto b = first; b; b = b->next)
 	{
 		auto addr = b->base;
-		u32 begWaste = (u32)addr & alignMask;
+		u32 begWaste = static_cast<u32>(reinterpret_cast<std::uintptr_t>(addr) & alignMask);
 		if (begWaste > 0) begWaste = alignMask + 1 - begWaste;
 		if (begWaste > b->size) continue;
 		addr += begWaste;

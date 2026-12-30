@@ -34,6 +34,8 @@ class HookBatch {
     ~HookBatch() { Shutdown(); }
     Result Wire();
     void Shutdown();
+    // 呼出元がゲームスレッドを停止した終了境界でのみ使う。フレーム停止待ちはしない。
+    void ShutdownStopped();
   private:
     const HookBackend &backend_;
     std::span<const HookSpec> specs_;

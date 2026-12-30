@@ -108,10 +108,12 @@ class Raster:
             # 実機側の Scene と同じく縦は行全体、横は送り幅全体が入る字だけを残す。
             if y - dy < cy or y - dy + height > cy + ch:
                 continue
-            scale = command['scale']
+            # ゲーム書体は PC では Main の代役アトラスを使う。実機の倍率と字形は確認フレームでは近似する。
+            native_font = command['font'] == 2
+            scale = max(1, (command['scale'] + 112) // 225) if native_font else command['scale']
             started = False
             for code in command['text']:
-                glyph = self.maps[command['font']].get(code)
+                glyph = self.maps[0 if native_font else command['font']].get(code)
                 if glyph is None:
                     continue
                 left, glyph_width, advance = self.font['widths'][glyph * 3:glyph * 3 + 3]

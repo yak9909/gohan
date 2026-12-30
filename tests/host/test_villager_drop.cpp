@@ -122,6 +122,10 @@ void Near() {
 }
 } // namespace
 int main() {
+    static_assert(PackItem(UnpackItem(0x80002001u)) == 0x80002001u);
+    static_assert(PackItem(UnpackItem(0xFFFF2001u)) == 0xFFFF2001u);
+    static_assert(PackItem(UnpackItem(0x8000A001u)) == 0x8000A001u);
+    static_assert(PackItem(UnpackItem(0x0000A001u)) == 0x0000A001u);
     Plan();
     Near();
     Drop drop;

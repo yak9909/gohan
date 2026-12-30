@@ -84,7 +84,11 @@ void Shell::Step(u32 now, const Input &sensed, bool toggle) {
 }
 
 bool Shell::NeedsDraw(u32 now) const {
-    return panel_.Visible(now) || panel_.Animating(now) || Modal() || list_.Animating(now) || reorder_.Animating(now) || notices_.Alive(now) ||
+    return ContentNeedsDraw(now) || notices_.Alive(now);
+}
+
+bool Shell::ContentNeedsDraw(u32 now) const {
+    return panel_.Visible(now) || panel_.Animating(now) || Modal() || list_.Animating(now) || reorder_.Animating(now) ||
            !modal_.Done(now) || !dialog_close_.Done(now);
 }
 

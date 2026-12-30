@@ -27,19 +27,27 @@ void Told(game_options::Notice n) {
     }
 }
 // 「指定」: 選んだ品を「ドロップアイテム」に入れる。
-std::uint16_t picked = 0;
-void Picked(std::uint16_t item) { picked = item; }
+std::uint32_t picked = 0;
+void Picked(std::uint32_t item) { picked = item; }
 void StepPick() {
-    const auto item = std::exchange(picked, std::uint16_t(0));
-    if (!item) return;
+    const auto word = std::exchange(picked, std::uint32_t(0));
+    if (!word) return;
+    const auto item = std::uint16_t(word), flags = std::uint16_t(word >> 16);
     constexpr const char *DropTitle = "ドロップアイテム";
+    const auto flag_id = static_cast<menu::u16>(menu::MenuId::ItemsDropFlags);
+    menu::s32 previous;
+    if (!menu::ReadSetting(flag_id, previous) || !menu::WriteSetting(flag_id, flags)) {
+        menu::PostText(DropTitle, "フラグを指定できません", true);
+        return;
+    }
     if (!menu::WriteSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), item)) {
+        menu::WriteSetting(flag_id, previous);
         menu::PostText(DropTitle, "このアイテムは使えません", true);
         return;
     }
     char name[96], text[128];
     if (!game::items::SharedNames().NameUtf8(item, name, sizeof(name))) name[0] = '\0';
-    std::snprintf(text, sizeof(text), "%04X %s にしました", unsigned(item), name);
+    std::snprintf(text, sizeof(text), "%04X %s (フラグ %04X) にしました", unsigned(item), name, unsigned(flags));
     menu::PostText(DropTitle, text);
 }
 void Step() {

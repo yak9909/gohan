@@ -528,6 +528,7 @@ void OverTheMenu3d(const TestFont &font) {
     api.overlay = Overlay::Get;
     static Engine engine(api);
     struct Calls {
+        static void miniMap(int display) { Overlay::log += display == detail::LeftEye ? 'm' : 'n'; }
         static void record(generated::SsysMaLayoutList *list) { assert(list == &Overlay::list && list->head); Overlay::log += 'r'; }
         static void viewport(generated::SsysMaLayoutMgr *manager, int width, int height) { assert(manager == &Fake::manager && width == 400 && height == 240); Overlay::log += 'v'; }
         static void replay(generated::SsysMaLayoutList *list, int display) { assert(list == &Overlay::list && list->head); Overlay::log += display == detail::LeftEye ? 'L' : 'R'; }
@@ -537,7 +538,14 @@ void OverTheMenu3d(const TestFont &font) {
     assert(engine.Install(font.resource) == InstallResult::Ready);
     draw(detail::LeftEye);
     draw(detail::RightEye);
-    assert(Overlay::log.empty()); // 描く物が無ければ、何もしない
+    assert(Overlay::log.empty()); // 自前一覧が無ければ、何もしない
+    // 上画面の両目だけで地図を描く。自前一覧が空でも、地図は表示できる。
+    detail::DrawTopLayers<Calls>(Overlay::list, &Fake::manager, 0);
+    detail::DrawTopLayers<Calls>(Overlay::list, nullptr, detail::LeftEye);
+    assert(Overlay::log.empty());
+    detail::DrawTopLayers<Calls>(Overlay::list, &Fake::manager, detail::LeftEye);
+    detail::DrawTopLayers<Calls>(Overlay::list, &Fake::manager, detail::RightEye);
+    assert(Overlay::log == "mn"); Overlay::log.clear();
     const auto drawing = Sample(1);
     assert(engine.Present(drawing));
     const auto &top = engine.Nodes().Node(Screen::Top);
@@ -546,10 +554,10 @@ void OverTheMenu3d(const TestFont &font) {
     assert(engine.Present(drawing) && Fake::addCalls == 1 && Overlay::list.head == &top);
     Fake::EndTop(); // ゲームが自分の一覧を片付けても、まだ載っている
     assert(engine.Nodes().Linked(Screen::Top));
-    draw(detail::LeftEye);
-    assert(Overlay::log == "rvL" && engine.Nodes().Linked(Screen::Top));
-    draw(detail::RightEye);
-    assert(Overlay::log == "rvLvR" && !engine.Nodes().Linked(Screen::Top) && !Overlay::list.tail);
+    detail::DrawTopLayers<Calls>(Overlay::list, &Fake::manager, detail::LeftEye);
+    assert(Overlay::log == "mrvL" && engine.Nodes().Linked(Screen::Top));
+    detail::DrawTopLayers<Calls>(Overlay::list, &Fake::manager, detail::RightEye);
+    assert(Overlay::log == "mrvLnvR" && !engine.Nodes().Linked(Screen::Top) && !Overlay::list.tail);
     Fake::EndPasses();
     // ほかの部品が先に載っていても、メニューは一番手前（最後）に載る。片付けると両方外れる。
     generated::SsysMaLayoutNode other{};

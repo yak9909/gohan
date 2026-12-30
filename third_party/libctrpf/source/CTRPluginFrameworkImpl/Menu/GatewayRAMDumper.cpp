@@ -31,11 +31,11 @@ namespace CTRPluginFramework
         _totalSize = 0;
 
         // Allocate buffer
-        u32     size = std::min((u32)((u32)Heap::SpaceFree() & ~0xFFF), (u32)0x60000);
+        const u32 bufferSize = std::min((u32)((u32)Heap::SpaceFree() & ~0xFFF), (u32)0x60000);
         void    *buffer = nullptr;
 
-        if (size)
-            buffer = Heap::Alloc(size);
+        if (bufferSize)
+            buffer = Heap::Alloc(bufferSize);
 
         if (!buffer)
         {
@@ -60,6 +60,7 @@ namespace CTRPluginFramework
         // Check that the file is opened
         if (!_file.IsOpen())
         {
+            Heap::Free(buffer);
             return (true);
         }
 
@@ -94,7 +95,7 @@ namespace CTRPluginFramework
                 u8   *pool = _pool;
                 u32  *pool32 =reinterpret_cast<u32*>(_pool);
                 u32  size = _endAddress - _currentAddress;
-                size = size > 0x60000 ? 0x60000 : size;
+                size = std::min(size, bufferSize);
 
                 u32  ssize = size;
 

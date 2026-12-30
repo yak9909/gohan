@@ -1,5 +1,7 @@
 // プレイヤーの切り替えの進め方。
 #include "game/player_switch_rules.hpp"
+#include "game/reaction_exit.hpp"
+#include "features/player_switch/pick_flow.hpp"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -75,7 +77,92 @@ template <class Change> Reason Cancelled(Change change) {
     return m.Why();
 }
 } // namespace
+void NativeBook() {
+    using namespace reaction_exit;
+    using namespace detail;
+    Observation s;
+    assert(Decide(s) == Action::Reject);
+    s.readable = true;
+    assert(Decide(s) == Action::Clear);
+    s.managerBook = 0x1000;
+    assert(Decide(s) == Action::Wait);
+    s.liveBook = 0x1000;
+    assert(Decide(s) == Action::Reject);
+    s.stock = s.normal = true;
+    assert(Decide(s) == Action::Wait);
+    s.ready = s.waiting = true;
+    assert(Decide(s) == Action::CloseBook);
+    s.closing = true;
+    assert(Decide(s) == Action::Wait);
+    s.managerBook = 0;
+    assert(Decide(s) == Action::Wait); // 退場アニメ終了だけでは、破棄の本人ページ印はまだ
+    s.liveBook = 0;
+    assert(Decide(s) == Action::Clear);
+    s.managerBook = 0x1000; s.liveBook = 0x2000;
+    assert(Decide(s) == Action::Reject);
+    s.liveBook = s.managerBook; s.closing = false; s.normal = false;
+    assert(Decide(s) == Action::Reject); // 本人ではない特別な帳
+    s.normal = true;
+    const Identity who{0x3000, 0x4000, 0, 5, 6};
+    Session session;
+    assert(session.Track(who, s) && session.Same(who));
+    auto other = who; ++other.scene;
+    assert(!session.Track(other, s));
+    other = who; ++other.player;
+    assert(!session.Track(other, s));
+    other = who; ++other.town;
+    assert(!session.Track(other, s));
+    other = who; ++other.save;
+    assert(!session.Track(other, s));
+    other = who; ++other.slot;
+    assert(!session.Track(other, s));
+    s.managerBook = s.liveBook = 0x2000;
+    assert(!session.Track(who, s));
+    s.managerBook = 0; s.liveBook = 0x1000;
+    assert(session.Track(who, s)); // 同じ帳の退場中
+    s.liveBook = 0;
+    assert(session.Track(who, s));
+    s.managerBook = s.liveBook = 0x1000;
+    assert(!session.Track(who, s)); // 同じ番地を再利用して開いても対象外
+    Session empty;
+    s.managerBook = s.liveBook = 0;
+    assert(empty.Track(who, s));
+    s.managerBook = s.liveBook = 0x1000;
+    assert(!empty.Track(who, s));
+}
+void PickModel() {
+    using namespace gohan::features::player_switch;
+    using reaction_exit::State;
+    PickFlow p;
+    p.Begin();
+    assert(p.Prepare(State::Waiting, true, false) == PickAction::Wait);
+    assert(p.Prepare(State::Clear, true, false) == PickAction::Wait);
+    assert(p.Prepare(State::Clear, true, true) == PickAction::Show);
+    p.Shown(1);
+    assert(p.Choose(1, true, false) == PickAction::Wait);
+    p.Selected(2);
+    assert(p.Returned(1, false, true) == PickAction::Wait);
+    assert(p.Returned(1, true, false) == PickAction::Wait);
+    assert(p.Returned(1, true, true) == PickAction::Request && p.Resident() == 2);
+    p.Reset();
+    assert(p.Returned(1, true, true) == PickAction::Wait);
+    p.Begin();
+    assert(p.Prepare(State::Unsupported, true, true) == PickAction::Reject);
+    assert(p.Prepare(State::Waiting, false, true) == PickAction::Changed);
+    for (unsigned i = 1; i < PickFlow::Limit; ++i) assert(p.Prepare(State::Waiting, true, false) == PickAction::Wait);
+    assert(p.Prepare(State::Waiting, true, false) == PickAction::Timeout);
+    p.Shown(8);
+    assert(p.Choose(9, true, false) == PickAction::Changed);
+    assert(p.Choose(8, false, false) == PickAction::Reject);
+    for (unsigned i = 1; i < PickFlow::Limit; ++i) assert(p.Choose(8, true, true) == PickAction::Wait);
+    assert(p.Choose(8, true, true) == PickAction::Timeout);
+    p.Selected(3);
+    assert(p.Returned(9, true, true) == PickAction::Changed);
+    for (unsigned i = 1; i < PickFlow::Limit; ++i) assert(p.Returned(8, false, false) == PickAction::Wait);
+    assert(p.Returned(8, false, false) == PickAction::Timeout);
+}
 int main() {
+    NativeBook(); PickModel();
     using namespace switch_watch;
     assert(Fields[FriendFile].address == 0x97C030 && Fields[FriendFile + 1].address == 0x97C02C && Fields[MailFile].address == 0x97C058 &&
            Fields[DesignFile].address == 0x97C080 && Fields[ExhibitionFile].address == 0x97C008);

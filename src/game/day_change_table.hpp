@@ -4,9 +4,10 @@
 
 namespace gohan::game::day_change {
 // Skip: 呼び出しを飛ばす。Zero: 呼ばずに 0 を返した事にする。SkipRegister: 番地をレジスタに入れた呼び出しを飛ばす。
+// KeepItems: 足元の属性を作る呼び出しは残し、削除フラグだけを0にする。
 // SkipArm・ZeroArm・ReturnArm: ARM の呼び出し（後の 1 つは、最後の飛び移り）。
-enum class How : std::uint8_t { Skip, Zero, SkipRegister, SkipArm, ZeroArm, ReturnArm };
-struct Site { std::uint32_t address; How how; std::uint32_t crc; }; // crc: 元の 4 バイト（SkipRegister は 2 バイト＋ 0）
+enum class How : std::uint8_t { Skip, Zero, SkipRegister, SkipArm, ZeroArm, ReturnArm, KeepItems };
+struct Site { std::uint32_t address; How how; std::uint32_t crc; }; // crc: 元の 4 バイト（SkipRegister と KeepItems は 2 バイト＋ 0）
 struct Option { std::uint8_t first, count; };
 struct Group { std::uint8_t first, count; };
 inline constexpr Site Sites[] = {
@@ -33,7 +34,7 @@ inline constexpr Site Sites[] = {
     {0x00105566, How::SkipRegister, 0x2C658D12}, // お金のなる木
     {0x0010539A, How::SkipRegister, 0x2C658D12}, // 光る木
     {0x0010661A, How::Skip, 0xC7C17106}, {0x0010662E, How::Skip, 0x3D2E998C}, {0x00106658, How::Skip, 0x0A9B7F98}, // イースターのタマゴ
-    {0x00118626, How::Skip, 0x261B66B8}, // 建物の下の物を消す
+    {0x00118624, How::KeepItems, 0xA1B5FE99}, // 建物の下の物を消す
     {0x00103E56, How::Skip, 0x85BBEFF9}, // 天気
     {0x001043BC, How::Skip, 0x0C0F327E}, {0x001043D0, How::Skip, 0xC4D6B876}, {0x001043D8, How::Skip, 0x84820DA8}, // 行事
     {0x0010441C, How::Skip, 0xFF93D528}, // 公共事業の完成

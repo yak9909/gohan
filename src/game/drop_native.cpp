@@ -6,6 +6,7 @@
 #include "core/trace.hpp"
 #include "game/player.hpp"
 #include <CTRPluginFramework.hpp>
+#include "core/sync.hpp"
 
 namespace gohan::game::drop {
 namespace {
@@ -13,7 +14,7 @@ using namespace generated;
 #define CALL(n) reinterpret_cast<n##_t>(n##_addr)
 template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { return *reinterpret_cast<T *>(base + offset); }
 
-constexpr std::uintptr_t DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
+constexpr std::uintptr_t PlantItem = 0x00595FEC, DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
 constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
 constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PlayBury = 0x005C24A8, ToPlanted = 0x00767200;
 constexpr std::uintptr_t SendPacket = 0x00623F80, CanStand = 0x0051BA60; // CanStand: 物・建物・水・崖が無く、人が立てるマスか
@@ -39,6 +40,8 @@ bool ready = false;
 Method method = Method::Game;
 Anim anim = Anim::None;
 bool unlimited = false;
+core::SpinMutex flags_mutex;
+int item_flags = NoFlags, last_flags = NoFlags;
 
 // マスの値・頼みの枠の品など、別の型で持っている同じ 4 バイトを品にする。
 template <class T> ItemWord ToItem(const T &word) {
@@ -243,10 +246,11 @@ bool Begin(const Job &job) {
     }
     const ItemWord before = from;
     if (info.tree) from = {Tree, 0};
-    // 「埋める」でも、品に「埋まっている」印は付けない。穴が閉じた後に、品がそのまま出る。
+    // 「埋める」は演出だけ。埋まっている印などは、品のフラグを指定した時にだけ付く。
     if (job.method == Method::Plant && !IsEmpty(job.item)) {
         alignas(4) ItemWord planted;
-        if (reinterpret_cast<int (*)(const ItemWord *, ItemWord *)>(ToPlanted)(&job.item, &planted)) to = planted;
+        if (reinterpret_cast<int (*)(const ItemWord *, ItemWord *)>(ToPlanted)(&job.item, &planted))
+            to = job.explicit_flags ? ApplyFlags(planted, job.item.flags) : planted;
     }
     const auto actor = Actor();
     const std::uint8_t flags = info.flags | (info.flags && actor && At<const std::int16_t>(actor, ActorAngle) > 0 ? FlagSide : 0);
@@ -380,15 +384,54 @@ const PatchWord kind_words[] = {{DropKindWord, 0xE3A00000u | HandleOnly, 0xD9FD3
 PatchSet kind_patch(NativePatchMemory(), kind_words);
 // 通信中に重ねて置く時は、「ふつう」でも自分で記録を作る。ホストに頼むと、マスが空でないので断られる。
 bool Changed() { return method != Method::Game || anim != Anim::None || (overlap_patch.IsApplied() && Shared()); }
+// プレイヤーの「落とす」「植える」の中で変換した品だけに旗を適用する。
+// 元の show ポインタが一致する頼みだけが対象。住民や他の操作の頼みはそのまま通す。
+const ItemWord *flag_source = nullptr;
+int scoped_flags = NoFlags;
+struct FlagScope {
+    const ItemWord *old_source = flag_source;
+    int old_flags = scoped_flags;
+    FlagScope(const ItemWord *item, int flags) { flag_source = item; scoped_flags = flags; }
+    ~FlagScope() { flag_source = old_source; scoped_flags = old_flags; }
+};
+__attribute__((noinline)) int OnRequest(int kind, const ItemWord *from, const ItemWord *to, const ItemWord *show,
+                                      int x, int y, int inside, int a, int b, int c, int d) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    alignas(4) ItemWord placed;
+    if (to && OverrideRequest(ready, inside, show && show == flag_source, kind, scoped_flags)) {
+        placed = ApplyFlags(*to, scoped_flags);
+        to = &placed;
+    }
+    return context.OriginalFunction<int>(kind, from, to, show, x, y, inside, a, b, c, d);
+}
+__attribute__((noinline)) int OnPlant(const ItemWord *item) {
+    auto &context = CTRPluginFramework::HookContext::GetCurrent();
+    const int flags = Flags();
+    const bool specified = ready && item && IsOutdoor() && FlagsSpecified(flags) && !IsEmpty(*item);
+    FlagScope scope(specified ? item : nullptr, flags);
+    return context.OriginalFunction<int>(item);
+}
 __attribute__((noinline)) int OnDrop(const ItemWord *item) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
     if (ready && item && !IsEmpty(*item) && IsOutdoor() && !field_items::HasModel(item->id)) return -1; // 置ける所が無い時と同じ返事
-    const int slot = context.OriginalFunction<int>(item);
+    const int flags = Flags();
+    const bool specified = ready && item && IsOutdoor() && FlagsSpecified(flags) && !IsEmpty(*item);
+    alignas(4) ItemWord changed;
+    if (specified) changed = ApplyFlags(*item, flags);
+    int slot;
+    {
+        FlagScope scope(specified ? &changed : nullptr, flags);
+        slot = context.OriginalFunction<int>(specified ? &changed : item);
+    }
     if (slot < 0 || slot >= 4 || !kind_patch.IsApplied()) return slot;
     auto &data = reinterpret_cast<DropData *>(g_DropDataTable_addr)[slot];
     if (data.DropType != HandleOnly) return slot;
     const bool inside = data.Flags & 1;
-    alignas(4) const Job job{{data.wX, data.wY}, ToItem(data.ItemToPlace), method, anim, std::uint8_t(Room())};
+    alignas(4) Job job{{data.wX, data.wY}, ToItem(data.ItemToPlace), method, anim, std::uint8_t(Room())};
+    if (specified) {
+        job.item = ApplyFlags(job.item, flags);
+        job.explicit_flags = true;
+    }
     if (ready && !inside && IsOutdoor() && Actor() && Allowed(method, job.cell) && runner.Now(job)) return slot;
     // 屋内や、マスの記録が足りない時は、ゲームのまま頼み直す。
     alignas(4) const ItemWord from = ToItem(data.ItemToReplace), show = ToItem(data.ItemToShow), place = job.item;
@@ -400,6 +443,8 @@ __attribute__((noinline)) int OnDrop(const ItemWord *item) {
         GameKind, &from, &place, &show, job.cell.x, job.cell.y, inside, 0, 0, 0, 0);
 }
 const HookSpec hooks[] = {{{DropItem, 32, 0x2EB9A533}, reinterpret_cast<std::uintptr_t>(OnDrop), HookKind::Mitm},
+                          {{PlantItem, 32, 0xBF46ECBA}, reinterpret_cast<std::uintptr_t>(OnPlant), HookKind::Mitm},
+                          {{RequestPlace, 32, 0x3499F201}, reinterpret_cast<std::uintptr_t>(OnRequest), HookKind::Mitm},
                           {{PlayBury, 32, 0x7DFD1164}, reinterpret_cast<std::uintptr_t>(OnPlayBury), HookKind::Mitm},
                           {{StartRecord, 32, 0xAF9A2825}, reinterpret_cast<std::uintptr_t>(OnStartRecord), HookKind::Mitm},
                           {{BreakRock, 32, 0xED010281}, reinterpret_cast<std::uintptr_t>(OnBreakRock), HookKind::Mitm},
@@ -448,6 +493,18 @@ void Step() {
 }
 void SetMethod(int value) { method = value >= 0 && value < int(Method::Count) ? Method(value) : Method::Game; }
 void SetAnim(int value) { anim = value >= 0 && value < int(Anim::Count) ? Anim(value) : Anim::None; }
+void SetFlags(int value) {
+    core::LockGuard guard(flags_mutex);
+    item_flags = FlagsSpecified(value) ? value : NoFlags;
+}
+int Flags() {
+    // ゲームのスレッドでは設定変更が終わるのを待たない。
+    if (flags_mutex.TryLock()) {
+        last_flags = item_flags;
+        flags_mutex.Unlock();
+    }
+    return last_flags;
+}
 void SetUnlimited(bool on) { unlimited = on; }
 bool Unlimited() { return unlimited; }
 bool SetOverlap(bool on) { return overlap_patch.Set(on) == Result::Ok; }
@@ -467,14 +524,17 @@ bool AtFeet(std::uint16_t item) {
     return true;
 }
 bool Auto(std::uint16_t item, bool rush) { return ready && (rush || !runner.Animating()) && Enough(port.room()) && AtFeet(item); }
-bool Place(int x, int y, std::uint16_t item) {
+bool Place(int x, int y, std::uint16_t item, int flags) {
     if (!ready || method == Method::Game || !Allowed(method, {x, y}) || !Actor() || !IsOutdoor()) return false;
     if (method == Method::FromTree && !WithinReach(Own(), {x, y})) return false; // 遠いマスには落とせない
     if (!IsEmpty({item, 0}) && !field_items::HasModel(item)) return false; // 演出は出せない。演出なしで入れる
-    if (ItemWord asked; runner.Planned({x, y}, asked) && asked.id == item) return true;
+    const ItemWord word = ApplyFlags({item, 0}, flags);
+    if (ItemWord asked; runner.Planned({x, y}, asked) && asked.id == word.id && asked.flags == word.flags) return true;
     std::uint32_t value;
     if (Planned(x, y, value) && !UnderTree(x, y)) return true;
-    return runner.Add({{x, y}, {item, 0}, method, anim, std::uint8_t(Room())});
+    Job job{{x, y}, word, method, anim, std::uint8_t(Room())};
+    job.explicit_flags = FlagsSpecified(flags);
+    return runner.Add(job);
 }
 bool Planned(int x, int y, std::uint32_t &value) {
     if (!ready || !Actor()) return false;

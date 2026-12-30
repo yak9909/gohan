@@ -111,6 +111,7 @@ def main() -> int:
     run(['tests/host/test_jobs_files.cpp', 'src/core/jobs.cpp', 'src/core/files.cpp', 'src/core/frame.cpp'], 'test_jobs_files')
     run(['tests/host/test_romfs.cpp', 'src/game/romfs.cpp', 'src/game/romfs_self.cpp'], 'test_romfs')
     run(['tests/host/test_kanji_engine.cpp', 'src/game/kanji_engine.cpp', 'src/game/romfs.cpp'], 'test_kanji_engine')
+    run(['tests/host/test_ctrpf_heap.cpp'], 'test_ctrpf_heap', ('tests/host/ctrpf_stubs', 'third_party/libctrpf/include'))
     run(['tests/host/test_chat_conversion.cpp', 'src/game/chat_conversion.cpp'], 'test_chat_conversion')
     run(['tests/host/test_keyboard_keys.cpp'], 'test_keyboard_keys')
     run(['tests/host/test_key_pictures.cpp', 'src/game/lyt/key_pictures.cpp', 'src/ui/candidate_bar_keys.cpp'], 'test_key_pictures')
@@ -123,6 +124,9 @@ def main() -> int:
     run(['tests/host/test_grass_copies.cpp'], 'test_grass_copies')
     run(['tests/host/test_switch_watch.cpp'], 'test_switch_watch')
     run(['tests/host/test_player_switch.cpp'], 'test_player_switch')
+    run(['tests/host/test_player_switch_entry.cpp', 'src/features/player_switch/player_switch.cpp',
+         'src/core/frame.cpp', 'src/core/utf.cpp'], 'test_player_switch_entry',
+         ('tests/host/player_switch_fakes', 'src', 'build/host/gen-sample'))
     run(['tests/host/test_menu_load.cpp'], 'test_menu_load')
     run(['tests/host/test_terrain.cpp'], 'test_terrain')
     run(['tests/host/test_terrain_preview.cpp'], 'test_terrain_preview')
@@ -169,6 +173,20 @@ def main() -> int:
     run(['tests/host/test_field_caves.cpp', 'src/game/field_caves.cpp'], 'test_field_caves', ('src', 'tests/host'))
     run(['tests/host/test_encrypted_value.cpp', 'src/game/encrypted_value.cpp'], 'test_encrypted_value')
     run(['tests/host/test_town_rules.cpp', 'src/game/town_buildings_rules.cpp'], 'test_town_rules')
+    run(['tests/host/test_town_fruit.cpp'], 'test_town_fruit')
+    run(['tests/host/test_card_native.cpp', 'src/game/card_native.cpp'], 'test_card_native')
+    run(['tests/host/test_card_touch.cpp', 'src/game/card_touch.cpp'], 'test_card_touch')
+    run(['tests/host/test_card_edit.cpp', 'src/game/card_edit.cpp'], 'test_card_edit')
+    run(['tests/host/test_card_register.cpp', 'src/game/card_register.cpp'], 'test_card_register')
+    run(['tests/host/test_card_dream.cpp', 'src/game/card_dream.cpp'], 'test_card_dream')
+    run(['tests/host/test_card_country.cpp', 'src/game/card_country.cpp'], 'test_card_country')
+    run(['tests/host/test_card_edit_native.cpp', 'src/game/card_edit.cpp', 'src/game/card_edit_native.cpp'], 'test_card_edit_native')
+    shutdown_exe = build_exe(['tests/host/test_card_shutdown.cpp', 'src/features/passport/passport.cpp',
+                              'src/core/frame.cpp', 'src/game/card_shutdown.cpp'],
+                             'test_card_shutdown', ('tests/host/card_shutdown_fakes', 'src', 'build/host/gen-sample'))
+    executions.append([str(shutdown_exe)])
+    for scenario in ('exit', 'active-exit', 'stale', 'wire-exit'):
+        executions.append([str(shutdown_exe), scenario])
     run(['tests/host/test_map_editor_rules.cpp', 'src/features/map_editor/rules.cpp'], 'test_map_editor_rules')
     run(['tests/host/test_inventory_options.cpp', 'src/game/inventory_options_rules.cpp'], 'test_inventory_options')
     run(['tests/host/test_chat_commands.cpp'], 'test_chat_commands')
@@ -178,10 +196,24 @@ def main() -> int:
     run(['tests/host/test_clone_math.cpp'], 'test_clone_math')
     run(['tests/host/test_cgfx_models.cpp'], 'test_cgfx_models')
     run(['tests/host/test_look_packets.cpp'], 'test_look_packets')
+    run(['tests/host/test_player_call.cpp', 'src/game/player_call.cpp'], 'test_player_call')
     run(['tests/host/test_drop.cpp'], 'test_drop')
+    run(['tests/host/test_map_collapse.cpp'], 'test_map_collapse')
+    run(['tests/host/test_map_players.cpp'], 'test_map_players')
+    run(['tests/host/test_street_progress.cpp', 'src/game/street_progress.cpp'], 'test_street_progress')
+    run(['tests/host/test_street_entry.cpp', 'src/features/town_street/town_street.cpp', 'src/game/street_progress.cpp',
+         'src/core/frame.cpp'], 'test_street_entry', ('tests/host/street_fakes', 'src', 'build/host/gen-sample'))
+    run(['tests/host/test_unlock_works.cpp', 'src/features/unlock_works/unlock_works.cpp'], 'test_unlock_works', ('src', 'build/host/gen-sample'))
+    run(['tests/host/test_town_grass_type.cpp', 'src/features/town/grass_type.cpp'], 'test_town_grass_type', ('src', 'build/host/gen-sample'))
+    run(['tests/host/test_badge.cpp', 'src/game/badge.cpp', 'src/game/patch_set.cpp',
+         'src/features/badge/badge.cpp'], 'test_badge', ('src', 'build/host/gen-sample'))
+    run(['tests/host/test_trap_patch.cpp', 'src/game/cheats.cpp', 'src/game/patch_set.cpp',
+         'src/game/field_caves.cpp', 'src/game/weather.cpp'], 'test_trap_patch')
     run(['tests/host/test_particle_guard.cpp'], 'test_particle_guard')
     run(['tests/host/test_field_share.cpp'], 'test_field_share')
     run(['tests/host/test_pretendo.cpp'], 'test_pretendo')
+    run(['tests/host/test_pretendo_entry.cpp', 'src/features/pretendo/pretendo.cpp', 'src/core/frame.cpp', 'src/core/format.cpp',
+         'src/menu/notice.cpp', 'build/host/gen-sample/menu_table.cpp'], 'test_pretendo_entry', ('src', 'build/host/gen-sample'))
     run(['tests/host/test_memory_image.cpp'], 'test_memory_image')
     run(['tests/host/test_room_camera.cpp'], 'test_room_camera')
     run(['tests/host/test_room_trash.cpp'], 'test_room_trash')
@@ -223,6 +255,11 @@ def main() -> int:
         'test_renderer', ('src', 'build/gen'))
     run(['tests/host/test_candidate_bar.cpp', 'src/ui/candidate_bar.cpp', 'src/ui/candidate_bar_keys.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer],
         'test_candidate_bar', ('src', 'build/gen', 'tests/host'))
+    run(['tests/host/test_feet_name.cpp', 'src/features/feet_name/feet_name.cpp', 'src/ui/feet_label.cpp', 'src/core/frame.cpp', 'src/core/feature.cpp',
+         'src/core/utf.cpp', 'src/menu/notices.cpp', 'src/menu/surface.cpp', *renderer], 'test_feet_name', ('src', 'build/host/gen-sample', 'tests/host'))
+    run(['tests/host/test_island_overlay.cpp', 'src/features/island_overlay/island_overlay.cpp', 'src/ui/island_overlay.cpp',
+         'src/core/frame.cpp', 'src/core/feature.cpp', 'src/core/utf.cpp', *renderer], 'test_island_overlay',
+        ('src', 'build/host/gen-sample', 'tests/host'))
     # ゲームの描画の層: 資源・Pane の木・ノード・導入と取り外し。ゲームの API は代役で受ける。
     lyt = ['src/game/lyt/engine.cpp', 'src/game/lyt/scene.cpp', 'src/game/lyt/nodes.cpp',
            'src/game/lyt/recording_resources.cpp', 'src/game/lyt/icon_cache.cpp', 'src/game/lyt/key_pictures.cpp',
@@ -298,6 +335,36 @@ def main() -> int:
          'src/core/frame.cpp', 'src/world/unit_cursor.cpp'], 'test_p4a2')
     run(['tests/host/test_preview.cpp', 'src/world/preview.cpp', 'src/world/scene_resources.cpp',
          'src/core/jobs.cpp', 'src/core/frame.cpp'], 'test_preview')
+    run(['tests/host/test_reactions_unlocks.cpp'], 'test_reactions_unlocks')
+    run(['tests/host/test_reactions_unlocks_entry.cpp', 'src/features/reactions_unlocks/reactions_unlocks.cpp',
+         'src/core/frame.cpp'], 'test_reactions_unlocks_entry', ('tests/host/reactions_unlocks_fakes', 'src', 'build/host/gen-sample'))
+    run(['tests/host/test_no_player_push.cpp', 'src/game/no_player_push.cpp', 'src/game/patch_set.cpp'], 'test_no_player_push')
+    run(['tests/host/test_unlock_catalog.cpp'], 'test_unlock_catalog')
+    run(['tests/host/test_unlock_songs.cpp'], 'test_unlock_songs')
+    run(['tests/host/test_unlock_book.cpp'], 'test_unlock_book')
+    run(['tests/host/test_unlock_machine.cpp'], 'test_unlock_machine')
+    run(['tests/host/test_unlock_boat.cpp'], 'test_unlock_boat')
+    run(['tests/host/test_reaction_book.cpp'], 'test_reaction_book')
+    run(['tests/host/test_best_friend.cpp'], 'test_best_friend')
+    run(['tests/host/test_island_search.cpp'], 'test_island_search')
+    run(['tests/host/test_island_player_search.cpp'], 'test_island_player_search')
+    run(['tests/host/test_island_player_search_entry.cpp', 'src/features/island_sessions/player_search.cpp', 'src/core/format.cpp'],
+        'test_island_player_search_entry', ('tests/host/player_search_fakes', 'src', 'build/host/gen-sample', 'build/gen'),
+        defines=('-DGOHAN_DEV',))
+    run(['tests/host/test_island_test_trip.cpp'], 'test_island_test_trip')
+    run(['tests/host/test_island_test_observe.cpp', 'src/game/island_test_observe.cpp'],
+        'test_island_test_observe', defines=('-DGOHAN_DEV',))
+    run(['tests/host/test_island_join.cpp'], 'test_island_join')
+    run(['tests/host/test_island_village_list.cpp'], 'test_island_village_list')
+    run(['tests/host/test_island_matching.cpp'], 'test_island_matching')
+    island_entry = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
+         'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry', ('src', 'build/host/gen-sample'))
+    for mode in ((), ('shutdown',), ('stalled',), ('joining',), ('refresh',)):
+        executions.append([str(island_entry), *mode])
+    island_entry_dev = build_exe(['tests/host/test_island_sessions_entry.cpp', 'src/features/island_sessions/island_sessions.cpp',
+         'src/core/frame.cpp', 'src/core/input_block.cpp'], 'test_island_sessions_entry_dev',
+         ('src', 'build/host/gen-sample'), defines=('-DGOHAN_DEV',))
+    executions.append([str(island_entry_dev)])
     run(['tests/host/test_bottom_screen_lease.cpp', 'src/ui/lease/bottom_screen_lease.cpp',
          'src/ui/lease/bottom_screen_lease_core.cpp', 'src/core/frame.cpp'],
         'test_bottom_screen_lease')
@@ -306,6 +373,7 @@ def main() -> int:
          'src/features/menu_screen/persist_image.cpp'], 'test_menu_save', ('src',))
     # ゲーム中のメニュー: 毎フレームの処理から描画指示まで。入力・時計・ゲーム側の描画・次の起動の保存は代役。
     game_menu = ['src/features/menu_screen/menu_screen.cpp', 'src/ui/pick_bar.cpp', 'src/ui/candidate_bar.cpp',
+                 'src/ui/feet_label.cpp', 'src/ui/island_overlay.cpp',
                  'src/ui/candidate_bar_keys.cpp', 'src/ui/input/buttons.cpp',
                  'tests/host/input_hook_stub.cpp', 'src/core/input_block.cpp',
                  'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen, 'tests/host/menu/sample_items.cpp', *renderer,
@@ -320,7 +388,7 @@ def main() -> int:
     persist_exe = build_exe(['tests/host/test_menu_screen_persist.cpp', *game_menu], 'test_menu_screen_persist',
                             ('tests/host/fakes', 'src', 'build/host/gen-sample', 'build/gen'))
     for scenario in ('empty', 'broken', 'valid', 'save', 'shutdown-gate', 'shutdown-task',
-                     'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire'):
+                     'exit-clean', 'exit-stuck', 'exit-finishes', 'exit-gate', 'exit-before-wire', 'exit-keep'):
         executions.append([str(persist_exe), scenario])
     # 描く文字がすべて字形の表にあるか（無い文字は実機で何も出ない）。
     run(['tests/host/test_menu_scenes.cpp', 'src/core/frame.cpp', 'src/core/utf.cpp', *engine, *screen,

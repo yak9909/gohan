@@ -119,6 +119,20 @@ behavior = "hold"
 hold_without_hotkey = true
 
 [[item.item]]
+id = "player.call"
+label = "ほかのプレイヤーを呼ぶ"
+desc = "同じ場所にいるほかのプレイヤーを選び、自分の場所へ呼びます。相手がいない時は実行できません。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "player.no_push"
+label = "ほかのプレイヤーに押されない"
+desc = "ほかのプレイヤーとの接触で押し出される移動を防ぎます。壁抜けとは別です。OFFで元の判定に戻ります。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "player.wall"
 label = "壁抜け"
 desc = "どこでも歩けるようになります。あなたの歩みをはばむものは何一つとして存在しません。"
@@ -154,6 +168,34 @@ behavior = "state"
 id = "player.trap"
 label = "穴に落下しない"
 desc = "穴にハマらなくなります。残念でしたね。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "player.reaction_book"
+label = "リアクション帳の拡張"
+desc = "ししょーのリアクション帳の左右の矢印から追加ページを開き、番号が付いたリアクションを選べるようにします。習得やセーブの内容は変えません。OFFで通常の帳に戻します。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "player.songs"
+label = "音楽リスト"
+desc = "自分の登録曲91曲の全登録・全消去を選びます。消去するのは再生用の登録状態だけです。所持品やカタログは変えません。自分の村の屋外でメニューを閉じて決定します。先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "player.book"
+label = "図鑑リスト"
+desc = "自分の図鑑の虫・魚・海の幸を選び、全登録または全消去を確認してから行います。全消去は選んだ種類の登録とサイズの記録を消します。博物館の寄贈や所持品は変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "player.passport_edit"
+label = "ソパカの文字を編集"
+desc = "通信中も自分のソパカの村名・名前・誕生日・夢番地・出身地・登録日をタッチして編集できます。OFFで入力を取り消します。セーブデータをバックアップしてから使用してください。"
 control = "toggle"
 behavior = "state"
 
@@ -214,6 +256,24 @@ format = "hex"
 default = 0xFFFF
 range = [0, 0xFFFF]
 step = 1
+
+[[item.item.item]]
+id = "items.drop_flags"
+label = "ドロップフラグ"
+desc = "置くアイテムのフラグを指定します。8000 は埋まった状態、0 はフラグなし、10000 は指定なし（今までどおり）です。スポイトで取ったフラグも入ります。"
+control = "number"
+source = "setting"
+format = "hex"
+default = 0x10000
+range = [0, 0x10000]
+step = 1
+
+[[item.item.item]]
+id = "items.drop_pick_feet"
+label = "足元のアイテムを指定"
+desc = "足元のアイテムのIDとフラグをドロップ設定にコピーします。地面のアイテムは変えません。"
+control = "action"
+behavior = "trigger"
 
 [[item.item.item]]
 id = "items.drop_run"
@@ -282,6 +342,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "items.feet_name"
+label = "足元のアイテム名を表示"
+desc = "足元のアイテムのフラグ・ID・名前を上画面の左下に表示します。フラグが0なら省きます。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "items.pocket"
 label = "ポケットアイテム"
 desc = "入力したIDのアイテムを持ち物の空いているスロットに入れます。"
@@ -305,6 +372,13 @@ label = "手紙アイコン->ゴミ箱"
 desc = "持ち物の手紙ボタンをゴミ箱にします。左右の矢印で、手紙とゴミ箱を切り替えられます。つかんだアイテムを捨てられ、ゴミ箱を押すと、捨てるものをえらぶ／全て削除／やめるを選べます。「捨てるものをえらぶ」では、ゲームの選択画面でいくつでも選んで、「けってい」でまとめて捨てます。"
 control = "toggle"
 behavior = "state"
+
+[[item.item]]
+id = "items.unlock_catalog"
+label = "カタログをすべてアンロック"
+desc = "自分のカタログの対象品を登録します。注文できない品の条件、図鑑・所持品・寄贈や音楽の再生登録は変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
 
 [[item.item]]
 id = "items.pocket_options"
@@ -397,11 +471,53 @@ source = "game"
 options = ["ゲームに任せる", "晴れ", "晴れ（雲あり）", "くもり", "小雨", "雨", "小雪", "雪"]
 
 [[item.item]]
+id = "town.fruit"
+label = "村の特産品"
+desc = "自分の村の特産品を変更します。通信中やセーブ中には変更しません。"
+control = "select"
+source = "game"
+lockable = false
+options = ["リンゴ", "オレンジ", "ナシ", "モモ", "さくらんぼ"]
+
+[[item.item]]
+id = "town.grass_type"
+label = "草の種類"
+desc = "自分の村の草の形を変更します。草の多さは変えません。村を読み込み直すと見た目に反映されます。通信中やセーブ中は変更しません。"
+control = "select"
+source = "game"
+lockable = false
+persist = false
+options = ["さんかく", "まる", "しかく"]
+
+[[item.item]]
 id = "town.look_up"
 label = "空を見上げない"
 desc = "あなたは勝手に空を見上げて呆けることはありません。"
 control = "toggle"
 behavior = "state"
+
+[[item.item]]
+id = "town.unlock_works"
+label = "公共事業をすべてアンロック"
+desc = "自分の村で公共事業をすべて選べるようにします。建物や進めている事業は変更しません。セーブデータをバックアップしてから使ってください。"
+control = "action"
+behavior = "trigger"
+menu = "on_apply"
+confirm = "hotkey"
+
+[[item.item]]
+id = "town.unlock_machine"
+label = "QRミシンをアンロック"
+desc = "エイブルシスターズの村共通のQRミシンと自分の利用条件を解放します。ほかの住人の個人データは変えません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "town.street"
+label = "商店街の進み具合を変更"
+desc = "商店街のお店を選んで、現在の進み具合を変更します。決定した時だけ書き込みます。セーブデータをバックアップしてから使ってください。"
+control = "action"
+behavior = "trigger"
 
 [[item.item]]
 id = "town.works_editor"
@@ -416,6 +532,48 @@ id = "game"
 label = "ゲーム"
 desc = "ゲーム全体に関するチートです。"
 control = "folder"
+
+[[item.item]]
+id = "game.map_collapse"
+label = "地図を上にしまう"
+desc = "下画面の地図の下のまん中を上になぞると、上画面の右下に小さな地図を表示します。上に残った部分を下になぞると戻ります。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "game.map_players"
+label = "地図にほかの人を表示"
+desc = "同じ場所にいるほかのプレイヤーの位置を地図に表示します。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "game.unlock_boat"
+label = "かっぺいの船を解放"
+desc = "自分の船の利用条件を解放します。運賃やクラブ加入、オンライン島への参加処理は変更しません。自分の村の屋外で使い、先にセーブデータをバックアップしてください。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "game.island_sessions"
+label = "オンライン島のセッション一覧"
+desc = "通信プレイ中でなければ村や屋内、駅で実行できます。メニューを閉じるとインターネットに接続して検索します。最大1件または18件。選択中を除き約5秒おきで更新します。参加または新規を選ぶとその場から島へ出発します。検索は村IDと住人IDを4文字ずつ、続けて16進数8文字で入力します。一覧の島に順番に参加します。帰りは通常の操作が必要です。接続・検索はBで取消できます。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "game.best_friend"
+label = "ベストフレンドの接続を保つ"
+desc = "しずえスキップや通信エラーでベストフレンド接続が切れたときに再接続します。手動でOFFにしたときや島の通信中は開始しません。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
+id = "game.island_overlay"
+label = "オンライン島の識別番号を表示"
+desc = "オンライン島滞在中、上画面左上にセッション番号と同じ島にいるプレイヤーの名前・住人と村の組の識別番号を表示します。取得できない情報は表示しません。"
+control = "toggle"
+behavior = "state"
 
 [[item.item]]
 id = "game.keyboard"
@@ -535,6 +693,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "game.badge"
+label = "パロンチーノを出現させない"
+desc = "バッジをくれるパロンチーノが出てこないようにします。ほかのキャラや、もらったバッジはそのままです。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "game.text"
 label = "メッセージ即表示"
 desc = "メッセージの字送りを即時に完了させます。しずえやかっぺいの面倒な話を聞く必要はもうありません。"
@@ -562,18 +727,47 @@ label = "Pretendo"
 desc = "有志のサーバーPretendoに関するチートです。"
 control = "folder"
 
+# この下は値として持つトグル。初めから ON で、固定すると OFF も次の起動に残る。
 [[item.item.item]]
 id = "game.pretendo.connect"
 label = "Pretendoに接続"
-desc = "有志のサーバーPretendoで通信できるようにします。本体の側の設定とPretendoのアカウントが別に必要です。通信を始める前にONにしてください。"
+desc = "有志のサーバーPretendoで通信できるようにします。初めからONです。本体の側の設定とPretendoのアカウントが別に必要です。変える時は、通信を始める前にしてください。OFFで固定すると、次の起動でもOFFのままです。"
 control = "toggle"
-behavior = "state"
+behavior = "value"
+source = "setting"
+default = true
 
-# 値として持つトグル。初めから ON で、固定すると OFF も次の起動に残る。
 [[item.item.item]]
 id = "game.pretendo.guard"
 label = "掲示板の攻撃を防ぐ"
 desc = "長すぎる掲示板の書き込みが通信で届くと、ゲームのメモリが壊れ、悪用されると勝手な命令を動かされます。ONの間は、正しい長さに切ってから受け取り、防いだ時に通知します。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.town_guard"
+label = "村のデータの攻撃を防ぐ"
+desc = "ほかの人の村をたずねる時に届く村のデータに、おかしな位置や長さの物があると、ゲームのメモリが壊れます。ONの間は、ホストから届いた正しい位置と長さの物だけを受け取り、ほかは捨てて通知します。オンライン島では、自分の村を書きかえられないように全部捨てます。壊れたデータを送る村には入れない事があります。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.design_guard"
+label = "マイデザインの攻撃を防ぐ"
+desc = "自分が持っている10枚のマイデザインやセーブの中身を、ほかの人が通信で書きかえられるのを防ぎます。ONの間は、持ち主が自分で変えた物だけを受け取り、ほかは捨てて通知します。エイブルシスターズに飾る・入れ替える・もらうは、今までどおりできます。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.island_display"
+label = "島で展示の書きかえを防ぐ"
+desc = "オンライン島にいる間、自分の村のエイブルシスターズの展示を、ほかの人が通信で書きかえられるのを防ぎます。村の旗や地面、住民の服などのデザインも守ります。村をたずね合う時の展示には効きません。Pretendoに接続がOFFでも効きます。"
 control = "toggle"
 behavior = "value"
 source = "setting"

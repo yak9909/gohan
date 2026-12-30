@@ -5,9 +5,12 @@
 #include "game/lyt/scene.hpp"
 #include "ui/renderer/renderer.hpp"
 #include "features/menu_screen/canvas_surface.hpp"
+#include "ui/feet_label.hpp"
+#include "font_fixture.hpp"
 #include "menu/desktop_paint.hpp"
 #include "menu/sample_items.hpp"
 #include "menu/shell.hpp"
+#include "menu/timing.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -845,7 +848,154 @@ bool DesktopScene(const std::filesystem::path &directory, int index, const std::
     return Capture(directory, index, 0);
 }
 
+// ゲームの書体・字形はPCの代役。ここでは製品のラベルと通知キューから出る描画指示を検査する。
+bool CheckFeet(const renderer::Canvas &canvas, std::u16string_view flags, std::u16string_view id,
+               std::u16string_view name, bool shortened, int right_limit) {
+    const auto view = canvas.View();
+    if (id.empty()) return view.Count() == 0;
+    if (view.Count() != 2u + !flags.empty() + !name.empty()) return false;
+    const auto &background = view.commands[0];
+    const auto &box = background.bounds;
+    if (background.kind != lyt::Kind::Rectangle || box.x != 6 || box.y + box.height != 234 ||
+        box.x + box.width > right_limit || box.width <= 8 || box.height <= 8)
+        return false;
+    std::size_t index = 1;
+    int x = box.x + 4;
+    unsigned scale = 0;
+    const auto check = [&](std::u16string_view expected, std::uint32_t color, bool prefix) {
+        if (expected.empty()) return true;
+        const auto &cmd = view.commands[index++];
+        const auto *text = view.header.Text(cmd);
+        if (cmd.kind != lyt::Kind::Text || cmd.font != lyt::Font::Game || !text || !cmd.length ||
+            cmd.color != color || cmd.bounds.x != x || cmd.bounds.y != box.y + 4 ||
+            cmd.bounds.width <= 0 || cmd.bounds.height <= 0 ||
+            cmd.bounds.x + cmd.bounds.width > box.x + box.width - 4 ||
+            cmd.bounds.y + cmd.bounds.height > box.y + box.height - 4 ||
+            (scale && cmd.scale != scale))
+            return false;
+        const std::u16string_view actual(text, cmd.length);
+        scale = cmd.scale;
+        x += cmd.bounds.width;
+        return prefix ? actual.size() < expected.size() && expected.starts_with(actual) && actual.size() > 1 :
+                        actual == expected;
+    };
+    return check(flags, 0xFFFFC060u, false) && check(id, 0xFF80D8FFu, false) &&
+           check(name, 0xFFFFFFFFu, shortened) && x == box.x + box.width - 4;
+}
+
+bool FeetNotices(const std::filesystem::path &directory, int index, const std::string &scene) {
+    namespace feet = gohan::ui::feet_label;
+    font_fixture::Font font;
+    // 代役アトラスの送り（ASCII 4、和文 8画素）を、最小倍率180/400でも覆う幅にする。
+    // 代役の実際の字形が、ラベルの地や次の色の文字に重なるのを防ぐ。
+    using namespace gohan::game::generated;
+    auto *ascii = font.b.Put<NwFontCmap>(2);
+    ascii->first_character = 0x20; ascii->last_character = 0x7E; ascii->method = 0;
+    const std::uint16_t first = 100;
+    std::memcpy(reinterpret_cast<unsigned char *>(ascii) + sizeof(NwFontCmap), &first, 2);
+    auto *widths = font.b.Put<NwFontCwdh>(95 * sizeof(NwFontCharWidths));
+    widths->first_glyph = first; widths->last_glyph = first + 94;
+    for (int i = 0; i < 95; ++i) widths->widths[i] = {0, 9, 9};
+    font.info->cmap = ascii;
+    font.info->cwdh = widths;
+    font.info->default_widths = {0, 18, 18};
+    font.b.Seal();
+    gohan::game::SetLoadedUiFontForHost(&font.res);
+    auto canvas = std::make_unique<renderer::TopCanvas>();
+    canvas->Begin(lyt::Screen::Top);
+    std::u16string_view flags = u"(8000)", id = u"002B", name = u" あい漢字";
+    bool shortened = false, visible = true, valid = true;
+    int right_limit = 400;
+    std::uint16_t flag_value = 0x8000, id_value = 0x002B;
+    std::string text = "あい漢字";
+    if (scene == "feet-only" || scene == "feet-unflagged") {
+        flags = {};
+        flag_value = 0;
+    } else if (scene == "feet-changed") {
+        feet::Set(true, id_value, flag_value, text);
+        const auto revision = feet::Revision();
+        valid = feet::Paint(*canvas) && CheckFeet(*canvas, flags, id, name, false, right_limit);
+        canvas->Begin(lyt::Screen::Top);
+        flags = u"(ABCD)";
+        flag_value = 0xABCD;
+        // 名前・IDが変わらなくても、フラグだけで描画の更新が必要。
+        feet::Set(true, id_value, flag_value, text);
+        valid = valid && feet::Revision() != revision;
+    } else if (scene == "feet-loading" || scene == "feet-unknown") {
+        // 新しい ID の名前が用意されるまでは、古い名前を表示しない。
+        feet::Set(true, id_value, flag_value, text);
+        id = u"10AF";
+        id_value = 0x10AF;
+        name = scene == "feet-loading" ? u"" : u" 不明";
+        text = scene == "feet-loading" ? "" : "不明";
+    } else if (scene == "feet-long") {
+        text.clear();
+        std::u16string wide = u" ";
+        for (int i = 0; i < 30; ++i) { text += "あい"; wide += u"あい"; }
+        right_limit = 150;
+        feet::Set(true, id_value, flag_value, text);
+        valid = feet::Paint(*canvas, right_limit) && CheckFeet(*canvas, flags, id, wide, true, right_limit);
+        canvas->Begin(lyt::Screen::Top);
+        // wide はブロック外へ持ち出さず、次の描画指示も同じ文字で検査する。
+        shortened = true;
+    } else if (scene == "feet-empty" || scene == "feet-off") {
+        feet::Set(true, id_value, flag_value, text);
+        visible = false;
+        flags = id = name = {};
+        flag_value = id_value = 0;
+        text.clear();
+    } else if (scene != "feet-flagged" && scene != "feet-notices" && scene != "feet-notices-full") {
+        valid = false;
+    }
+    feet::Set(visible, id_value, flag_value, text);
+    valid = valid && feet::Visible() == visible && feet::Paint(*canvas, right_limit);
+    std::u16string long_name = u" ";
+    if (shortened) {
+        for (int i = 0; i < 30; ++i) long_name += u"あい";
+        name = long_name;
+    }
+    valid = valid && CheckFeet(*canvas, flags, id, name, shortened, right_limit);
+    const std::size_t label_count = canvas->View().Count();
+    auto queue = std::make_unique<gohan::menu::NoticeQueue>();
+    const int count = scene == "feet-notices-full" ? 7 : scene == "feet-notices" ? 2 : 0;
+    namespace timing = gohan::menu::timing;
+    static_assert(6 * timing::kNoticeSpawnMs < timing::kNoticeHoldMs);
+    const unsigned now = count ? (count - 1) * timing::kNoticeSpawnMs + timing::kNoticeEnterMs : 0;
+    for (int i = 0; i < count; ++i)
+        queue->Add(Note("通知", "足元の確認"), i * timing::kNoticeSpawnMs);
+    gohan::features::menu_screen::CanvasSurface surface(*canvas, lyt::Screen::Top);
+    queue->Draw(surface, now, false);
+    const auto view = canvas->View();
+    valid = valid && !surface.dropped() && !surface.truncated();
+    if (count) {
+        valid = valid && view.Count() > label_count && label_count > 0;
+        int titles = 0, bodies = 0, pictures = 0;
+        if (label_count) {
+            const auto &box = view.commands[0].bounds;
+            for (std::size_t i = label_count; i < view.Count(); ++i) {
+                const auto &command = view.commands[i];
+                const auto &r = command.bounds;
+                if (command.kind == lyt::Kind::Text) {
+                    const std::u16string_view text(view.header.Text(command), command.length);
+                    titles += text == u"通知";
+                    bodies += text == u"足元の確認";
+                } else ++pictures;
+                if (r.x < box.x + box.width && box.x < r.x + r.width &&
+                    r.y < box.y + box.height && box.y < r.y + r.height)
+                    valid = false;
+            }
+        }
+        valid = valid && titles == count && bodies == count && pictures == count * 12;
+    }
+    Present(*canvas);
+    feet::Set(false, 0, 0, {});
+    gohan::game::SetLoadedUiFontForHost(nullptr);
+    if (!valid) std::cerr << scene << ": 足元ラベルの描画指示が仕様と異なります\n";
+    return valid && Capture(directory, index, static_cast<int>(now));
+}
+
 bool Render(const std::filesystem::path &directory, int index, const std::string &name) {
+    if (name.rfind("feet-", 0) == 0) return FeetNotices(directory, index, name);
     // 場面ごとに仮の値を既定へ戻す（設定画面の場面が、後の一覧の場面の値を変えないように）。
     g_money_value = 48210;
     g_weather_value = 1;

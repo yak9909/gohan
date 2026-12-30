@@ -18,7 +18,7 @@ constexpr const char *Title = "ドロップアイテム";
 enum class Phase { Off, Waiting, Picking } phase = Phase::Off;
 bool wired = false, b_held = true;
 int seen = -1; // 最後に入れた枠
-std::uint16_t item = 0;
+std::uint32_t item = 0;
 block::Owner owner;
 
 void Tell(const char *text, bool red = false) { menu::PostText(Title, text, red); }
@@ -38,8 +38,8 @@ menu::Result Run() {
 }
 void TellItem() {
     char name[96], text[128];
-    if (!game::items::SharedNames().NameUtf8(item, name, sizeof(name))) name[0] = '\0';
-    std::snprintf(text, sizeof(text), "%04X %s にしました", unsigned(item), name);
+    if (!game::items::SharedNames().NameUtf8(std::uint16_t(item), name, sizeof(name))) name[0] = '\0';
+    std::snprintf(text, sizeof(text), "%04X %s (フラグ %04X) にしました", unsigned(std::uint16_t(item)), name, unsigned(item >> 16));
     Tell(text);
 }
 void Step() {
@@ -56,8 +56,13 @@ void Step() {
     if (phase == Phase::Picking) {
         if (const int slot = select::Slot(); slot >= 0 && slot != seen) {
             seen = slot;
-            if (const auto picked = select::Item(); picked && menu::WriteSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), picked)) item = picked;
-            else Tell("このアイテムは使えません", true);
+            const auto picked = select::Item();
+            const auto flag_id = static_cast<menu::u16>(menu::MenuId::ItemsDropFlags);
+            menu::s32 previous;
+            if (picked && menu::ReadSetting(flag_id, previous) && menu::WriteSetting(flag_id, std::uint16_t(picked >> 16))) {
+                if (menu::WriteSetting(static_cast<menu::u16>(menu::MenuId::ItemsDropItem), std::uint16_t(picked))) item = picked;
+                else { menu::WriteSetting(flag_id, previous); Tell("このアイテムは使えません", true); }
+            } else Tell("このアイテムは使えません", true);
         }
         const bool closed = select::Now() != select::Mode::One; // 持ち物を閉じた
         if (closed || (pressed && !menu_open)) {

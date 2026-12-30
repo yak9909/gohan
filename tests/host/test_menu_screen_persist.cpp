@@ -128,6 +128,20 @@ std::vector<std::uint8_t> ValidSection() {
     return std::vector<std::uint8_t>(buffer, buffer + size);
 }
 
+// 固定していないトグルの ON を「トグルを全て保持」で残した欄。ホットキーを外してあるので、起動すると効果が入る。
+std::vector<std::uint8_t> KeptToggleSection() {
+    persist::Saved saved;
+    saved.keep_toggles = true;
+    saved.press_keys = menu::key::Start;
+    saved.count = 1;
+    saved.records[0].item = Item("sample.flag");
+    saved.records[0].fields = persist::kOn | persist::kHotkey;
+    static std::uint8_t buffer[core::limits::PersistBytes];
+    const std::size_t size = persist::Encode(saved, menu::kMenuItems, menu::kMenuItemCount, buffer, sizeof(buffer));
+    assert(size > 0);
+    return std::vector<std::uint8_t>(buffer, buffer + size);
+}
+
 // 保存された欄を、読み込みの検査と同じ規則で読み直す。
 persist::Saved ReadBack() {
     persist::Saved saved;
@@ -190,6 +204,8 @@ void Begin(const std::string &scenario) {
         Fake::gohanFile = {'G', 'H', 'N', '3', 1, 0, 0, 0, 0, 0, 0xFF, 0xFF};
     } else if (scenario == "valid") {
         Fake::gohanFile = ValidSection();
+    } else if (scenario == "exit-keep") {
+        Fake::gohanFile = KeptToggleSection();
     }
     Fake::onLoad = ProbeLoad;
     assert(menu_screen::BindItems(menu::sample::kBindings, menu::sample::kBindingCount));
@@ -311,6 +327,21 @@ void ScenarioExitGate() {
     assert(Fake::sleeps == sleeps);
     assert(menu_screen::Gate().Stopped() && Fake::gohanSaves == 0);
     std::puts("menu screen persist (exit signal, gate held): ok");
+}
+
+// 「トグルを全て保持」で戻した ON は、終了で機能が自分から外れても、OFF として保存されない。
+void ScenarioExitKeepsToggles() {
+    Frames(40);
+    auto &flag = menu::sample::Get().flag;
+    assert(flag && Fake::gohanSaves == 0);
+    menu_screen::RequestStopSaving();
+    flag = false; // 終了の合図を受けた機能が、効果を外す
+    Frames(40);   // 終了の途中でも、毎フレームの処理はまだ動く
+    menu_screen::StopSavingForExit();
+    assert(Fake::taskStarts == 0 && Fake::gohanSaves == 0);
+    assert(ReadBack().count == 1); // 前の保存が残っている
+    menu_screen::Feature().Shutdown();
+    std::puts("menu screen persist (exit keeps toggles): ok");
 }
 
 // 登録が済む前の合図は、停止の要求だけ置いて、待たずに戻る（作業がまだ無い）。
@@ -458,7 +489,7 @@ int main(int argc, char **argv) {
     assert(scenario == "empty" || scenario == "broken" || scenario == "valid" || scenario == "save" ||
            scenario == "shutdown-gate" || scenario == "shutdown-task" || scenario == "exit-clean" ||
            scenario == "exit-stuck" || scenario == "exit-finishes" || scenario == "exit-gate" ||
-           scenario == "exit-before-wire");
+           scenario == "exit-before-wire" || scenario == "exit-keep");
     if (scenario == "exit-before-wire") { // 登録の前の合図: 描画も機能も導入しない
         ScenarioExitBeforeWire();
         return 0;
@@ -475,6 +506,7 @@ int main(int argc, char **argv) {
     else if (scenario == "exit-clean") ScenarioExitClean();
     else if (scenario == "exit-stuck") ScenarioExitStuck();
     else if (scenario == "exit-finishes") ScenarioExitFinishes();
+    else if (scenario == "exit-keep") ScenarioExitKeepsToggles();
     else ScenarioExitGate();
     renderer::RendererFeature().Shutdown();
     return 0;

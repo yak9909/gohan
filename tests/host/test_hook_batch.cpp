@@ -8,10 +8,10 @@ namespace {
 std::map<std::uintptr_t, std::uint32_t> words;
 std::vector<unsigned> installed, removed;
 bool paused = false, supported = true;
-unsigned fail = 99, pauses = 0, resumes = 0;
+unsigned fail = 99, pauses = 0, resumes = 0, pauseCalls = 0, resumeCalls = 0;
 bool Supported() { return supported; }
-bool Pause() { const bool own = !paused; paused = true; if (own) ++pauses; return own; }
-void Resume(bool own) { if (own) { paused = false; ++resumes; } }
+bool Pause() { ++pauseCalls; const bool own = !paused; paused = true; if (own) ++pauses; return own; }
+void Resume(bool own) { ++resumeCalls; if (own) { paused = false; ++resumes; } }
 bool Read(std::uintptr_t address, std::uint8_t &byte) {
     assert(paused);
     auto it = words.find(address & ~std::uintptr_t(3));
@@ -53,6 +53,20 @@ int main() {
         batch.Shutdown(); assert((removed == std::vector<unsigned>{2, 1, 0}));
         assert(patch.Wire() == Result::Ok && duplicate.Wire() == Result::Unsupported);
         patch.Shutdown(); assert(duplicate.Wire() == Result::Ok);
+    }
+    // 停止済みの終了は、フレーム同期のPauseもResumeも呼ばず所有をすべて解く。
+    {
+        HookBatch batch(backend, specs), next(backend, specs);
+        removed.clear();
+        assert(batch.Wire() == Result::Ok);
+        paused = true; // 呼出元が停止済み。
+        const auto p = pauseCalls, r = resumeCalls;
+        batch.ShutdownStopped(); batch.ShutdownStopped(); batch.Shutdown();
+        assert((removed == std::vector<unsigned>{2, 1, 0}));
+        assert(paused && pauseCalls == p && resumeCalls == r);
+        paused = false;
+        assert(next.Wire() == Result::Ok);
+        next.Shutdown();
     }
     supported = false;
     HookBatch wrong(backend, specs);

@@ -1,6 +1,7 @@
 #pragma once
 #include "game/patch_set.hpp"
 #include <array>
+#include <cstdint>
 
 // 屋外の住民の動きを預かる（開発版だけ）。ゲームのスレッドから呼ぶ。
 // 住民は自分のふるまいの表を毎フレーム引いて動く。その表を自前の物に向けるだけで、コードは書き換えない。
@@ -51,7 +52,7 @@ bool KeepingChopping();
 Result DropForPlayer(bool on);
 bool DroppingForPlayer();
 // DropForPlayer が ON の間、このマスへ置く仕事を預かる。預かれば true。住民が置けないマスは、最後に直接置く。
-bool PlaceFor(int x, int y, std::uint16_t item);
+bool PlaceFor(int x, int y, std::uint32_t item);
 bool Planned(int x, int y, std::uint32_t &value); // 預かっていてまだ置いていないマスか
 bool Unplan(int x, int y);                        // 取りやめる
 // 村の外にいる住民を自分の周りへ移す / 家の中にいる住民を外へ出す。count は対象にした人数。

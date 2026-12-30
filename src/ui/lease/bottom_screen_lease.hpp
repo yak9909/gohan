@@ -5,6 +5,8 @@ namespace gohan::ui {
 struct LeaseStatus {
     LeaseStage stage = LeaseStage::Shown;
     bool requested = false, hidden = false, restoring = false, restored = true, drained = true, stopping = false;
+    // この状態に反映済みの公開要求。古い「返却済み」で排他取得しない。
+    std::uint32_t request_serial = 0;
 };
 // 要求・返却はプラグインのメインスレッド一つから呼ぶ。
 // Cleanup はゲームのフレームで停止・参照の取り外しを進め、全資源を返したら true。
@@ -35,6 +37,11 @@ class BottomScreenLease {
 namespace bottom_screen_lease {
 bool ConfigureCleanup(unsigned owner, BottomScreenLease::Cleanup);
 bool Acquire(std::uint32_t owners, bool over_chat = false);
+// 他の画面と重ねられない純正一覧用。1ビットだけ、全返却と復帰が済んでいる時だけ取得。
+// Release と ResourcesReturned が両方成功するまで別の持ち主を入れない。
+bool AcquireExclusive(std::uint32_t owner);
+// 純正一覧の参照が消えた後だけ、所有と資源を同時に返す。待たないので失敗時は再試行。
+bool ReleaseExclusive(std::uint32_t owner);
 bool Release(std::uint32_t owners);
 // 資源の返却も含む。資源を持たない持ち主（ゲームの画面を開く物）が使う。
 bool HandOver(std::uint32_t owners);

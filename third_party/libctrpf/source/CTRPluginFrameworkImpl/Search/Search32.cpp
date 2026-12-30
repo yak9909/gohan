@@ -30,6 +30,11 @@ namespace CTRPluginFramework
         }
 
         _pool = Heap::Alloc(0x60000);
+        if (!_pool)
+        {
+            Error.pool = true;
+            return;
+        }
         // Init parent's variables
         _checkValue.U32 = parameters.value32.U32;
         _flags = parameters.flags;

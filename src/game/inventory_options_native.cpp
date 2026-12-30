@@ -112,7 +112,7 @@ void RunKind(BsMenuItem *screen, Kind kind) {
         return;
     }
     case Pick:
-        if (pick) pick(std::uint16_t(item & 0x7FFF));
+        if (pick) pick(item & 0xFFFF7FFFu);
         sound::Play(sound::Decide);
         return;
     default: return;

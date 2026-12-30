@@ -872,6 +872,16 @@ void TestAsk() {
     assert(e.Ask(question));
     e.CancelAsk(); // 答えは返さない
     assert(e.Dialog() == DialogKind::None && ask_calls == 3);
+    const auto other = +[](bool) {};
+    assert(e.Ask({"別の確認", "決定", other}));
+    assert(e.Asking(other) && !e.Asking(AskReply));
+    e.CancelAskFor(AskReply); // 古い機能からの取消では別の質問が残る
+    assert(e.Asking(other) && ask_calls == 3);
+    e.CancelAskFor(other);
+    assert(!e.Asking(other) && e.Dialog() == DialogKind::None);
+    assert(e.Ask(question) && e.Asking(AskReply));
+    e.CancelAskFor(AskReply);
+    assert(!e.Asking(AskReply) && ask_calls == 3);
     assert(e.SetValue(Idx(MenuId::Num), 55) && !e.RequestClose(h->now));
     assert(!e.Ask(question)); // ほかの確認が出ている間は出さず、閉じもしない
     e.CancelAsk();

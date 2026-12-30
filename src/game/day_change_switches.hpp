@@ -54,7 +54,7 @@ class Switches {
 
   private:
     struct Word { std::uint32_t address = 0, original = 0, now = 0; };
-    static constexpr std::uint32_t Bytes(How how) { return how == How::SkipRegister ? 2 : 4; }
+    static constexpr std::uint32_t Bytes(How how) { return (how == How::SkipRegister || how == How::KeepItems) ? 2 : 4; }
     static std::uint16_t Half(const Word *words, unsigned count, std::uint32_t at) {
         for (unsigned i = 0; i < count; ++i) if (words[i].address == (at & ~3u)) return std::uint16_t(words[i].original >> (at & 2) * 8);
         return 0;
@@ -62,6 +62,7 @@ class Switches {
     static constexpr std::uint32_t Replacement(How how) {
         constexpr std::uint32_t Nothing = 0x46C0, Zero = 0x2000; // MOV R8, R8 / MOVS R0, #0
         switch (how) {
+        case How::KeepItems: return Zero;
         case How::Zero: return Nothing << 16 | Zero;
         case How::SkipArm: return 0xE320F000;   // NOP
         case How::ZeroArm: return 0xE3A00000;   // MOV R0, #0

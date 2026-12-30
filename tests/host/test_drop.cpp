@@ -22,6 +22,35 @@ void Steps(Runner &r, unsigned n) { while (n--) r.Step(0); }
 } // namespace
 
 int main() {
+    // 指定なしは既存の旗を保ち、明示0は旗だけを消す。埋没印は ID ではなく上位半語。
+    constexpr ItemWord original{0x2001, 0x2345};
+    static_assert(ApplyFlags(original, NoFlags).flags == 0x2345);
+    constexpr ItemWord tagged{0xA001, 0x2345};
+    static_assert(ApplyFlags(tagged, NoFlags).id == 0xA001 && ApplyFlags(tagged, NoFlags).flags == 0x2345);
+    static_assert(ApplyFlags(tagged, 0).id == 0xA001 && ApplyFlags(tagged, 0).flags == 0);
+    static_assert(ApplyFlags(tagged, 0x8000).id == 0xA001 && ApplyFlags(tagged, 0x8000).flags == 0x8000);
+    // 変換済みの品（植えた花・火花の番号）にも同じ指定。ただし局所呼出以外は変更しない。
+    constexpr ItemWord converted{0x33A0, 0};
+    static_assert(ApplyFlags(converted, NoFlags).flags == 0 && ApplyFlags(converted, 0x8000).id == 0x33A0);
+    static_assert(OverrideRequest(true, false, true, 0x0A, 0));
+    static_assert(OverrideRequest(true, false, true, 0x0C, 0x8000));
+    static_assert(OverrideRequest(true, false, true, 0x10, 0xFFFF));
+    static_assert(!OverrideRequest(true, false, true, 0x0A, NoFlags));
+    static_assert(!OverrideRequest(true, false, false, 0x0C, 0x8000));
+    static_assert(!OverrideRequest(true, true, true, 0x0A, 0x8000));
+    static_assert(!OverrideRequest(false, false, true, 0x0A, 0x8000));
+    static_assert(!OverrideRequest(true, false, true, 0x0B, 0x8000));
+    static_assert(ApplyFlags(original, 0).id == original.id && ApplyFlags(original, 0).flags == 0);
+    static_assert(ApplyFlags(original, 0x8000).flags == 0x8000);
+    static_assert(ApplyFlags(original, 0xFFFF).flags == 0xFFFF);
+    static_assert(ApplyFlags(original, -1).flags == original.flags);
+    static_assert(ApplyFlags({}, 0x8000).flags == 0);
+    static_assert(ItemValue(0x2001, 0x8000) == 0x80002001u);
+    static_assert(ItemValue(0x2001, NoFlags) == 0x2001u && ItemValue(0x2001, 0) == 0x2001u);
+    static_assert(ItemFlags(0x80002001u) == 0x8000 && ItemFlags(0x0000A001u) == 0);
+    static_assert(ItemValue(0x7FFE, 0x8000) == 0x7FFE);
+    const auto buried = MakeNotice(Method::Bury, {}, ApplyFlags(original, 0x8000), original, 0, 0, 0, {20, 30});
+    assert(buried.to.id == original.id && buried.to.flags == 0x8000 && buried.show.flags == original.flags);
     // 知らせの中身: 確定させる印と、余分な処理を起こさない品。
     StatePacket packet{};
     packet.room = 3; packet.serial = 9;
@@ -45,6 +74,15 @@ int main() {
     assert(raw[0] == 0x26 && raw[4] == 0x01 && raw[5] == 0x20 && raw[12] == (0x0E << 2 | 2) && raw[13] == 0x0C && raw[14] == 0x20 && raw[18] == 5 && raw[19] == 20 && raw[20] == 30);
 
     static Runner r(port);
+    auto flagged = Make(Method::Fall, Anim::None);
+    flagged.item = ApplyFlags(flagged.item, 0x8000);
+    flagged.explicit_flags = true;
+    assert(r.Add(flagged));
+    flagged.item.flags = 0; // 呼び出し側が値を変えても、列に預けた品の旗は変わらない。
+    ItemWord queued{};
+    assert(r.Planned(flagged.cell, queued) && queued.id == 0x2001 && queued.flags == 0x8000);
+    r.Forget(flagged.cell);
+    assert(!r.Planned(flagged.cell, queued));
     // アニメなし: 自分で終わる物は作るだけ、ほかは続けて確定させる。通信中は相手の側も。
     assert(r.Now(Make(Method::Fall, Anim::None)) && log == "B"); Reset();
     assert(r.Now(Make(Method::Bury, Anim::Match)) && log == "B"); Reset();

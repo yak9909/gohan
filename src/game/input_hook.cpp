@@ -5,6 +5,7 @@
 #include "core/signal.hpp"
 #include "game/generated/api.hpp"
 #include "game/input_filter.hpp"
+#include "game/map_collapse.hpp"
 #include <CTRPluginFramework.hpp>
 #include <cstddef>
 #ifdef __3DS__
@@ -314,6 +315,10 @@ void FilterController(Controller *controller, std::uint32_t *old) {
         in.select_down = select_down.Get();
         in.ctrpf_resumed = resumed.Take();
         in.now_ms = static_cast<std::uint32_t>(epoch.GetElapsedTime().AsMilliseconds());
+        // 地図のドラッグだけをその入力回で遮断する。既存の要求とラッチに合成する。
+        const bool map_unavailable = (in.demand.block & block::part::Touch) != 0 ||
+            (in.demand.block & block::group::Buttons) == block::group::Buttons || in.select_down || in.ctrpf_resumed;
+        if (map_collapse::FilterTouch(input_snapshot, map_unavailable)) in.demand.block |= block::part::Touch;
         filter::Output out;
         filter::Step(state, in, out);
         controller->held = out.held;

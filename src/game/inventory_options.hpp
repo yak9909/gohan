@@ -8,8 +8,8 @@ namespace gohan::game::inventory_options {
 enum class Notice { PocketFull, StorageFull, BankFull };
 // 自前の行の処理の失敗（ゲームのスレッドから呼ぶ）。
 using NoticeSink = void (*)(Notice);
-// 「指定」で選んだ品の番号（ゲームのスレッドから呼ぶ）。
-using PickSink = void (*)(std::uint16_t item);
+// 「指定」で選んだ品の番号と旗（ゲームのスレッドから呼ぶ）。
+using PickSink = void (*)(std::uint32_t item);
 // 起動時（ゲームを止めた間）に呼ぶ。フックはここで全部かけ、項目の値はフックの中で見る。
 Result Wire(NoticeSink sink, PickSink picked);
 // ゲームのスレッドから。たべる・じめんにおく の語が期待と違えば Failed で何も変えない。

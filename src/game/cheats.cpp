@@ -15,10 +15,11 @@ const PatchWord kWall[] = {
 const PatchWord kFlower[] = {
     {generated::PatchFlower0_addr, 0xE3A0001Du, generated::PatchFlower0_crc32},
 };
-// 個別の判定を置き換える表。各判定は独立しており順は問わない。
+// 足元の落下処理だけを飛ばす。埋設物の判定は未処理へ、穴の判定は通常の道具処理へ続ける。
+// ほかのアクションの成否と道具の使用条件は純正のまま。
 const PatchWord kTrap[] = {
-    {generated::PatchTrap0_addr, 0xEA000014u, generated::PatchTrap0_crc32},
-    {generated::PatchTrap1_addr, 0xEA00002Du, generated::PatchTrap1_crc32},
+    {generated::PatchTrap0_addr, 0xEA00000Fu, generated::PatchTrap0_crc32},
+    {generated::PatchTrap1_addr, 0xEA000018u, generated::PatchTrap1_crc32},
 };
 // 個別の判定を置き換える表。各判定は独立しており順は問わない。
 const PatchWord kTrample[] = {

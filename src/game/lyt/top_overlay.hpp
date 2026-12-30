@@ -28,5 +28,11 @@ template <class Calls> void DrawOverlay(generated::SsysMaLayoutList &list, gener
     }
     list.head = list.tail = nullptr;
 }
+// 地図は通常の上画面の後、通知や自前の一覧より前に描く。地図単独でも両目に出す。
+template <class Calls> void DrawTopLayers(generated::SsysMaLayoutList &list, generated::SsysMaLayoutMgr *manager, int display) {
+    if (!manager || (display != LeftEye && display != RightEye)) return;
+    Calls::miniMap(display);
+    DrawOverlay<Calls>(list, manager, display);
+}
 } // namespace detail
 } // namespace gohan::game::lyt

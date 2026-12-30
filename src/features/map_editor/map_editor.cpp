@@ -82,6 +82,7 @@ void Notify(const char *text, bool red = false) {
 void FlushNotice() { if (has_pending && menu::PostNotice(pending)) has_pending = false; }
 
 constexpr auto DropItem = static_cast<menu::u16>(menu::MenuId::ItemsDropItem);
+constexpr auto DropFlags = static_cast<menu::u16>(menu::MenuId::ItemsDropFlags);
 // 配置するアイテム（メニューの「ドロップアイテム」と同じ値）。0x7FFF を越える値は未設定。
 bool PlaceItem(std::uint16_t &id) {
     menu::s32 value = 0;
@@ -98,11 +99,11 @@ bool NameOf(std::uint16_t id, char *out, std::size_t capacity) {
 // 住民が代わりに置く分（開発版だけ）。まだ置いていなくても、エディターの中では置いた物として扱う。
 #ifdef GOHAN_DEV
 bool Planned(int x, int y, std::uint32_t &value) { return game::villager::Planned(x, y, value); }
-bool PlaceByVillager(int x, int y, std::uint16_t id) { return game::villager::PlaceFor(x, y, id); }
+bool PlaceByVillager(int x, int y, std::uint32_t value) { return game::villager::PlaceFor(x, y, value); }
 void Unplan(int x, int y) { game::villager::Unplan(x, y); }
 #else
 bool Planned(int, int, std::uint32_t &) { return false; }
-bool PlaceByVillager(int, int, std::uint16_t) { return false; }
+bool PlaceByVillager(int, int, std::uint32_t) { return false; }
 void Unplan(int, int) {}
 #endif
 // ドロップ方法を選んでいる時は、演出が終わるまでマスに入らない。その間も、置いた物として扱う。
@@ -126,10 +127,13 @@ class EditorWorld final : public World {
             return;
         }
         const bool nothing = rules::IsEmpty(id); // 空（7FFE）は、演出を出してマスを空にする
-        if (!nothing && !full && PlaceByVillager(x, y, id)) return;
-        if (game::drop::Place(x, y, id)) return;
+        const int flags = game::drop::Flags();
+        const auto placed = game::drop::ItemValue(id, flags);
+        if (!nothing && !full && PlaceByVillager(x, y, placed)) return;
+        if (game::drop::Place(x, y, id, flags)) return;
         if (nothing) { if (full) Erase(x, y); }
-        else if (full) { if (value != id) Put(x, y, id); }
+        else if (full) { if (value != placed) Put(x, y, placed); }
+        else if (game::drop::FlagsSpecified(flags)) Put(x, y, placed);
         else if (items::Place(x, y, id)) game::field_share::Placed(x, y, id);
     }
     void Erase(int x, int y) override {
@@ -147,11 +151,19 @@ class EditorWorld final : public World {
         std::uint32_t value;
         if (!ReadCell(x, y, value) || rules::IsEmpty(value)) return;
         const auto id = rules::PickValue(value);
-        if (!menu::WriteSetting(DropItem, id)) { Notify("配置するアイテムを変えられません（メニューの「ドロップアイテム」を確かめてください）", true); return; }
+        const auto flags = game::drop::ItemFlags(value);
+        menu::s32 previous_flags;
+        if (!menu::ReadSetting(DropFlags, previous_flags) || !menu::WriteSetting(DropFlags, flags)) {
+            Notify("配置するフラグを変えられません", true); return;
+        }
+        if (!menu::WriteSetting(DropItem, id)) {
+            menu::WriteSetting(DropFlags, previous_flags);
+            Notify("配置するアイテムを変えられません（メニューの「ドロップアイテム」を確かめてください）", true); return;
+        }
         mode = Mode::Place;
         char name[64], text[96];
         NameOf(id, name, sizeof(name));
-        std::snprintf(text, sizeof(text), "配置するアイテム: %04X %s", unsigned(id), name);
+        std::snprintf(text, sizeof(text), "配置: %04X %s (フラグ %04X)", unsigned(id), name, unsigned(flags));
         Notify(text);
     }
     void ShowNameAtPoint(int x, int y, int px, int py) override {

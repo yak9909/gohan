@@ -49,6 +49,8 @@ constexpr bool FindHits(Cell tree, HitCell &out) {
 constexpr bool FellsNext(int need, unsigned hits) { return (need >= 4 ? need - 1 : need) <= int(hits) + 1; }
 
 struct ItemWord { std::uint16_t id = 0x7FFE, flags = 0; };
+constexpr ItemWord UnpackItem(std::uint32_t word) { return {std::uint16_t(word), std::uint16_t(word >> 16)}; }
+constexpr std::uint32_t PackItem(ItemWord word) { return std::uint32_t(word.id) | (std::uint32_t(word.flags) << 16); }
 // 「このマスの品を消した」の知らせ。受けた側は、同じ品がまだあればマスを空にして絵も消す。
 struct EraseNotice { ItemWord item; std::uint8_t room, x, y, unused; };
 // 「このマスへ品を置く」の知らせ。

@@ -26,13 +26,23 @@ void Frame() {
     const auto *result = game::kanji::Candidates();
     if (!result) {
         out.Append("失敗 ").Unsigned(static_cast<std::uint32_t>(report.failure));
+        if (report.measured)
+            out.Append(" 空き/最大 ").Unsigned(report.free_kib).Append("/").Unsigned(report.largest_kib).Append(" KiB");
         menu::PostText("漢字変換", text, true);
         step = 0;
         return;
     }
     out.Append("用意 ").Unsigned(report.prepare_ms).Append(" 変換 ").Unsigned(report.convert_ms).Append(" ms / ")
         .Unsigned(result->count).Append(result->complete ? "件 " : "件以上 ");
-    if (result->count) {
+    // 用意あり: 全ヒープの空きと最大塊を確保前後で示す。再変換時は辞書とスタック使用量を表示。
+    if (report.measured) {
+        out.Append(" 空き/最大 ").Unsigned(report.free_kib).Append("/").Unsigned(report.largest_kib)
+            .Append("→").Unsigned(report.after_free_kib).Append("/").Unsigned(report.after_largest_kib).Append(" KiB");
+    } else {
+        out.Append(" じしょ ").Unsigned(report.usage.dictionary_bytes / 1024).Append(" KiB / スタック ")
+            .Unsigned(report.usage.stack_peak_bytes).Append(" B");
+    }
+    if (result->count && !report.measured) {
         char first[64];
         core::ToUtf8({result->text[0], result->lengths[0]}, first, sizeof(first));
         out.Append(first);

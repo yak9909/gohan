@@ -1,4 +1,5 @@
 #include "game/player_motion.hpp"
+#include "game/map_collapse.hpp"
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
@@ -43,6 +44,7 @@ bool ReadMap(MapView &map) {
 }
 } // namespace
 bool MapCoordinates(int x, int y, Direction &world) {
+    if (map_collapse::TouchReserved()) return false;
     if (!*reinterpret_cast<const generated::vc_MAPBOOL_t *>(generated::vc_MAPBOOL_addr)) return false;
     const unsigned room = *reinterpret_cast<const generated::g_CurrentRoomId_t *>(generated::g_CurrentRoomId_addr);
     MapView map;

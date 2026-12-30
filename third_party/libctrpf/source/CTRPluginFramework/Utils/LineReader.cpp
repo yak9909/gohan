@@ -24,6 +24,18 @@ namespace CTRPluginFramework
         line.clear();
 
         u64     fileSize = _file.GetSize();
+        if (!_buffer)
+        {
+            // Keep parsing the same file even when a contiguous temporary heap is unavailable.
+            while (_file.Tell() < fileSize)
+            {
+                char c = 0;
+                if (_file.Read(&c, 1)) return false;
+                if (c == '\n') return true;
+                if (c && c != '\r') line += c;
+            }
+            return !line.empty();
+        }
 
         do
         {

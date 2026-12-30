@@ -87,6 +87,10 @@ Result HookBatch::Wire() {
 void HookBatch::Shutdown() {
     if (!installed_) return;
     Pause pause(backend_);
+    ShutdownStopped();
+}
+void HookBatch::ShutdownStopped() {
+    if (!installed_) return;
     while (installed_) backend_.remove(this, --installed_);
     code_ownership::Release(this);
 }
