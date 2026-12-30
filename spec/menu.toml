@@ -756,6 +756,24 @@ source = "setting"
 default = true
 
 [[item.item.item]]
+id = "game.pretendo.design_guard"
+label = "マイデザインの攻撃を防ぐ"
+desc = "自分が持っている10枚のマイデザインやセーブの中身を、ほかの人が通信で書きかえられるのを防ぎます。ONの間は、持ち主が自分で変えた物だけを受け取り、ほかは捨てて通知します。エイブルシスターズに飾る・入れ替える・もらうは、今までどおりできます。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
+id = "game.pretendo.island_display"
+label = "島で展示の書きかえを防ぐ"
+desc = "オンライン島にいる間、自分の村のエイブルシスターズの展示を、ほかの人が通信で書きかえられるのを防ぎます。村の旗や地面、住民の服などのデザインも守ります。村をたずね合う時の展示には効きません。Pretendoに接続がOFFでも効きます。"
+control = "toggle"
+behavior = "value"
+source = "setting"
+default = true
+
+[[item.item.item]]
 id = "game.pretendo.island"
 label = "島の部屋の修正"
 desc = "Pretendoの島で、自分で作った部屋がほかの人から見つからないのを直します。部屋の種類と募集中の印を、Pretendoに合わせます。Pretendoに接続がONの間だけ効きます。"

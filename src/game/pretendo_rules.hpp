@@ -42,9 +42,65 @@ struct TownStream {
     }
 };
 
+// マイデザインの番号。ビット 8〜11 が置き場の種類、4〜7 が持ち主、0〜3 が何枚目か。
+// 種類 0 はプレイヤーが持つ 10 枚。1〜6 は村の側（住民の服・エイブルシスターズの展示・リサイクルの店・家・旗・地面）。
+constexpr bool PlayersDesign(std::uint32_t id) { return id >> 8 == 0; }
+constexpr std::uint32_t DesignOwner(std::uint32_t id) { return id >> 4 & 15; } // プレイヤーのセーブの番号（0〜7）
+constexpr bool ValidDesign(std::uint32_t id) {
+    const std::uint32_t owner = DesignOwner(id), index = id & 15;
+    switch (id >> 8) {
+    case 0: return owner < 8 && index < 10;
+    case 1: return owner < 10;
+    case 2: case 3: case 6: return index < 8;
+    case 4: return owner < 4;
+    case 5: return true;
+    default: return false; // 置き場が無い。ゲームは 0 番地の近くへ書いてしまう
+    }
+}
+// デザインを変えた人から届く知らせ。second を first へ写す・入れ替える・second を初めの絵に戻す、のどれか。
+struct DesignEdit {
+    std::uint32_t first, second;
+    bool swap, reset;
+};
+constexpr DesignEdit ReadDesignEdit(std::uint32_t word) {
+    const std::uint32_t high = word >> 16;
+    const bool swap = high & 0x8000;
+    return {word & 0xFFFF, high & 0x0FFF, swap, !swap && (high & 0x4000)};
+}
+enum class DesignAnswer { Take, NotTheirs, IslandDisplay };
+// sender: 送った人のセーブの番号。プレイヤーの 10 枚は、持ち主が送った時だけ変えてよい。
+// 村の側は、たずねた人も店に飾れるので持ち主を見ない。オンラインの島では、変える場面が無いので断れる。
+constexpr DesignAnswer JudgeDesign(const DesignEdit &e, std::uint32_t sender, bool island, bool guard_players, bool guard_display) {
+    const bool writes_first = !e.reset, writes_second = e.swap || e.reset;
+    const auto theirs = [sender](std::uint32_t id) { return !PlayersDesign(id) || DesignOwner(id) == sender; };
+    if (guard_players && ((!e.reset && !ValidDesign(e.first)) || !ValidDesign(e.second) || (writes_first && !theirs(e.first)) ||
+                          (writes_second && !theirs(e.second)))) return DesignAnswer::NotTheirs;
+    if (guard_display && island && ((writes_first && !PlayersDesign(e.first)) || (writes_second && !PlayersDesign(e.second))))
+        return DesignAnswer::IslandDisplay;
+    return DesignAnswer::Take;
+}
+
+// プレイヤーのセーブを丸ごと受け取る転送。中にマイデザインも入っている。
+enum Transfer : std::uint32_t { JoinProfile = 6, SavedProfile = 11, TownData = 12, HostProfile = 14 };
+inline constexpr std::uint32_t HostProfileBytes = 50599; // 島の先頭の人が送る物の長さ
+inline constexpr std::uint8_t HostSaveId = 7;            // 島の先頭の人のセーブを置く番号
+struct ProfileChunk {
+    std::uint32_t kind, me, sender, size;
+    std::uint8_t save_id; // 頭の 1 バイト。島の先頭の人からの物だけが、置く番号に使う
+    bool island;
+};
+constexpr bool SafeProfile(const ProfileChunk &c) {
+    // 置く番号は送り手が決める。自分の番号を入れられると、自分のセーブが置き換わる。
+    if (c.kind == HostProfile) return c.me != 0 && c.sender == 0 && c.size >= HostProfileBytes && c.save_id == HostSaveId;
+    // 置く番号は「送り手 + 3」。先頭の人だと 3、つまり村の 4 人目の住人になる。島では、それが自分の村の住人。
+    if (c.kind == JoinProfile || c.kind == SavedProfile) return !(c.island && c.sender == 0);
+    return true;
+}
+
 // 直しと守り。どれも、初めから効かせる。
 enum Fix : unsigned {
-    IslandRoom = 1u << 0, FriendRoom = 1u << 1, PrivateChat = 1u << 2, PostGuard = 1u << 3, TownGuard = 1u << 4, AllFixes = 31
+    IslandRoom = 1u << 0, FriendRoom = 1u << 1, PrivateChat = 1u << 2, PostGuard = 1u << 3, TownGuard = 1u << 4,
+    DesignGuard = 1u << 5, IslandDisplay = 1u << 6, AllFixes = 127
 };
 
 // 個人あてのチャットを乗せる、フレンドへのお知らせ。104〜108 は、ゲームが使わず、受け取っても捨てる。

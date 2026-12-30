@@ -45,6 +45,53 @@ int main() {
     TownStream visit;
     assert(visit.Accept(first) && !visit.Accept({1, 0, Most, Most + 4, Prefix, true}) && visit.Accept(second));
 
+    // マイデザイン。送る側と同じ組み立て方で知らせを作る。
+    constexpr std::uint32_t Swap = 0x8000, Reset = 0x4000, Nothing = 0xFFFF;
+    const auto player = [](std::uint32_t save, std::uint32_t index) { return save << 4 | index; };
+    const auto judge = [](std::uint32_t first, std::uint32_t high, std::uint32_t sender, bool island = false, bool players = true, bool display = true) {
+        return JudgeDesign(ReadDesignEdit(high << 16 | first), sender, island, players, display);
+    };
+    using enum DesignAnswer;
+    constexpr std::uint32_t Mine = 4, Theirs = 5, Shop = 0x203;
+    // 持ち主が自分の物を変える: 写す・入れ替える・初めの絵に戻す。
+    assert(judge(player(Theirs, 0), player(Theirs, 9), Theirs) == Take && judge(player(Theirs, 1), player(Theirs, 2) | Swap, Theirs) == Take);
+    assert(judge(Nothing, player(Theirs, 3) | Reset, Theirs) == Take && judge(Nothing, player(Theirs, 3) | Reset, Theirs, true) == Take);
+    // ほかの人の物は、どのやり方でも変えられない。入れ替えは、どちらの側にあっても。
+    assert(judge(player(Mine, 0), player(Theirs, 0), Theirs) == NotTheirs && judge(Nothing, player(Mine, 0) | Reset, Theirs) == NotTheirs);
+    assert(judge(player(Mine, 0), player(Theirs, 0) | Swap, Theirs) == NotTheirs && judge(player(Theirs, 0), player(Mine, 0) | Swap, Theirs) == NotTheirs);
+    assert(judge(player(Mine, 0), Shop, Theirs) == NotTheirs && judge(player(Mine, 0), Shop | Swap, Theirs) == NotTheirs);
+    assert(judge(player(Mine, 0), player(Theirs, 0), 0xFF) == NotTheirs && judge(player(8, 0), player(8, 1), 8) == NotTheirs);
+    // たずねた村の店: 飾る・入れ替える・もらう。
+    assert(judge(Shop, player(Theirs, 2), Theirs) == Take && judge(player(Theirs, 2), Shop | Swap, Theirs) == Take &&
+           judge(player(Theirs, 2), Shop, Theirs) == Take);
+    // 島では、村の側を変えられない。もらうだけなら村は変わらない。項目を切れば元のまま。
+    for (const std::uint32_t town : {0x120u, 0x203u, 0x307u, 0x430u, 0x500u, 0x607u}) {
+        assert(judge(town, player(Theirs, 2), Theirs) == Take && judge(town, player(Theirs, 2), Theirs, true) == IslandDisplay);
+        assert(judge(player(Theirs, 2), town | Swap, Theirs, true) == IslandDisplay && judge(Nothing, town | Reset, Theirs, true) == IslandDisplay);
+        assert(judge(player(Theirs, 2), town, Theirs, true) == Take && judge(town, player(Theirs, 2), Theirs, true, true, false) == Take);
+    }
+    // 無い番号は、読むだけでも断る。
+    for (const std::uint32_t bad : {0x00Au, 0x080u, 0x1A0u, 0x208u, 0x308u, 0x440u, 0x608u, 0x700u, 0xF00u}) {
+        assert(!ValidDesign(bad) && judge(bad, player(Theirs, 0), Theirs) == NotTheirs && judge(player(Theirs, 0), bad, Theirs) == NotTheirs);
+        assert(judge(Nothing, bad | Reset, Theirs) == NotTheirs);
+    }
+    assert(judge(Nothing, player(Theirs, 0), Theirs) == NotTheirs && !ValidDesign(0x1000));
+    // 2 つの項目は別々に切れる。
+    assert(judge(player(Mine, 0), player(Theirs, 0), Theirs, true, false, true) == Take);
+    assert(judge(Shop, player(Theirs, 0), Theirs, true, false, true) == IslandDisplay);
+
+    // セーブを丸ごと受け取る転送。
+    const auto host = [](std::uint32_t me, std::uint32_t sender, std::uint32_t size, std::uint8_t id) {
+        return SafeProfile({HostProfile, me, sender, size, id, true});
+    };
+    assert(host(1, 0, HostProfileBytes, 7) && host(3, 0, HostProfileBytes, 7));
+    assert(!host(1, 0, HostProfileBytes, 4) && !host(1, 2, HostProfileBytes, 7) && !host(0, 1, HostProfileBytes, 7) && !host(1, 0, HostProfileBytes - 1, 7));
+    for (const std::uint32_t kind : {JoinProfile, SavedProfile}) {
+        for (std::uint32_t sender = 1; sender < 4; ++sender)
+            assert(SafeProfile({kind, 0, sender, 42163, 0, false}) && SafeProfile({kind, 0, sender, 42163, 0, true}));
+        assert(!SafeProfile({kind, 1, 0, 42163, 0, true}) && SafeProfile({kind, 1, 0, 42163, 0, false}));
+    }
+
     const Session sessions[] = {{100, 7}, {101, 0}, {102, 9}, {103, 9}};
     assert(FindByOwner(sessions, 7) == 0);
     assert(FindByOwner(sessions, 9) == 2); // 同じ相手の部屋が 2 つなら、先の物

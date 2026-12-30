@@ -434,7 +434,7 @@ def test_persist_limit_constants_match_the_headers():
     assert re.search(r'kMaxIdBytes\s*=\s*64\b', persist_h) and menu.PERSIST_ID_MAX == 64
     assert re.search(r'kFieldBytesMax\s*=\s*8\b', persist_h) and menu.PERSIST_FIELD_MAX == 8
     assert re.search(r'PersistBytes\s*=\s*17408\b', limits_h) and menu.PERSIST_BYTES == 17408
-    assert re.search(r'MenuItems\s*=\s*230\b', limits_h) and menu.MAX_ITEMS == 230
+    assert re.search(r'MenuItems\s*=\s*232\b', limits_h) and menu.MAX_ITEMS == 232
 
 
 def test_persist_size_counts_each_id_and_the_fields(tmp_path):
@@ -459,7 +459,7 @@ def test_persist_size_over_the_limit_is_refused(tmp_path, monkeypatch):
 
 
 def test_worst_case_of_all_items_fits(tmp_path):
-    """項目の上限いっぱいで、鍵が最も長い場合でも上限に収まる（12 + 230 × 74 = 17032）。"""
+    """項目の上限いっぱいで、鍵が最も長い場合でも上限に収まる（12 + 232 × 74 = 17180）。"""
     ids = ['a' * 60 + f'{n:04d}' for n in range(menu.MAX_ITEMS)]
     text = ''.join(f'[[item]]\nid = "{i}"\nlabel = "A"\ncontrol = "toggle"\nbehavior = "state"\n' for i in ids)
     items = load(tmp_path, text)

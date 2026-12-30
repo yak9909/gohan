@@ -17,8 +17,11 @@ template <class T = std::uint32_t> T &At(Address base, Address offset = 0) { ret
 
 // 掲示板の書き込みを受け取る。置き場より長い物も、そのまま写してしまう。
 constexpr Address ReceivePost = 0x001844B4;
-// 村をたずねた時に、村のデータの 1 片を受け取る。片の位置と長さのまま、自分の村のデータの上へ写してしまう。
-constexpr Address ReceiveTown = 0x00187030, TownPrefix = 0x0094D64C; // 付け足しの長さ
+// 大きなデータの転送を、種類ごとの受け取りへ渡す。村のデータもプレイヤーのセーブも、ここを通る。
+constexpr Address ReceiveTransfer = 0x006276F4, TownPrefix = 0x0094D64C; // 村のデータの、付け足しの長さ
+// マイデザインを変えた知らせを受け取る。番号から置き場を引く。プレイヤーごとの、セーブの番号の表（4 人分、1 バイトずつ）。
+constexpr Address ReceiveDesign = 0x006AA48C, DesignPlace = 0x006AA090, SaveIds = 0x00AA7990;
+constexpr Address FirstAddress = 0x00100000; // これより下は、置き場が無かった時の番地
 constexpr unsigned MyIndex = 0x13268; // 通信の係の中。この処理が、自分の番号として読む所
 constexpr unsigned ConnectMode = 0x13266; // 同じ係の中。つなぎ方の種類
 // 相手（フレンド）の番号から部屋を探して入る。
@@ -58,7 +61,8 @@ PatchSet server(NativePatchMemory(), server_words), island(NativePatchMemory(), 
 core::Signal private_chat; // 個人あてのチャットを、お知らせに乗せ替えている
 unsigned kept = AllFixes;
 
-core::Signal blocked, unguarded, blocked_town, unguarded_town; // unguarded: 守りを切っている
+core::Signal blocked, blocked_town, blocked_design, blocked_display;
+core::Signal unguarded, unguarded_town, unguarded_design, unguarded_display; // 守りを切っている
 __attribute__((noinline)) void OnReceivePost(unsigned from, const void *post, std::uint32_t size) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
     const auto safe = unguarded.Get() ? size : SafePostBytes(size);
@@ -70,24 +74,56 @@ __attribute__((noinline)) void OnReceivePost(unsigned from, const void *post, st
 }
 
 TownStream town_stream; // 受け取りの処理だけが触る
-__attribute__((noinline)) void OnReceiveTown(unsigned from, const void *chunk, std::uint32_t size) {
-    if (!unguarded_town.Get()) {
+bool TakeTown(unsigned me, unsigned from, const void *chunk, std::uint32_t size, bool on_island) {
+    std::uint32_t offset = 0;
+    if (size >= TownOffsetBytes) std::memcpy(&offset, chunk, sizeof(offset));
+    const TownChunk piece{me, from, offset, size, At(TownPrefix), on_island};
+    const bool known = town_stream.broken;
+    if (town_stream.Accept(piece)) return true;
+    // 切り詰めずに捨てる。続けて捨てる残りの片では、もう知らせない。
+    if (known && ExpectsTown(piece)) return false;
+    blocked_town.Set();
+    core::trace::Mark("壊れた村のデータ", from << 24 | (size & 0xFFFFFF), offset);
+    return false;
+}
+__attribute__((noinline)) void OnReceiveTransfer(unsigned from, const void *data, std::uint32_t size, std::uint32_t kind) {
+    const bool town = kind == TownData && !unguarded_town.Get();
+    const bool profile = (kind == JoinProfile || kind == SavedProfile || kind == HostProfile) && !unguarded_design.Get();
+    if (town || profile) {
         const Address net = At(generated::g_NetGameMgrPtr_addr);
-        if (!net || !chunk) return;
-        std::uint32_t offset = 0;
-        if (size >= TownOffsetBytes) std::memcpy(&offset, chunk, sizeof(offset));
-        const TownChunk piece{At<std::uint8_t>(net, MyIndex), from, offset, size, At(TownPrefix),
-                              OnIsland(At<std::uint8_t>(net, ConnectMode))};
-        const bool known = town_stream.broken;
-        if (!town_stream.Accept(piece)) {
-            // 切り詰めずに捨てる。続けて捨てる残りの片では、もう知らせない。
-            if (known && ExpectsTown(piece)) return;
-            blocked_town.Set();
-            core::trace::Mark("壊れた村のデータ", from << 24 | (size & 0xFFFFFF), offset);
+        if (!net || !data || !size) return;
+        const unsigned me = At<std::uint8_t>(net, MyIndex);
+        const bool on_island = OnIsland(At<std::uint8_t>(net, ConnectMode));
+        if (town && !TakeTown(me, from, data, size, on_island)) return;
+        const auto save_id = *static_cast<const std::uint8_t *>(data);
+        if (profile && !SafeProfile({kind, me, from, size, save_id, on_island})) {
+            blocked_design.Set();
+            core::trace::Mark("人のセーブの書きかえ", from << 24 | kind << 16 | save_id, size);
             return;
         }
     }
-    CTRPluginFramework::HookContext::GetCurrent().OriginalFunction<void>(from, chunk, size);
+    CTRPluginFramework::HookContext::GetCurrent().OriginalFunction<void>(from, data, size, kind);
+}
+bool HasPlace(std::uint32_t design) { return Call<Address>(DesignPlace, design) >= FirstAddress; }
+__attribute__((noinline)) void OnReceiveDesign(unsigned from, const void *data) {
+    const bool guard_players = !unguarded_design.Get(), guard_display = !unguarded_display.Get();
+    if (data && (guard_players || guard_display)) {
+        std::uint32_t word;
+        std::memcpy(&word, data, sizeof(word));
+        const Address net = At(generated::g_NetGameMgrPtr_addr);
+        const auto edit = ReadDesignEdit(word);
+        const std::uint32_t sender = from < 4 ? At<std::uint8_t>(SaveIds, from) : 0xFF;
+        auto answer = JudgeDesign(edit, sender, net && OnIsland(At<std::uint8_t>(net, ConnectMode)), guard_players, guard_display);
+        // 番号は正しくても、いない住民や、読めないセーブには置き場が無い。
+        if (answer == DesignAnswer::Take && guard_players && ((!edit.reset && !HasPlace(edit.first)) || !HasPlace(edit.second)))
+            answer = DesignAnswer::NotTheirs;
+        if (answer != DesignAnswer::Take) {
+            (answer == DesignAnswer::NotTheirs ? blocked_design : blocked_display).Set();
+            core::trace::Mark("デザインの書きかえ", from << 8 | sender, word);
+            return;
+        }
+    }
+    CTRPluginFramework::HookContext::GetCurrent().OriginalFunction<void>(from, data);
 }
 
 // 今の一覧に入る数。つないだ時に決まるので、項目の ON・OFF とは別に、実物を見る。
@@ -153,13 +189,15 @@ __attribute__((noinline)) int OnReceiveNotice(Address self, Address notice, int 
     return Call<int>(arrived, &from, At<const char16_t *>(notice, NoticeText + TextChars), length, 0);
 }
 const HookSpec guard_hooks[] = {{{ReceivePost, 32, 0xB504C1ED}, reinterpret_cast<Address>(OnReceivePost), HookKind::Mitm},
-                                {{ReceiveTown, 32, 0x4268224A}, reinterpret_cast<Address>(OnReceiveTown), HookKind::Mitm}};
+                                {{ReceiveTransfer, 32, 0xDA2469B7}, reinterpret_cast<Address>(OnReceiveTransfer), HookKind::Mitm},
+                                {{ReceiveDesign, 32, 0x1AD109DE}, reinterpret_cast<Address>(OnReceiveDesign), HookKind::Mitm}};
 const HookSpec join_hooks[] = {{{JoinByOwner, 32, 0x1AE0236A}, reinterpret_cast<Address>(OnJoinByOwner), HookKind::Mitm},
                                {{SendPrivate, 32, 0x1C9568C0}, reinterpret_cast<Address>(OnSendPrivate), HookKind::Mitm},
                                {{ReceiveNotice, 32, 0x52C4413E}, reinterpret_cast<Address>(OnReceiveNotice), HookKind::Mitm}};
 const CodeCheck checks[] = {{JoinById, 32, 0xFE68F101}, {Search, 32, 0x3BF2316A}, {MakeCriteria, 32, 0x7BF01A36},
                             {SetMost, 32, 0x3EDA8C73}, {SetLeast, 32, 0x3E19B0DD}, {SessionList, 32, 0xD1D5AE56},
                             {SendNotice, 32, 0xFFFF10F9}, {MakeText, 32, 0x6ED52208}, {FreeText, 32, 0xD95B1C52}, {TextLength, 32, 0x54A8141A}};
+const CodeCheck guard_checks[] = {{DesignPlace, 32, 0x4D639FEC}}; // 守りが自分で呼ぶ物
 HookBatch guard(NativeHookBackend(), guard_hooks);
 HookBatch join(NativeHookBackend(), join_hooks);
 bool ready = false;
@@ -174,7 +212,7 @@ Result Apply(bool on) {
 
 void Wire() {
     // 守りのフックが入らない版では、つなぐ項目も使わせない。守りのある物の番号を名乗るため。
-    if (guard.Wire() != Result::Ok || !VerifyNative(checks) || server.Wire() != Result::Ok ||
+    if (!VerifyNative(guard_checks) || guard.Wire() != Result::Ok || !VerifyNative(checks) || server.Wire() != Result::Ok ||
         island.Wire() != Result::Ok || friends.Wire() != Result::Ok) return;
     ready = join.Wire() == Result::Ok;
 }
@@ -196,9 +234,13 @@ Result Keep(unsigned fixes) {
     kept = fixes & AllFixes;
     unguarded.Set(!(kept & PostGuard));
     unguarded_town.Set(!(kept & TownGuard));
+    unguarded_design.Set(!(kept & DesignGuard));
+    unguarded_display.Set(!(kept & IslandDisplay));
     return ready ? Apply(server.IsApplied()) : Result::Unsupported;
 }
 bool IsOn() { return ready && server.IsApplied(); }
-bool TakeBlocked() { return blocked.Take(); }
-bool TakeBlockedTown() { return blocked_town.Take(); }
+unsigned TakeBlocked() {
+    return (blocked.Take() ? PostGuard : 0u) | (blocked_town.Take() ? TownGuard : 0u) |
+           (blocked_design.Take() ? DesignGuard : 0u) | (blocked_display.Take() ? IslandDisplay : 0u);
+}
 } // namespace gohan::game::pretendo
