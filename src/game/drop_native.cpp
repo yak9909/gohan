@@ -17,6 +17,7 @@ template <class T> T &At(std::uintptr_t base, std::uintptr_t offset = 0) { retur
 constexpr std::uintptr_t PlantItem = 0x00595FEC, DropItem = 0x00596084, DropKindWord = 0x00596178, RequestPlace = 0x0059E5B4, Poll = 0x00596C84;
 constexpr std::uintptr_t FindActive = 0x0059FAF4, FindRecord = 0x005A0318, ApplyRecord = 0x005A16B0, CancelRecord = 0x005A166C, Lock = 0x0059FCFC;
 constexpr std::uintptr_t Confirm = 0x00596BA4, ConfirmBury = 0x005991C0, PlayBury = 0x005C24A8, ToPlanted = 0x00767200;
+constexpr std::uintptr_t CanApply = 0x0059F830, InitRecord = 0x0059FA6C, FillRecord = 0x0059EBE8, Dispatch = 0x0059E8F8, Unlock = 0x0059FBB0, IsHost = 0x0030B82C;
 constexpr std::uintptr_t SendPacket = 0x00623F80, CanStand = 0x0051BA60; // CanStand: 物・建物・水・崖が無く、人が立てるマスか
 constexpr std::uintptr_t StartRecord = 0x005A0C2C, BreakRock = 0x005A155C, RockThrow = 0x005A1640, HoleClosed = 0x005956B8, CloseHole = 0x005A0FC0, ShrinkAt = 0x005996F8;
 constexpr std::uintptr_t BackToIdle = 0x0067BC44, LookPockets = 0x0065945C, MenuKind = 0x00316E7C;
@@ -34,6 +35,7 @@ constexpr CodeCheck Checks[] = {
     {BackToIdle, 32, 0x530E21F7}, {LookPockets, 32, 0x4E7A73D7}, {Actor_SetState_addr, 32, 0xA5AC23C1},
     {Player_CopyStatePacketForEdit_addr, 32, 0xE8D290FF}, {vc_SENDPACKETFUNC_addr, 32, 0x42949E42},
     {Item_GetFieldObjDef_addr, 32, 0xBE22452C}, {0x005992D4, 32, 0x1AC41510}, // モデルがあるかを調べる
+    {CanApply, 32, 0xCA406385}, {InitRecord, 32, 0xCCA80C00}, {FillRecord, 32, 0x5D2F77FB}, {Dispatch, 32, 0xB46BB94F}, {Unlock, 32, 0xFD8BF318}, {IsHost, 32, 0x5A104E01},
     {Field_SetItemAt_addr, 32, 0x57B2C4B1}, {Field_MarkDirty_addr, 32, 0x4B1B7E54},
 };
 bool ready = false;
@@ -394,6 +396,38 @@ struct FlagScope {
     FlagScope(const ItemWord *item, int flags) { flag_source = item; scoped_flags = flags; }
     ~FlagScope() { flag_source = old_source; scoped_flags = old_flags; }
 };
+// ホストの返事を待たない。ふつうは、頼みを受けたホストが、置けるかを見て鍵を掛け、頼んだ本人に「行ってよい」と返す。本人が行い、全員へ送る。
+// ここでは、ホストの番を自分の側だけで済ませる。相手には、行った記録だけがゲームと同じ形で届く。
+// 鍵の知らせは送らない。外す知らせはホストが送るので、届く順番が入れ替わると、相手の側に外れない鍵が残る。
+// 自分の側の鍵は、飛んでいる間のマスをゲームが次の置き場所に選ばないようにするためだけの物で、記録が終わったら自分で外す。
+bool alone = false;
+struct Held { Cell cell; int room = -1; } held[RecordCount]{};
+void StepHeld() {
+    for (auto &one : held) {
+        if (one.room < 0 || (one.room == Room() && RecordAt(one.cell))) continue;
+        reinterpret_cast<int (*)(int, int, int, int)>(Unlock)(one.cell.x, one.cell.y, one.room, int(Everyone));
+        one.room = -1;
+    }
+}
+bool ActsAlone(int kind) { return alone && ready && GrantsAlone(kind) && Shared() && !reinterpret_cast<int (*)()>(IsHost)(); }
+void Grant(DropData &data, int kind) {
+    alignas(4) std::uint8_t record[24]{};
+    data.DropType = std::uint8_t(kind);
+    reinterpret_cast<void *(*)(void *)>(InitRecord)(record);
+    reinterpret_cast<int (*)(void *, const DropData *, int)>(FillRecord)(record, &data, 0);
+    const Cell cell{data.wX, data.wY};
+    const int room = Room();
+    Held *place = nullptr;
+    for (auto &one : held) if (one.room < 0) { place = &one; break; }
+    // 記録の空きは、相手の側の方が少ない事がある。あふれると、ゲームは表の手前を壊すので、余裕を残す。
+    const bool free = place && reinterpret_cast<int (*)(const void *)>(CanApply)(record) && reinterpret_cast<int (*)(int, int, int)>(FindActive)(cell.x, cell.y, room) == -1 &&
+        !RecordAt(cell) && RecordsLeft() > Runner::Spare && reinterpret_cast<int (*)(int, int, int, int, int)>(Lock)(kind, cell.x, cell.y, room, 0) != -1;
+    data.State = free ? 2 : 3; // 2 = 通った、3 = 断られた。呼び手が次に見た時に、枠が空く
+    if (!free) return;
+    *place = {cell, room};
+    record[13] = std::uint8_t((record[13] & ~StageMask) | StageSpread);
+    reinterpret_cast<int (*)(void *)>(Dispatch)(record);
+}
 __attribute__((noinline)) int OnRequest(int kind, const ItemWord *from, const ItemWord *to, const ItemWord *show,
                                       int x, int y, int inside, int a, int b, int c, int d) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
@@ -402,7 +436,10 @@ __attribute__((noinline)) int OnRequest(int kind, const ItemWord *from, const It
         placed = ApplyFlags(*to, scoped_flags);
         to = &placed;
     }
-    return context.OriginalFunction<int>(kind, from, to, show, x, y, inside, a, b, c, d);
+    const bool own = ActsAlone(kind);
+    const int slot = context.OriginalFunction<int>(own ? HandleOnly : kind, from, to, show, x, y, inside, a, b, c, d);
+    if (own && slot >= 0 && slot < 4) Grant(reinterpret_cast<DropData *>(g_DropDataTable_addr)[slot], kind);
+    return slot;
 }
 __attribute__((noinline)) int OnPlant(const ItemWord *item) {
     auto &context = CTRPluginFramework::HookContext::GetCurrent();
@@ -484,6 +521,7 @@ void Step() {
     if (Changed() != kind_patch.IsApplied()) kind_patch.Set(Changed());
     StepSlots();
     field_share::Step();
+    StepHeld();
     if (!Actor()) return;
     runner.Step(Room());
     if (!IsOutdoor()) return;
@@ -509,6 +547,8 @@ void SetUnlimited(bool on) { unlimited = on; }
 bool Unlimited() { return unlimited; }
 bool SetOverlap(bool on) { return overlap_patch.Set(on) == Result::Ok; }
 bool Overlap() { return overlap_patch.IsApplied(); }
+bool SetAlone(bool on) { alone = on; return ready; }
+bool Alone() { return alone; }
 bool UnderTree(int x, int y) {
     const auto *record = ready && Actor() ? RecordAt({x, y}) : nullptr;
     return record && record[RecordKind] == KindShake && ItemOf(record, 0).id == LadenTree;

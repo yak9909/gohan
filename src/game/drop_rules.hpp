@@ -147,6 +147,13 @@ constexpr PlaceNotice MakeNotice(Method method, ItemWord from, ItemWord to, Item
             std::uint8_t(cell.x), std::uint8_t(cell.y), 0};
 }
 
+// ホストに頼まずに行ってよい種別: 足で埋める・落とす・埋める・植える・はる・穴を掘る・スコップで埋める。
+// 「拾う」の仲間は、拾い終わるまで鍵を残す印が、こちらの知らせでは付かない。早く外れると、入れ替えて戻す品が消える。木は、落ちる品の分もホストに頼む作りなので入れない。
+constexpr bool GrantsAlone(int kind) {
+    for (const int allowed : {0x07, 0x0A, 0x0B, 0x0C, 0x0D, 0x13, 0x1C}) if (kind == allowed) return true;
+    return false;
+}
+constexpr std::uint8_t StageMask = 0x3C, StageSpread = 7 << 2; // 記録の +13: 自分で行って全員へ送る段
 constexpr PlaceNotice MakeTreeNotice(ItemWord under, ItemWord show, std::uint8_t flags, std::uint8_t fall, unsigned player, std::uint8_t room, Cell tree) {
     return {{LadenTree, 0}, under, show, std::uint8_t(KindShake << 2 | (player & 3)), std::uint8_t(villager::StageApply << 2), flags, {fall, 0, 0}, room,
             std::uint8_t(tree.x), std::uint8_t(tree.y), 0};
