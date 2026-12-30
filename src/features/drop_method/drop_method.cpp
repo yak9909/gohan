@@ -51,6 +51,7 @@ bool IsAuto() { return automatic; }
 menu::Result SetRush(bool on) { rush = on; return menu::Result::Ok; }
 bool IsRush() { return rush; }
 menu::Result SetOverlap(bool on) { return ready && game::drop::SetOverlap(on) ? menu::Result::Ok : menu::Result::Unsupported; }
+menu::Result SetAlone(bool on) { return game::drop::SetAlone(on && ready) || !on ? menu::Result::Ok : menu::Result::Unsupported; }
 bool Wire() {
     game::particle_guard::Wire(); // 続けて置くと、粒の演出が増える。使えない版では、守りが無いだけ
     ready = game::drop::Wire();
@@ -85,6 +86,7 @@ const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::ItemsDropAuto, menu::Patch{.set = SetAuto, .is_active = IsAuto}),
     GOHAN_ITEM(menu::MenuId::ItemsDropRush, menu::Patch{.set = SetRush, .is_active = IsRush}),
     GOHAN_ITEM(menu::MenuId::ItemsDropOverlap, menu::Patch{.set = SetOverlap, .is_active = game::drop::Overlap}),
+    GOHAN_ITEM(menu::MenuId::ItemsDropAlone, menu::Patch{.set = SetAlone, .is_active = game::drop::Alone}),
 #ifdef GOHAN_DEV
     GOHAN_ITEM(menu::MenuId::DevDropUnlimited, menu::Patch{.set = Unlimited, .is_active = game::drop::Unlimited}),
 #endif

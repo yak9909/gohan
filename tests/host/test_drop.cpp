@@ -51,6 +51,12 @@ int main() {
     static_assert(ItemValue(0x7FFE, 0x8000) == 0x7FFE);
     const auto buried = MakeNotice(Method::Bury, {}, ApplyFlags(original, 0x8000), original, 0, 0, 0, {20, 30});
     assert(buried.to.id == original.id && buried.to.flags == 0x8000 && buried.show.flags == original.flags);
+    // ホストの返事を待たない種別。「拾う」の仲間（拾い終わるまで鍵を残す物）と木は入らない。
+    for (const int kind : {0x07, 0x0A, 0x0B, 0x0C, 0x0D, 0x13, 0x1C}) assert(GrantsAlone(kind));
+    for (const int kind : {2, 4, 5, 21, 23, 24, 25, 26, 8, 9, 14, 15, 0x10, 0x22, 0, -1}) assert(!GrantsAlone(kind));
+    const auto lock = MakeLockNotice(6, 0x21, {20, 30});
+    assert(lock.from.id == 0x7FFE && lock.to.id == 0x7FFE && lock.show.id == 0x7FFE && lock.kind_player == 2 && lock.stage == 0x20 && lock.room == 0x21 && lock.x == 20 && lock.y == 30 && !lock.flags);
+    static_assert(StageSpread == 0x1C && (StageMask & StageSpread) == StageSpread && (StageMask & StageLock) == StageLock);
     // 知らせの中身: 確定させる印と、余分な処理を起こさない品。
     StatePacket packet{};
     packet.room = 3; packet.serial = 9;

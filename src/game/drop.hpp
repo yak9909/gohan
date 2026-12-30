@@ -27,6 +27,8 @@ bool Droppable(std::uint16_t item); // 無い番号・モデルの無い物は f
 bool Auto(std::uint16_t item, bool rush); // AtFeet を続けて呼ぶ時。演出の置き場が空くのを待つ。rush でなければ、前のアニメが終わるのも待つ
 bool SetOverlap(bool on);           // 物のあるマスにも置けるようにする。使えなければ false
 bool Overlap();
+bool SetAlone(bool on);             // 通信中、ホストの返事を待たずに置く・植える・埋める・掘る。使えなければ false
+bool Alone();
 // マップエディター: 方法が「ふつう」の時・屋外でない時は false（呼び手がいつもどおり置く）。
 bool Place(int x, int y, std::uint16_t item, int flags);
 bool Planned(int x, int y, std::uint32_t &value); // 頼んだが、まだマスに入っていない品

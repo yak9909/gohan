@@ -320,6 +320,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item.item]]
+id = "items.drop_alone"
+label = "ホストドロップ"
+desc = "ほかの人の村や島で、ホストの返事を待たずに、アイテムを置く・うえる・うめる・穴を掘る事ができます。相手の画面にも出ます。拾う時と木をゆする・切る時は、今までどおりホストに聞きます。自分がホストの時と、1人の時は何も変わりません。"
+control = "toggle"
+behavior = "state"
+
+[[item.item.item]]
 id = "items.place_any"
 label = "何でもじめんに置ける"
 desc = "ボツアイテムなど、ふつうは置けないアイテムも、村の中なら持ち物から自分の足元へ引いて置けます。種や苗は今までどおりうえます。"
