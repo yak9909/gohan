@@ -153,11 +153,7 @@ constexpr bool GrantsAlone(int kind) {
     for (const int allowed : {0x07, 0x0A, 0x0B, 0x0C, 0x0D, 0x13, 0x1C}) if (kind == allowed) return true;
     return false;
 }
-constexpr std::uint8_t StageMask = 0x3C, StageSpread = 7 << 2, StageLock = 8 << 2; // 記録の +13: 自分で行って全員へ送る段・鍵を掛ける段
-// 「このマスに鍵を掛けた」の知らせ。ゲームではホストが送る。行い終わった知らせがホストに届くと、ホストが全員の鍵を外す。
-constexpr PlaceNotice MakeLockNotice(unsigned player, std::uint8_t room, Cell cell) {
-    return {{}, {}, {}, std::uint8_t(player & 3), StageLock, 0, {}, room, std::uint8_t(cell.x), std::uint8_t(cell.y), 0};
-}
+constexpr std::uint8_t StageMask = 0x3C, StageSpread = 7 << 2; // 記録の +13: 自分で行って全員へ送る段
 constexpr PlaceNotice MakeTreeNotice(ItemWord under, ItemWord show, std::uint8_t flags, std::uint8_t fall, unsigned player, std::uint8_t room, Cell tree) {
     return {{LadenTree, 0}, under, show, std::uint8_t(KindShake << 2 | (player & 3)), std::uint8_t(villager::StageApply << 2), flags, {fall, 0, 0}, room,
             std::uint8_t(tree.x), std::uint8_t(tree.y), 0};
