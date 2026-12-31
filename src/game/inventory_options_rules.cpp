@@ -2,8 +2,8 @@
 
 namespace gohan::game::inventory_options {
 RowPlan PlanRows(unsigned count, unsigned capacity, unsigned mask, bool bellBag, Kind out[KindCount]) {
-    static constexpr Kind normal[] = {Duplicate, Wrap, Store, RepayLoan};
-    static constexpr Kind bag[] = {RepayLoan, Duplicate, Wrap, Store};
+    static constexpr Kind normal[] = {Duplicate, Wrap, Store, Bury, ShowOff, RepayLoan};
+    static constexpr Kind bag[] = {RepayLoan, Duplicate, Wrap, Store, Bury, ShowOff};
     const unsigned limit = capacity < MaxRows ? capacity : MaxRows;
     const bool pick = (mask & BitOf(Pick)) && limit >= 2; // 取消と並べて 2 行要る
     const unsigned room = limit - (pick ? 1 : 0);

@@ -2,7 +2,7 @@
 #include "game/inventory_options_rules.hpp"
 #include "game/patch_set.hpp"
 
-// 持ち物の品を選んだ時のゲームの選択窓に、自前の行（複製・ラッピング・収納する・ローンを返す・指定）を足し、
+// 持ち物の品を選んだ時のゲームの選択窓に、自前の行（複製・ラッピング・収納する・ローンを返す・じめんにうめる・みせびらかす・指定）を足し、
 // ゲーム自身の「たべる」「じめんにおく」の行を本来出ない時にも出す。
 namespace gohan::game::inventory_options {
 enum class Notice { PocketFull, StorageFull, BankFull };

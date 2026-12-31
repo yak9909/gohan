@@ -356,6 +356,22 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "items.pick_mode"
+label = "アイテムの拾い方"
+desc = "屋外で、じめんのアイテムを拾う時の動きを変えます。「拾う」は、木や岩なども何でも拾います。ボツアイテムを持ち物に残すには、「拾ったボツアイテムを持ち物に入れる」もONにします。「捨てる」は、ざっ草のように抜いて消します。消したアイテムは戻りません。「クローバーの拾い方」は、四つ葉のクローバーのように持ち上げます。"
+control = "select"
+source = "setting"
+options = ["ふつう", "拾う", "捨てる", "クローバーの拾い方", "拾ってみせびらかす"]
+default = 0
+
+[[item.item]]
+id = "items.pick_hidden"
+label = "拾ったボツアイテムを持ち物に入れる"
+desc = "ふつうは拾うと消えるボツアイテムを、そのまま持ち物の空いた所に入れます。見るには「ボツアイテム表示」を使います。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "items.pocket"
 label = "ポケットアイテム"
 desc = "入力したIDのアイテムを持ち物の空いているスロットに入れます。"
@@ -390,10 +406,10 @@ behavior = "trigger"
 [[item.item]]
 id = "items.pocket_options"
 label = "持ち物の選べる項目を増やす"
-desc = "持ち物に追加する項目を個別に選びます。6行に収まる項目を表示します。「指定」はドロップアイテムにする項目で、必ず表示します。"
+desc = "持ち物に追加する項目を個別に選びます。6行に収まる項目を表示します。「じめんにうめる」は、スコップを持って穴の前にいる時に、どのアイテムにも出します。「指定」はドロップアイテムにする項目で、必ず表示します。"
 control = "multiselect"
 source = "setting"
-options = ["複製", "ラッピング", "収納する", "ローンを返す", "たべる", "じめんにおく", "指定"]
+options = ["複製", "ラッピング", "収納する", "ローンを返す", "たべる", "じめんにおく", "指定", "じめんにうめる", "みせびらかす"]
 default = []
 
 [[item]]
@@ -576,6 +592,13 @@ control = "toggle"
 behavior = "state"
 
 [[item.item]]
+id = "game.island_friend"
+label = "オンライン島でフレンド登録"
+desc = "南の島で会った人にも、村で会った時と同じように、フレンド登録を頼めます。相手もgohanでONにして、おたがいに頼む必要があります。ONの間は、島の「二度と出会わない」の案内は出ません。知らない人との登録は、よく考えてください。"
+control = "toggle"
+behavior = "state"
+
+[[item.item]]
 id = "game.island_overlay"
 label = "オンライン島の識別番号を表示"
 desc = "オンライン島滞在中、上画面左上にセッション番号と同じ島にいるプレイヤーの名前・住人と村の組の識別番号を表示します。取得できない情報は表示しません。"
@@ -684,6 +707,13 @@ label = "内装を入れ替え"
 desc = "保存枠の内装と今の部屋の内装を交換します。反映が終わると、変更前の内装を保存枠へ戻します。"
 control = "action"
 behavior = "trigger"
+
+[[item.item.item]]
+id = "game.indoor.touch"
+label = "どこでも家具と明かりをさわる"
+desc = "自分の家でなくても、ほかの人の家や店などで、家具を拾う・動かす、明かりをつける・消す事ができます。家具は本当に動きます。拾うと、そこから無くなります。"
+control = "toggle"
+behavior = "state"
 
 [[item.item.item]]
 id = "game.indoor.camera"
