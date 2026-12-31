@@ -1,5 +1,6 @@
 #include "game/inventory_options.hpp"
 #include "game/encrypted_value.hpp"
+#include "game/field_items.hpp"
 #include "game/game_sound.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
@@ -32,7 +33,9 @@ constexpr std::uint8_t RowSoundKind = 7;   // 行の区分（旧版と同じ）
 constexpr unsigned BellBagCategory = 2;
 constexpr std::uint32_t SoundDuplicate = 0x01000406, SoundStore = 0x0100038E, SoundRepay = 0x01000492;
 constexpr std::size_t KeepHandRows = 1254; // 窓の中: 決めた後に手のカーソルを戻さない行（行の番号のビット）
-const char16_t *const RowText[KindCount] = {u"複製", u"ラッピング", u"収納する", u"ローンを返す", u"指定"};
+const char16_t *const RowText[KindCount] = {u"複製", u"ラッピング", u"収納する", u"ローンを返す", u"指定", u"じめんにうめる", u"みせびらかす"};
+constexpr std::size_t HoleCell = 7856; // 持ち物の画面の中: 「うめる」が使う穴のマス（縦横 2 つの整数）
+constexpr std::uintptr_t FindHole = 0x00598EC4, CanBury = 0x0076BC3C, IsPattern = 0x00767930;
 
 NoticeSink notice = nullptr;
 PickSink pick = nullptr;
@@ -63,6 +66,22 @@ void WritePocket(BsMenuItem *screen, Player &player, unsigned slot, std::uint32_
 void Tell(Notice n) { if (notice) notice(n); }
 unsigned Category(const ItemID &item) { return CALL(Item_GetParamCategory)(&item); }
 
+// ゲームが「うめる」「みせびらかす」の行を出すかと同じ見方で、足してよい行を絞る。穴のマスは、ゲームの動作が読む所へ入る。
+unsigned OfferedNow(BsMenuItem *screen, Player &player, unsigned slot) {
+    if (!(mask & (BitOf(Bury) | BitOf(ShowOff)))) return mask;
+    const ItemID &item = player.pocket[slot];
+    Scene scene{};
+    scene.plain = player.pocket_flags[slot] == 0;
+    scene.outdoor = CALL(Room_HasFlags)(4, CALL(Room_GetCurrentId)()) != 0;
+    scene.model = field_items::HasModel(std::uint16_t(Word(item)));
+    scene.category = Category(item);
+    scene.buriable = reinterpret_cast<int (*)(const ItemID *)>(CanBury)(&item) || reinterpret_cast<int (*)(const ItemID *)>(IsPattern)(&item);
+    if ((mask & BitOf(Bury)) && scene.plain && scene.outdoor && !scene.buriable) {
+        auto *cell = reinterpret_cast<std::int32_t *>(reinterpret_cast<std::uint8_t *>(screen) + HoleCell);
+        scene.hole = reinterpret_cast<int (*)(std::int32_t *, std::int32_t *)>(FindHole)(cell, cell + 1) != 0;
+    }
+    return Offered(mask, scene);
+}
 void RunKind(BsMenuItem *screen, Kind kind) {
     auto *player = CurrentPlayer();
     const unsigned slot = static_cast<unsigned>(screen->selected_slot);
@@ -142,7 +161,7 @@ __attribute__((noinline)) int SetCount(System *system, int count, int cancelInde
             shownSlot = slot;
             shownItem = Word(player->pocket[slot]);
             if (!IsEmptyItem(shownItem)) {
-                const auto plan = PlanRows(originalCount, system->capacity, mask,
+                const auto plan = PlanRows(originalCount, system->capacity, OfferedNow(building, *player, slot),
                                            Category(player->pocket[slot]) == BellBagCategory, extraKinds);
                 keptCount = plan.kept;
                 extraCount = plan.extra;
@@ -174,7 +193,9 @@ __attribute__((noinline)) int Commit(System *system) {
         for (unsigned i = 0; i < extraCount; ++i) {
             const unsigned index = keptCount - 1 + i;
             alignas(8) Descriptor row{};
-            row.action_id = ActionBase + extraKinds[i];
+            const Kind kind = extraKinds[i];
+            row.action_id = kind == Bury ? GameBury : kind == ShowOff ? GameShowOff : ActionBase + kind;
+            if (kind == ShowOff) *keep = std::uint16_t(*keep | (1u << index)); // ゲームの「みせびらかす」の行と同じ印
             row.sound_kind = RowSoundKind;
             CALL(ItemSelectSystem_SetOptionDescriptor)(system, int(index), &row);
             void *word = system->rows[index].word;
@@ -213,6 +234,7 @@ const HookSpec hooks[] = {
     {{InventoryDecide_addr, InventoryDecide_len, InventoryDecide_crc32}, reinterpret_cast<std::uintptr_t>(Decide), HookKind::Mitm},
 };
 const CodeCheck checks[] = {
+    {FindHole, 32, 0x402C1F3Fu}, {CanBury, 32, 0x52C1FDFDu}, {IsPattern, 32, 0x2562BFF0u},
     {InventoryIdle_addr, InventoryIdle_len, InventoryIdle_crc32},
     {InventorySelectedRow_addr, InventorySelectedRow_len, InventorySelectedRow_crc32},
     {InventoryClearSelection_addr, InventoryClearSelection_len, InventoryClearSelection_crc32},

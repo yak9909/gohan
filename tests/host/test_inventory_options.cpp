@@ -27,13 +27,26 @@ int main() {
     assert(extra(2, 6, 0x4, false) == 1 && k[0] == Store);
     assert(extra(2, 6, 0x8, false) == 0);
     // 指定（bit6）: どの品でも、足す行の最後（取消のすぐ上）に必ず入る。行は 6 を超えず、減るのは埋まっている時の 1 行だけ。
-    static_assert(BitOf(Pick) == 0x40 && OwnBits == 0x4F && AllBits == 0x7F);
+    static_assert(BitOf(Pick) == 0x40 && OwnBits == 0x1CF && AllBits == 0x1FF && BitOf(Bury) == 0x80 && BitOf(ShowOff) == 0x100);
     for (unsigned count = 1; count <= 6; ++count) for (unsigned mask = 0; mask <= AllBits; ++mask) for (const bool bag : {false, true}) {
         const auto plan = PlanRows(count, 6, mask, bag, k);
         assert(plan.kept + plan.extra <= 6 && plan.kept >= 1);
         if (!(mask & BitOf(Pick))) { assert(plan.kept == count); continue; }
         assert(plan.extra >= 1 && k[plan.extra - 1] == Pick && plan.kept == (count == 6 ? 5 : count));
     }
+    // うめる・みせびらかす: ゲームが自分で出す時・絵の無い品・包んだ品には足さない。
+    constexpr unsigned Both = 0x180;
+    constexpr Scene field{true, true, true, true, false, 1};
+    const auto with = [&](auto change) { Scene s = field; change(s); return Offered(Both, s); };
+    static_assert(Offered(Both, field) == Both && Offered(0x4F, field) == 0x4F);
+    assert(with([](Scene &s) { s.plain = false; }) == 0 && with([](Scene &s) { s.model = false; }) == 0);
+    assert(with([](Scene &s) { s.hole = false; }) == 0x100 && with([](Scene &s) { s.outdoor = false; }) == 0x100);
+    assert(with([](Scene &s) { s.buriable = true; }) == 0x100);
+    for (const unsigned category : {36u, 38u, 39u, 40u, 152u, 154u}) assert(with([&](Scene &s) { s.category = category; }) == 0x80);
+    assert(with([](Scene &s) { s.category = 37; }) == Both);
+    assert(with([](Scene &s) { s.category = 36; s.outdoor = false; }) == 0x100 && with([](Scene &s) { s.category = 152; s.outdoor = false; }) == 0);
+    assert(extra(3, 6, 0x180, false) == 2 && k[0] == Bury && k[1] == ShowOff);
+    assert(extra(5, 6, 0x187, false) == 1 && k[0] == Duplicate && extra(6, 6, 0x180, false) == 0);
     auto plan = PlanRows(5, 6, 0x4F, true, k); // 残り 1 行は、ほかの自前の行より指定が先
     assert(plan.kept == 5 && plan.extra == 1 && k[0] == Pick);
     plan = PlanRows(4, 6, 0x4F, false, k);

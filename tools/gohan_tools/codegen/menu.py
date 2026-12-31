@@ -49,11 +49,11 @@ COND_PATTERN = re.compile(r'^\s*([a-z][a-z0-9_.]*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s
 COND_OPS = {'==': 'Eq', '!=': 'Ne', '<': 'Lt', '<=': 'Le', '>': 'Gt', '>=': 'Ge'}
 S32_MAX = 2**31 - 1
 NO_ITEM = 0xFFFF
-MAX_ITEMS = 232 # src/core/limits.hpp の MenuItems と同じ
+MAX_ITEMS = 240 # src/core/limits.hpp の MenuItems と同じ
 MAX_OPTIONS = 31
 VALUE_BYTES = 64  # src/menu/engine.hpp の RowView::value と同じ（終わりの 0 を含む）
 # 次の起動に残す物の形式（src/menu/persist.hpp）。大きさは spec の全項目から計算し、上限を超えたら誤り。
-PERSIST_BYTES = 17408  # src/core/limits.hpp の PersistBytes と同じ
+PERSIST_BYTES = 17920  # src/core/limits.hpp の PersistBytes と同じ
 PERSIST_HEADER = 12  # persist.hpp の kHeaderBytes と同じ（印 4・版 2・旗 1・予備 1・押し切るボタン 2・記録の数 2）
 PERSIST_ID_MAX = 64  # persist.hpp の kMaxIdBytes と同じ（鍵の長さ 1〜64）
 PERSIST_FIELD_MAX = 8  # persist.hpp の kFieldBytesMax と同じ（値 4・ホットキー 2・並び 2）
