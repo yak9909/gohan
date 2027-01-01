@@ -35,6 +35,29 @@ int main() {
     // ほかの住人は村番号だけで選ぶ。空の欄、別の村、番号の無い村には書かない。
     static_assert(LivesIn(0x9821, 0x8001, 0x8001));
     static_assert(!LivesIn(0, 0x8001, 0x8001) && !LivesIn(0x9821, 0x8002, 0x8001) && !LivesIn(0x9821, 0, 0));
+    // 写しは番号と名前の全部が合う所だけ替える。番号違い、終端の後だけ違う名前、途中で切れた写しは残す。
+    {
+        const Name next{u'新', u'村'}, older{u'昔'}, dirty{u'旧', 0, u'残'};
+        OldNames names;
+        names.Add(old, next); names.Add(old, next); names.Add(older, next); names.Add(next, next); names.Add(Name{}, next);
+        assert(names.count == 2);
+        std::array<std::uint16_t, 64> data{};
+        const auto put = [&](unsigned at, std::uint16_t id, const Name &name) {
+            data[at] = id;
+            for (unsigned i = 0; i < name.size() && at + 1 + i < data.size(); ++i) data[at + 1 + i] = name[i];
+        };
+        const auto is = [&](unsigned at, std::uint16_t id, const Name &name) {
+            for (unsigned i = 0; i < name.size(); ++i) if (data[at + 1 + i] != name[i]) return false;
+            return data[at] == id;
+        };
+        put(1, 7, old); data[11] = 0x8300; // 属性は残す。
+        put(12, 7, older); put(22, 8, old); put(32, 7, dirty); put(42, 7, old); put(60, 7, old);
+        assert(RenameCopies(data.data(), data.size(), 7, names, next) == 3);
+        assert(is(1, 7, next) && data[11] == 0x8300 && is(12, 7, next) && is(22, 8, old) && is(32, 7, dirty) && is(42, 7, next));
+        assert(data[60] == 7 && data[61] == old[0]);
+        assert(RenameCopies(data.data(), data.size(), 7, names, next) == 0);
+        assert(RenameCopies(data.data(), data.size(), 0, names, next) == 0 && RenameCopies(data.data(), 5, 7, names, next) == 0);
+    }
     assert(ValidBirthday(2,29) && ValidBirthday(12,31) && ValidBirthday(1,1));
     assert(!ValidBirthday(0,1) && !ValidBirthday(13,1) && !ValidBirthday(2,30) && !ValidBirthday(4,31));
     static_assert(InitialBirthday({2,29}, {1,1}) == Birthday{2,29});

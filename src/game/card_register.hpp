@@ -27,6 +27,15 @@ bool UpdateTown(NamedId &town, NamedId &residentTown, const NamedId &originalTow
 constexpr bool LivesIn(std::uint16_t resident, std::uint16_t residentTown, std::uint16_t town) {
     return resident && town && residentTown == town;
 }
+// 写しを探す時の、これまでの名前。空と、新しい名前と同じ物は入れない。あふれた分は捨てる。
+struct OldNames {
+    std::array<Name, 16> names{};
+    unsigned count = 0;
+    void Add(const Name &name, const Name &accepted);
+    bool Has(const std::uint16_t *name) const;
+};
+// 番号と古い名前（9文字の全部）が続けて並ぶ所だけ、名前を新しくする。替えた数を返す。
+unsigned RenameCopies(std::uint16_t *data, unsigned length, std::uint16_t id, const OldNames &old, const Name &accepted);
 constexpr bool ValidBirthday(unsigned month, unsigned day) {
     constexpr unsigned days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
