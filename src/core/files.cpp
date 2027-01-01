@@ -7,6 +7,7 @@
 #ifdef __3DS__
 #include <CTRPluginFramework.hpp>
 #else
+#include <filesystem>
 #include <fstream>
 #endif
 
@@ -101,6 +102,58 @@ struct DiskFiles {
     }
 };
 } // namespace
+bool List(const char *folder, bool folders, std::vector<std::string> &names) {
+    names.clear();
+#ifdef __3DS__
+    using CTRPluginFramework::Directory;
+    Directory dir;
+    if (Directory::Open(dir, folder) != 0) return false;
+    if (folders) dir.ListDirectories(names);
+    else dir.ListFiles(names);
+    dir.Close();
+#else
+    std::error_code error;
+    for (const auto &entry : std::filesystem::directory_iterator(folder, error))
+        if (entry.is_directory() == folders) names.push_back(reinterpret_cast<const char *>(entry.path().filename().u8string().c_str()));
+    if (error) return false;
+#endif
+    return true;
+}
+bool MakeFolders(const char *path) {
+#ifdef __3DS__
+    using CTRPluginFramework::Directory;
+    std::string part(path);
+    for (std::size_t at = part.find('/', 1); ; at = part.find('/', at + 1)) {
+        Directory::Create(part.substr(0, at)); // あれば失敗するだけ
+        if (at == std::string::npos) break;
+    }
+    return Directory::IsExists(path) == 1;
+#else
+    std::error_code error;
+    std::filesystem::create_directories(path, error);
+    return std::filesystem::is_directory(path, error);
+#endif
+}
+bool Delete(const char *path) { return path && DiskFiles{}.Remove(path); }
+bool MoveFolder(const char *from, const char *to) {
+#ifdef __3DS__
+    using CTRPluginFramework::Directory;
+    return Directory::IsExists(to) == 0 && Directory::Rename(from, to) == 0;
+#else
+    std::error_code error;
+    if (std::filesystem::exists(to, error)) return false;
+    std::filesystem::rename(from, to, error);
+    return !error;
+#endif
+}
+bool RemoveFolder(const char *path) {
+#ifdef __3DS__
+    return CTRPluginFramework::Directory::Remove(path) == 0;
+#else
+    std::error_code error;
+    return std::filesystem::remove_all(path, error) > 0 && !error;
+#endif
+}
 bool WriteChecked(const char *path, std::span<const std::uint8_t> data) {
     if (!path || data.empty()) return false;
 #ifdef __3DS__

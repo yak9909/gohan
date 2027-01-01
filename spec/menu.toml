@@ -837,6 +837,167 @@ behavior = "value"
 source = "setting"
 default = true
 
+[[item]]
+id = "backup"
+label = "バックアップ"
+desc = "セーブデータをSDに保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item]]
+id = "backup.all"
+label = "全てを保存"
+desc = "セーブデータの全部を、Checkpointのフォルダに保存します。中身は最後にセーブした時の物です。戻す時はCheckpointを使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.friend"
+label = "ベストフレンド"
+desc = "ベストフレンドを保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.friend.save"
+label = "保存"
+desc = "今のプレイヤーのベストフレンドのデータを、SDに保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.friend.load"
+label = "復元"
+desc = "一覧から選んで戻します。同じプレイヤーの物だけが使えます。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。すぐにファイルへ保存され、相手の側の登録は変わりません。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.photo"
+label = "ソパカの画像"
+desc = "ソパカの画像を保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.photo.save"
+label = "保存"
+desc = "今のプレイヤーのソパカの画像を、SDに保存します。PCでも見られます。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.photo.load"
+label = "復元"
+desc = "一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.dream"
+label = "夢番地"
+desc = "夢番地を保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.dream.save"
+label = "保存"
+desc = "今のプレイヤーの夢番地を、SDに保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.dream.load"
+label = "復元"
+desc = "一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。戻るのは番号だけで、サーバーの夢は変わりません。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.badge"
+label = "ソパカバッジ"
+desc = "ソパカバッジを保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.badge.save"
+label = "保存"
+desc = "今のプレイヤーのバッジと、その記録を、SDに保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.badge.load"
+label = "復元"
+desc = "一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.design"
+label = "マイデザイン"
+desc = "マイデザインを保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.design.save"
+label = "1枚を保存"
+desc = "選んだマイデザインを、ほかのツールでも使えるacnl形式で保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.design.load"
+label = "1枚を復元"
+desc = "バックアップを選び、次に入れ替えるマイデザインを選びます。一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.design.save_all"
+label = "10枚を保存"
+desc = "マイデザイン10枚と並び順を保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.design.load_all"
+label = "10枚を復元"
+desc = "マイデザイン10枚と並び順を全部入れ替えます。一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item]]
+id = "backup.board"
+label = "掲示板"
+desc = "掲示板の記事を保存し、保存した物に戻します。"
+control = "folder"
+
+[[item.item.item]]
+id = "backup.board.save"
+label = "1件を保存"
+desc = "選んだ記事を保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.board.load"
+label = "1件を復元"
+desc = "バックアップを選び、次に入れ替える記事を選びます。一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.board.save_all"
+label = "全件を保存"
+desc = "掲示板の記事を全部保存します。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
+[[item.item.item]]
+id = "backup.board.load_all"
+label = "全件を復元"
+desc = "掲示板の記事を全部入れ替えます。一覧から選んで戻します。Checkpointのバックアップからも取り出せます。戻す前に、今の状態を自動で保存します。ゲームでセーブすると残ります。自分の村の屋外で、通信していない時に使います。"
+control = "action"
+behavior = "trigger"
+
 # 実機で部品を試す項目。処理も GOHAN_DEV の中だけで結ぶ。
 [[item]]
 id = "dev"

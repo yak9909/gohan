@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace gohan::core::files {
 struct Buffer {
@@ -22,6 +24,12 @@ struct Part {
 bool WriteChecked(const char *path, std::span<const std::uint8_t> data);
 Buffer ReadChecked(const char *path, std::size_t limit); // WriteChecked が途中で止まっていたら、前の中身を読む
 void ReadParts(const char *path, std::span<Part> parts, std::uint64_t *size = nullptr);
+// フォルダの中の名前。folders なら下のフォルダ、違えばファイルだけ。開けなければ false。作業のスレッドから。
+bool List(const char *folder, bool folders, std::vector<std::string> &names);
+bool MakeFolders(const char *path); // 途中のフォルダも作る。あれば成功
+bool Delete(const char *path);      // ファイル 1 つ
+bool MoveFolder(const char *from, const char *to); // 同じ SD の中。先があれば失敗
+bool RemoveFolder(const char *path); // 中身ごと。自分が作った途中の物だけに使う
 bool CommonPath(char *out, std::size_t capacity, const char *name);
 bool TitlePath(char *out, std::size_t capacity, std::uint64_t title, const char *name);
 bool TitlePath(char *out, std::size_t capacity, const char *name);

@@ -9,8 +9,8 @@ inline constexpr std::size_t FrameSteps = 52;
 // P4a-2 後: 既存12本、カーソル、村の物体の描画登録の見直しで最大14本。P5b の移動の複製（出している間だけ）で 15 本。
 // P6a の持ち物の選択肢で 16 本。P6b のチャットコマンドで 17 本。P7a の持ち物のゴミ箱で 18 本。
 // P7b の室内カメラで 19 本。P7c の模様替えで 20 本。P7d の内装と複製で 21 本。
-// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。ドロップ方法で 35 本。通信の守りの通知で 36 本、ソパカの専用入力で 37 本。足元名表示と呼び寄せで 39 本。地図収納と商店街の選択で 41 本。オンライン島一覧で 42 本。登録・解放の選択で 43 本。島の識別番号表示とベストフレンド接続で 45 本。
-inline constexpr std::size_t RegisteredFrameSteps = 45;
+// P8 のスタイル変更で 22 本。P9 の漢字変換で 24 本。プレイヤーの切り替えで 25 本。持ち物から選ぶ項目で 26 本。開発版だけの 3 本（変換の時間の測定・カーソルとモデルの項目・モデルの表示）で 29 本。その後の開発版の項目（アニメ・モデル・部屋を移る間の値・地形・屋外の画角）で 34 本。ドロップ方法で 35 本。通信の守りの通知で 36 本、ソパカの専用入力で 37 本。足元名表示と呼び寄せで 39 本。地図収納と商店街の選択で 41 本。オンライン島一覧で 42 本。登録・解放の選択で 43 本。島の識別番号表示とベストフレンド接続で 45 本。バックアップで 46 本。
+inline constexpr std::size_t RegisteredFrameSteps = 46;
 // CTRPF のフック（hook_native の枠）。あふれると、後から入れる機能が黙って使えなくなる。ソースの HookSpec は開発版を入れて 70 本。
 // 数は tests/tools/test_registration_limits.py が見る。CTRPF の側の上限は 341 本。
 inline constexpr std::size_t GameHooks = 70;
@@ -31,14 +31,14 @@ inline constexpr std::size_t ReadableRegions = 32;
 static_assert(RegisteredFrameSteps <= FrameSteps);
 inline constexpr std::size_t StatusText = 4096;
 // 入力の遮断。所有者の枠は内蔵の SELECT 用も含む。
-inline constexpr std::size_t InputBlockOwners = 26;
+inline constexpr std::size_t InputBlockOwners = 27;
 inline constexpr unsigned InputDeferWindowMs = 300;
 // メニュー（src/menu/）。項目数は codegen の上限と同じにする。
-inline constexpr std::size_t MenuItems = 240;
+inline constexpr std::size_t MenuItems = 272;
 // 通知の題と本文（UTF-8 のバイト、終端を含む）。最長はチャットコマンドの日時の誤り（107 B）。
 inline constexpr std::size_t MenuText = 112;
 // 次の起動に残す物の形式の大きさの上限（バイト）。codegen が spec の全項目から計算した大きさがこれに収まることを検査する。
-inline constexpr std::size_t PersistBytes = 17920;
+inline constexpr std::size_t PersistBytes = 20224;
 
 // 自前描画の予算。上画面の板・文字枠・記録量は CA2 の設計表から取る。
 // ゲーム側の構造体やヒープの大きさとは独立。

@@ -45,6 +45,7 @@
 #include "features/ground_place/ground_place.hpp"
 #include "features/drop_method/drop_method.hpp"
 #include "features/field_touch/field_touch.hpp"
+#include "features/backup/backup.hpp"
 #include "features/player_switch/player_switch.hpp"
 #include "features/pretendo/pretendo.hpp"
 #include "features/island_sessions/island_sessions.hpp"
@@ -148,6 +149,7 @@ void OnProcessEvent(CTRPluginFramework::Process::Event event) {
         gohan::features::island_sessions::StopForExit(); // 終了時は新規検索と一覧の開始を止める。
         gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
+        gohan::features::backup::StopForExit(); // 長い写しをやめてから、作業の管理を止める
         gohan::core::jobs::StopForExit();
         gohan::game::kanji::StopForExit();
     }
@@ -218,6 +220,7 @@ int main() {
     features.Add(gohan::features::shizue_skip::Feature());
     features.Add(gohan::features::day_change::Feature());
     features.Add(gohan::features::player_switch::Feature());
+    features.Add(gohan::features::backup::Feature());
     features.Add(gohan::features::pretendo::Feature());
     // 島検索はサービス終了関数を純正の形で照合する。フレンドの観測フックはその後。
     features.Add(gohan::features::island_sessions::Feature());
@@ -236,7 +239,7 @@ int main() {
                           gohan::features::pocket_trash::Bindings(), gohan::features::room_camera::Bindings(),
                           gohan::features::room_decorate::Bindings(), gohan::features::room_interior::Bindings(),
                           gohan::features::hhd_style::Bindings(), gohan::features::kanji::Bindings(),
-                          gohan::features::player_switch::Bindings(), gohan::features::pretendo::Bindings(),
+                          gohan::features::player_switch::Bindings(), gohan::features::backup::Bindings(), gohan::features::pretendo::Bindings(),
                           gohan::features::island_sessions::Bindings(), gohan::features::best_friend::Bindings(),
                           gohan::features::island_overlay::Bindings(), gohan::features::reactions_unlocks::Bindings()}) {
         if (!gohan::features::menu_screen::BindItems(bindings.data(), bindings.size())) return 1;

@@ -183,6 +183,11 @@ def main() -> int:
     run(['tests/host/test_card_dream.cpp', 'src/game/card_dream.cpp'], 'test_card_dream')
     run(['tests/host/test_card_country.cpp', 'src/game/card_country.cpp'], 'test_card_country')
     run(['tests/host/test_card_edit_native.cpp', 'src/game/card_edit.cpp', 'src/game/card_edit_native.cpp'], 'test_card_edit_native')
+    run(['tests/host/test_backup_data.cpp', 'src/game/backup_data.cpp', 'src/core/utf.cpp'], 'test_backup_data')
+    store = ['src/features/backup/store.cpp', 'src/game/backup_data.cpp', 'src/core/utf.cpp', 'src/core/files.cpp', 'src/core/jobs.cpp', 'src/core/frame.cpp']
+    run(['tests/host/test_backup_store.cpp', *store], 'test_backup_store')
+    run(['tests/host/test_backup_flow.cpp', 'src/features/backup/backup.cpp', 'src/core/input_block.cpp', *store], 'test_backup_flow',
+        ('tests/host/backup_fakes', 'src', 'build/host/gen-sample'))
     shutdown_exe = build_exe(['tests/host/test_card_shutdown.cpp', 'src/features/passport/passport.cpp',
                               'src/core/frame.cpp', 'src/game/card_shutdown.cpp'],
                              'test_card_shutdown', ('tests/host/card_shutdown_fakes', 'src', 'build/host/gen-sample'))
