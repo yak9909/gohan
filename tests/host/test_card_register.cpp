@@ -32,6 +32,9 @@ int main() {
     tr.id=0x8002;
     const auto snapshot=t;
     assert(!UpdateTown(t,tr,t,tr,old) && t==snapshot);
+    // ほかの住人は村番号だけで選ぶ。空の欄、別の村、番号の無い村には書かない。
+    static_assert(LivesIn(0x9821, 0x8001, 0x8001));
+    static_assert(!LivesIn(0, 0x8001, 0x8001) && !LivesIn(0x9821, 0x8002, 0x8001) && !LivesIn(0x9821, 0, 0));
     assert(ValidBirthday(2,29) && ValidBirthday(12,31) && ValidBirthday(1,1));
     assert(!ValidBirthday(0,1) && !ValidBirthday(13,1) && !ValidBirthday(2,30) && !ValidBirthday(4,31));
     static_assert(InitialBirthday({2,29}, {1,1}) == Birthday{2,29});

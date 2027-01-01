@@ -313,11 +313,24 @@ bool CommitName() {
     NamedId townNow{}, residentNow{};
     if (!Load(session.garden + GardenTownId, townNow) || !Load(session.owner + PlayerTownId, residentNow) ||
         !Writable(session.garden + GardenTownId + 2, sizeof(Name)) ||
-        !Writable(session.owner + PlayerTownId + 2, sizeof(Name)) ||
-        !UpdateTown(townNow, residentNow, session.town, session.residentTown, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
-    // 通常登録と同じ2つの欄だけ。住人の識別子・村ID・接尾辞の言語値、他の住人の記録は変更しない。
+        !Writable(session.owner + PlayerTownId + 2, sizeof(Name))) return false;
+    // ゲームは番号と村名の両方で同じ村かを見る。ほかの住人の村名もそろえる。書く先を全部確かめてから書く。
+    std::array<Address, 4> others{};
+    for (unsigned i = 0; i < others.size(); ++i) {
+        const Address resident = session.garden + offsetof(AcnlGardenSavePrefix, players) + i * sizeof(AcnlPlayerSave);
+        if (resident == session.owner) continue;
+        NamedId person{}, home{};
+        if (!Load(resident + PlayerId, person) || !Load(resident + PlayerTownId, home)) return false;
+        if (!LivesIn(person.id, home.id, townNow.id)) continue;
+        if (!Writable(resident + PlayerTownId + 2, sizeof(Name))) return false;
+        others[i] = resident;
+    }
+    if (!UpdateTown(townNow, residentNow, session.town, session.residentTown, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
+    // 名前の欄だけ。住人の識別子・村ID・接尾辞の言語値は変更しない。
     std::memcpy(reinterpret_cast<void *>(session.garden + GardenTownId + 2), townNow.name.data(), sizeof(Name));
     std::memcpy(reinterpret_cast<void *>(session.owner + PlayerTownId + 2), residentNow.name.data(), sizeof(Name));
+    for (const auto resident : others)
+        if (resident) std::memcpy(reinterpret_cast<void *>(resident + PlayerTownId + 2), townNow.name.data(), sizeof(Name));
     return true;
 }
 __attribute__((noinline)) int FinishName(Address self) {
