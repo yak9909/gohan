@@ -310,20 +310,13 @@ __attribute__((noinline)) std::uint64_t InitName(Address self) {
     return result;
 }
 
-// 前の版で名前だけを変えた村では、住民の記録にもっと古い名前が残る。番号が本人・自分の村の物から集める。
-// 庭の全体が読み書きできると確かめた後に呼ぶ。
-void AddRemembered(OldNames &old, std::uint16_t resident, std::uint16_t town, const Name &accepted) {
-    for (unsigned i = 0; i < 10; ++i) {
-        const Address villager = session.garden + Villagers + i * VillagerSize;
-        const auto &home = At<NamedId>(villager);
-        if (!resident && home.id == town) old.Add(home.name, accepted);
-        for (unsigned k = 0; k < 16; ++k) {
-            const Address memory = villager + Memories + k * MemorySize;
-            const auto &person = At<NamedId>(memory), &from = At<NamedId>(memory, sizeof(NamedId));
-            if (!person.id || from.id != town) continue;
-            if (!resident) old.Add(from.name, accepted);
-            else if (person.id == resident) old.Add(person.name, accepted);
-        }
+// 前の版で名前だけを変えた村では、住民の記録にもっと古い名前が残る。村番号はよその村と偶然重なることが
+// あるので、住人の番号も合う記録からだけ集める。庭の全体が読み書きできると確かめた後に呼ぶ。
+void AddRemembered(OldNames &old, std::uint16_t resident, bool townName, std::uint16_t town, const Name &accepted) {
+    for (unsigned i = 0; i < 10 * 16; ++i) {
+        const Address memory = session.garden + Villagers + i / 16 * VillagerSize + Memories + i % 16 * MemorySize;
+        const auto &person = At<NamedId>(memory), &from = At<NamedId>(memory, sizeof(NamedId));
+        if (person.id == resident && LivesIn(person.id, from.id, town)) old.Add(townName ? from.name : person.name, accepted);
     }
 }
 // 手紙や住民の記録など、庭のデータにある写し。ゲームは番号と名前の両方で本人や村を探す。
@@ -348,7 +341,7 @@ bool CommitName() {
         std::memcpy(reinterpret_cast<void *>(session.owner + PlayerId + 2), playerNow.name.data(), sizeof(Name));
         if (!away && playerNow.id && home.id) {
             old.Add(session.player.name, accepted);
-            AddRemembered(old, playerNow.id, home.id, accepted);
+            AddRemembered(old, playerNow.id, false, home.id, accepted);
             RenameGarden(playerNow.id, old, accepted);
         }
         return true;
@@ -384,7 +377,9 @@ bool CommitName() {
     std::memcpy(reinterpret_cast<void *>(session.owner + PlayerTownId + 2), residentNow.name.data(), sizeof(Name));
     for (const auto resident : others)
         if (resident) std::memcpy(reinterpret_cast<void *>(resident + PlayerTownId + 2), townNow.name.data(), sizeof(Name));
-    AddRemembered(old, 0, townNow.id, accepted);
+    AddRemembered(old, playerNow.id, true, townNow.id, accepted);
+    for (const auto resident : others)
+        if (resident) AddRemembered(old, At<std::uint16_t>(resident + PlayerId), true, townNow.id, accepted);
     RenameGarden(townNow.id, old, accepted);
     return true;
 }
