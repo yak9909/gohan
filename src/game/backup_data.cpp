@@ -194,16 +194,15 @@ Bytes Pack(Kind kind, const Bytes &payload) {
     std::copy(payload.begin(), payload.end(), file.begin() + sizeof(header));
     return file;
 }
-bool Unpack(Kind kind, const Bytes &file, Bytes &payload) {
-    payload.clear();
-    if (Info(kind).raw) payload = file;
-    else {
+bool Unpack(Kind kind, Bytes file, Bytes &payload) {
+    payload = std::move(file);
+    if (!Info(kind).raw) {
         Header header;
-        if (file.size() < sizeof(header)) return false;
-        std::memcpy(&header, file.data(), sizeof(header));
+        if (payload.size() < sizeof(header)) return false;
+        std::memcpy(&header, payload.data(), sizeof(header));
         if (std::memcmp(header.magic, Magic, sizeof(Magic)) || header.version != Version || header.kind != unsigned(kind) ||
-            header.bytes != file.size() - sizeof(header)) return false;
-        payload.assign(file.begin() + sizeof(header), file.end());
+            header.bytes != payload.size() - sizeof(header)) return false;
+        payload.erase(payload.begin(), payload.begin() + sizeof(header));
         if (core::Crc32(payload) != header.crc) return false;
     }
     return Normalize(kind, payload);

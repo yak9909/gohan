@@ -51,7 +51,7 @@ std::string FileLabel(Source &source, Kind kind, unsigned resident, const Bytes 
 
 // 見出しのある種類のファイル。raw の種類はそのまま。
 Bytes Pack(Kind kind, const Bytes &payload);
-bool Unpack(Kind kind, const Bytes &file, Bytes &payload);
+bool Unpack(Kind kind, Bytes file, Bytes &payload); // file は渡して手放す（大きい物を 2 つ持たない）
 
 // 一覧に出す名前（UTF-8）。居ない住人・空の記事は false。
 bool ResidentName(Source &source, unsigned resident, std::string &out);

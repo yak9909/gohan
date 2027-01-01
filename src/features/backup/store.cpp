@@ -71,14 +71,22 @@ std::vector<Entry> Scan(const Roots &roots, data::Kind kind, const core::Signal 
 }
 bool Load(const Roots &roots, data::Kind kind, const Entry &entry, data::Bytes &payload) {
     const auto path = Folder(roots, kind) + "/" + entry.name;
-    const auto file = files::ReadAll(path.c_str(), data::Info(kind).bytes + 64);
-    return file && data::Unpack(kind, data::Bytes(file.data.get(), file.data.get() + file.size), payload);
+    auto file = files::ReadAll(path.c_str(), data::Info(kind).bytes + 64);
+    if (!file) return false;
+    data::Bytes bytes(file.data.get(), file.data.get() + file.size);
+    file = {};
+    return data::Unpack(kind, std::move(bytes), payload);
 }
-bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const std::string &label, const data::Bytes &payload, bool before) {
+bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const std::string &label, data::Bytes payload, bool before) {
     const auto *extension = data::Info(kind).extension;
     const auto folder = Folder(roots, kind) + (before ? "/before" : "");
     if (!files::MakeFolders(folder.c_str())) return false;
-    auto names = before ? Names(folder, extension) : std::vector<std::string>{};
+    std::vector<std::string> names; // 番号のある控え。番号の新しい順
+    if (before) {
+        names = Names(folder, extension);
+        std::erase_if(names, [](const std::string &name) { return !Number(name); });
+        std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) { return Number(a) > Number(b); });
+    }
     char number[16] = "";
     if (before) std::snprintf(number, sizeof(number), "%0*u ", int(Digits), (names.empty() ? 0u : Number(names.front())) + 1);
     const auto tail = Clean(label);
@@ -91,7 +99,9 @@ bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const s
         if (n > 99) return false;
         path = base + "-" + std::to_string(n) + extension;
     }
-    if (!files::WriteChecked(path.c_str(), data::Pack(kind, payload))) return false;
+    const auto file = data::Pack(kind, payload);
+    data::Bytes().swap(payload);
+    if (!files::WriteChecked(path.c_str(), file)) return false;
     // names は書く前の一覧なので、今の控えは入っていない。
     for (std::size_t i = KeepBefore - 1; i < names.size(); ++i) files::Delete((folder + "/" + names[i]).c_str());
     return true;
@@ -100,8 +110,9 @@ bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const s
 std::string DisplayName(const Entry &entry) {
     if (entry.checkpoint) return "Checkpoint: " + entry.name;
     const auto name = entry.name.substr(0, entry.name.rfind('.'));
-    const std::size_t head = std::string(Before).size() + Digits + 1;
-    return name.starts_with(Before) ? "復元前: " + name.substr(std::min(head, name.size())) : name;
+    if (!name.starts_with(Before)) return name;
+    const auto rest = name.substr(std::string_view(Before).size());
+    return "復元前: " + (Number(rest) ? rest.substr(std::min(Digits + 1, rest.size())) : rest);
 }
 bool LoadFriends(const Roots &roots, const Entry &entry, std::uint16_t player, std::uint16_t town, data::Bytes &payload) {
     FileSource garden(roots, entry);

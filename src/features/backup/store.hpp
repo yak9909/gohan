@@ -23,8 +23,8 @@ std::string FindCheckpoint(const std::string &saves, std::uint32_t unique);
 std::vector<Entry> Scan(const Roots &roots, data::Kind kind, const core::Signal &leaving); // leaving が立ったら、途中でやめる
 bool Load(const Roots &roots, data::Kind kind, const Entry &entry, data::Bytes &payload); // gohan の保存から
 // 保存する。名前は日時と label。before なら復元の前の控えで、頭に通し番号を付け、番号の新しい 5 つを残す
-// （本体の時計を戻していても、今の控えを消さない）。
-bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const std::string &label, const data::Bytes &payload, bool before);
+// （本体の時計を戻していても、今の控えを消さない）。番号の無い名前は、利用者が残した物とみなして消さない。
+bool Save(const Roots &roots, data::Kind kind, const std::string &stamp, const std::string &label, data::Bytes payload, bool before);
 std::string DisplayName(const Entry &entry); // 一覧の行
 
 // Checkpoint の中の、庭のセーブの読み手。

@@ -151,6 +151,7 @@ void OnProcessEvent(CTRPluginFramework::Process::Event event) {
         gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
         gohan::core::jobs::StopForExit();
+        gohan::features::backup::ReleaseForExit();
         gohan::game::kanji::StopForExit();
     }
 }

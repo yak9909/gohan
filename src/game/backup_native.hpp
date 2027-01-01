@@ -18,6 +18,7 @@ bool SaveIdle(); // ゲームがセーブの読み書きをしていない
 Result Restore(const save_unlock::Owner &owner, Kind kind, unsigned index, const Bytes &payload, save_unlock::Refusal &why);
 // ベストフレンド。ゲームが持つ中身を写す・替えて、ゲーム自身の保存の処理でファイルへ書く。
 bool ReadFriends(const save_unlock::Owner &owner, Bytes &payload);
+bool SumFriends(const save_unlock::Owner &owner, std::uint32_t &sum); // 今の中身の検査値。写しを作らずに、変わったかを見る
 Result CheckFriends(const save_unlock::Owner &owner, const Bytes &payload); // 持ち主と検査値。Unsupported は別の人の物
 Result StartFriends(const save_unlock::Owner &owner, const Bytes &payload, save_unlock::Refusal &why);
 enum class Writing { Busy, Done, Failed };

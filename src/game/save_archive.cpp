@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <vector>
 
 namespace gohan::game::save_archive {
@@ -101,7 +102,8 @@ End Finish(End end) { if (end != End::Busy) copy.reset(); return end; }
 } // namespace
 std::uint32_t UniqueId() { return std::uint32_t(CTRPluginFramework::Process::GetTitleID() >> 8) & 0xFFFFF; }
 End Begin(const std::string &folder) {
-    copy.reset(new Copy);
+    copy.reset(new (std::nothrow) Copy);
+    if (!copy) return End::Read;
     copy->folder = folder;
     Archive card;
     if (!copy->save.Open(ARCHIVE_SAVEDATA) || !card.Open(ARCHIVE_SDMC)) return Finish(End::Open);
@@ -111,6 +113,7 @@ End Begin(const std::string &folder) {
     if (R_FAILED(FSUSER_GetFreeBytes(&space, card.handle))) return Finish(End::Open);
     return Finish(space < total ? End::NoSpace : End::Busy);
 }
+void Close() { copy.reset(); }
 End Step(core::Signal &stop) {
     if (!copy) return End::Open;
     for (unsigned i = 0; i < ChunksPerStep; ++i) {

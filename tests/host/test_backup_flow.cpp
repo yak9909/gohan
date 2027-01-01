@@ -72,6 +72,7 @@ bool LiveSource::Read(std::uint32_t at, void *out, std::uint32_t n) {
 bool Wire() { return true; }
 bool SaveIdle() { return idle; }
 bool ReadFriends(const save_unlock::Owner &owner, Bytes &payload) { payload = FriendPayload(owner.playerId, owner.townId, Bytes(FriendBytes, friends)); return true; }
+bool SumFriends(const save_unlock::Owner &, std::uint32_t &sum) { sum = friends; return true; }
 Result CheckFriends(const save_unlock::Owner &owner, const Bytes &payload) { return FriendOwned(payload, owner.playerId, owner.townId) ? Result::Ok : Result::Unsupported; }
 Result StartFriends(const save_unlock::Owner &, const Bytes &payload, save_unlock::Refusal &) {
     friends = payload.back(); writing = Writing::Busy;
@@ -93,8 +94,11 @@ Result Restore(const save_unlock::Owner &owner, Kind kind, unsigned index, const
 namespace save_archive {
 std::uint32_t UniqueId() { return 0xFFFFE; }
 unsigned steps = 0;
-End Begin(const std::string &folder) { steps = 0; return std::filesystem::is_directory(folder) ? End::Busy : End::Write; }
-End Step(core::Signal &stop) { return stop.Get() ? End::Interrupted : ++steps < 5 ? End::Busy : End::Ok; }
+extern bool opened;
+End Begin(const std::string &folder) { steps = 0; opened = std::filesystem::is_directory(folder); return opened ? End::Busy : End::Write; }
+bool opened = false;
+End Step(core::Signal &stop) { const auto end = stop.Get() ? End::Interrupted : ++steps < 5 ? End::Busy : End::Ok; opened = end == End::Busy; return end; }
+void Close() { opened = false; }
 }
 }
 namespace gohan::ui {
@@ -254,6 +258,14 @@ int main() {
     assert(Press(MenuId::BackupAll) == Result::Told && Press(MenuId::BackupAll) == Result::Busy);
     Until([] { return message.starts_with("Checkpointに"); });
     assert(!red && std::distance(std::filesystem::directory_iterator(saves), {}) == 1);
+
+    // 途中で終了しても、セーブデータを開いたままにしない。
+    assert(Press(MenuId::BackupAll) == Result::Told);
+    Until([] { return game::save_archive::opened; });
+    features::backup::StopForExit();
+    core::jobs::StopForExit();
+    features::backup::ReleaseForExit();
+    assert(!game::save_archive::opened);
 
     features::backup::Feature().Shutdown();
     core::jobs::JobsFeature().Shutdown();

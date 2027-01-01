@@ -70,6 +70,17 @@ int main() {
     assert(Save(roots, Kind::Badge, "2020-01-01 00h00m00", "", badge, true));
     const auto again = Scan(roots, Kind::Badge, leaving);
     assert(again[3].name == "before/000009 2020-01-01 00h00m00.badge" && again[7].name.starts_with("before/000005") && again.size() == list.size());
+    // 番号の無い名前が混ざっても、番号は進み、利用者が名前を付けた物は消さない。
+    fs::rename(roots.own + "/badge/" + again[4].name, roots.own + "/badge/before/my copy.badge");
+    for (int i = 0; i < 7; ++i) assert(Save(roots, Kind::Badge, "2027-02-01 00h00m00", "", badge, true));
+    const auto mixed = Scan(roots, Kind::Badge, leaving);
+    unsigned numbered = 0, newest = 0, mine = 0;
+    for (const auto &e : mixed) {
+        numbered += e.name.starts_with("before/0000");
+        newest += e.name.starts_with("before/000016 ");
+        mine += e.name == "before/my copy.badge" && DisplayName(e) == "復元前: my copy";
+    }
+    assert(numbered == KeepBefore && newest == 1 && mine == 1);
     leaving.Set();
     assert(Scan(roots, Kind::Badge, leaving).empty());
     fs::remove_all(root);

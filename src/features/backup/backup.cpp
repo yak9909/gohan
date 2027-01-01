@@ -1,9 +1,11 @@
 #include "features/backup/backup.hpp"
+#include "core/crc32.hpp"
 #include "core/files.hpp"
 #include "core/frame.hpp"
 #include "core/input_block.hpp"
 #include "core/jobs.hpp"
 #include "core/signal.hpp"
+#include "core/sync.hpp"
 #include "features/backup/store.hpp"
 #include "game/backup_native.hpp"
 #include "game/bottom_screen.hpp"
@@ -15,7 +17,9 @@
 #include "ui/lease/bottom_screen_lease.hpp"
 #include "ui/native_panel_input.hpp"
 #include "ui/native_panels.hpp"
+#include <cstring>
 #include <ctime>
+#include <new>
 
 namespace gohan::features::backup {
 namespace {
@@ -45,7 +49,8 @@ struct Flow {
     Entry entry;
     std::vector<Entry> entries;
     std::vector<unsigned> rows; // 行ごとの番号
-    data::Bytes payload, before; // before: 控えた時の値
+    data::Bytes payload;
+    std::uint32_t before = 0; // 控えた時の値の検査値
 } flow;
 // 作業のスレッドへ渡す物。running の間、ゲームのスレッドは触らない。
 struct Work {
@@ -64,6 +69,7 @@ struct Work {
     bool no_checkpoint = false, copying = false;
 } work;
 bool ready = false;
+core::SpinMutex copy_gate; // 全体の写しの途中の物に触る間
 core::Signal stop, leaving; // stop: 全体の写しをやめる。leaving: 終了するので、読み込みもやめる
 block::Owner input_owner;
 std::uint16_t held = 0;
@@ -91,6 +97,7 @@ Roots FindRoots() {
 
 // ---- SD の作業 ----
 void Full() {
+    core::LockGuard lock(copy_gate);
     auto &w = work;
     using game::save_archive::End;
     const auto roots = FindRoots();
@@ -102,8 +109,8 @@ void Full() {
         core::files::RemoveFolder(fresh.c_str()); // 前の回が途中で止まった物
         w.end = core::files::MakeFolders(fresh.c_str()) ? game::save_archive::Begin(fresh) : End::Write;
         w.copying = w.end == End::Busy;
-        if (w.copying) return;
     } else w.end = game::save_archive::Step(stop);
+    if (w.end == End::Busy && stop.Get()) w.end = game::save_archive::Step(stop); // 続きの作業は来ないかもしれない。ここで閉じる
     if (w.end == End::Busy) return;
     w.copying = false;
     if (w.end != End::Ok) { core::files::RemoveFolder(fresh.c_str()); return; }
@@ -143,7 +150,7 @@ void RunWork(void *) {
     case Op::Inspect: return Inspect();
     case Op::Load: return Load();
     case Op::SaveNew:
-    case Op::SaveBefore: w.ok = Save(FindRoots(), w.kind, w.stamp, w.label, w.payload, w.op == Op::SaveBefore); return;
+    case Op::SaveBefore: w.ok = Save(FindRoots(), w.kind, w.stamp, w.label, std::move(w.payload), w.op == Op::SaveBefore); return;
     case Op::Full: return Full();
     }
 }
@@ -215,6 +222,15 @@ void ShowTargets() {
     Show(Pick::Target, std::move(names), std::move(numbers));
 }
 void CloseList() { panels::Catalog().Close(); flow.phase = Phase::Closing; flow.waited = 0; }
+// 今の値の検査値。控えた後に変わったかを見る。
+bool Current(std::uint32_t &sum) {
+    if (flow.kind == Kind::Friend) return native::SumFriends(flow.owner, sum);
+    native::LiveSource live(flow.owner);
+    data::Bytes now;
+    if (!data::Extract(live, flow.kind, flow.owner.slot, flow.target, now)) return false;
+    sum = core::Crc32(now);
+    return true;
+}
 // 今の値を、裏で書くために写す。
 bool Take(data::Bytes &out) {
     native::LiveSource live(flow.owner);
@@ -359,7 +375,7 @@ void StepAsking() {
     flow.blank = flow.answered = data::Blank(live, flow.kind, flow.owner.slot, flow.target); // 空なら、控える物が無い
     if (flow.blank) return;
     if (!Snapshot()) return Failed("今の状態を確かめられないため、復元をやめました");
-    flow.before = work.payload;
+    if (!Current(flow.before)) return Failed("今の状態を確かめられないため、復元をやめました");
     Queue(Op::SaveBefore);
 }
 void StepWorking() {
@@ -367,8 +383,8 @@ void StepWorking() {
     guard::Refusal why = guard::Refusal::None;
     // 待っている間に今の値が変わっていたら、控えに無い物を上書きしない。
     native::LiveSource live(flow.owner);
-    data::Bytes now;
-    if (flow.blank ? !data::Blank(live, flow.kind, flow.owner.slot, flow.target) : !Take(now) || now != flow.before)
+    std::uint32_t now = 0;
+    if (flow.blank ? !data::Blank(live, flow.kind, flow.owner.slot, flow.target) : !Current(now) || now != flow.before)
         return Failed("今のデータが変わったため、復元をやめました");
     const bool friends = flow.kind == Kind::Friend;
     const auto result = friends ? native::StartFriends(flow.owner, flow.payload, why) : native::Restore(flow.owner, flow.kind, flow.target, flow.payload, why);
@@ -424,6 +440,11 @@ menu::Result Start(Kind kind, bool restore) {
     guard::Refusal why = guard::Refusal::Unavailable;
     const auto owner = guard::Current(guard::Phase::Capture, &why);
     if (!owner) { menu::PostText(Label(kind), guard::ReasonText(why), true); return menu::Result::Told; }
+    // 大きいデータを扱う前に、足りるかを見る。途中で足りなくなると、ゲームごと落ちる。
+    if (kind == Kind::Friend) {
+        const std::unique_ptr<std::uint8_t[]> room(new (std::nothrow) std::uint8_t[data::FriendBytes * 4]);
+        if (!room) { menu::PostText(Label(kind), "メモリが足りません。ほかの機能を閉じてから使ってください", true); return menu::Result::Told; }
+    }
     flow = {};
     flow.phase = Phase::Opening;
     flow.kind = kind;
@@ -460,6 +481,7 @@ void Shutdown() {
     core::frame::Global().Remove(Step);
     Finish();
     block::Global().Release(input_owner);
+    ReleaseForExit();
 }
 const menu::Bound bindings[] = {
     GOHAN_ITEM(menu::MenuId::BackupAll, menu::Trigger{.run = RunFull}),
@@ -485,4 +507,9 @@ const core::Feature feature{"backup", Wire, Shutdown, core::ShutdownStage::Other
 const core::Feature &Feature() { return feature; }
 std::span<const menu::Bound> Bindings() { return bindings; }
 void StopForExit() { stop.Set(); leaving.Set(); }
+void ReleaseForExit() {
+    if (!copy_gate.TryLock()) return; // 作業の中。stop を見て、自分で閉じる
+    game::save_archive::Close();
+    copy_gate.Unlock();
+}
 } // namespace gohan::features::backup

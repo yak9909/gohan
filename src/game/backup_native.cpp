@@ -52,6 +52,12 @@ bool ReadFriends(const save_unlock::Owner &owner, Bytes &payload) {
     std::memcpy(payload.data() + FriendOwnerBytes, &sum, sizeof(sum));
     return true;
 }
+bool SumFriends(const save_unlock::Owner &owner, std::uint32_t &sum) {
+    const auto *data = Friends(owner);
+    if (!data) return false;
+    sum = Sum(data);
+    return true;
+}
 Result CheckFriends(const save_unlock::Owner &owner, const Bytes &payload) {
     if (!FriendOwned(payload, owner.playerId, owner.townId)) return Result::Unsupported;
     std::uint32_t sum;
