@@ -23,6 +23,10 @@ bool AcceptedName(unsigned result, const Name &input, unsigned limit, Name &out)
 bool UpdateName(NamedId &current, const NamedId &original, const Name &accepted);
 bool UpdateTown(NamedId &town, NamedId &residentTown, const NamedId &originalTown,
                 const NamedId &originalResidentTown, const Name &accepted);
+// 同じ村の住人か。名前は見ないので、村名だけがずれた住人も直せる。空の欄は番号が 0。
+constexpr bool LivesIn(std::uint16_t resident, std::uint16_t residentTown, std::uint16_t town) {
+    return resident && town && residentTown == town;
+}
 constexpr bool ValidBirthday(unsigned month, unsigned day) {
     constexpr unsigned days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
