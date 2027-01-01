@@ -37,7 +37,7 @@ struct Flow {
     Phase phase = Phase::Off;
     Pick pick = Pick::Loading;
     Kind kind = Kind::Photo;
-    bool restore = false, answered = false, yes = false;
+    bool restore = false, answered = false, yes = false, blank = false;
     guard::Owner owner;
     game::reaction_exit::Session book;
     unsigned target = 0, resident = 0, from = 0, waited = 0;
@@ -45,8 +45,7 @@ struct Flow {
     Entry entry;
     std::vector<Entry> entries;
     std::vector<unsigned> rows; // 行ごとの番号
-    data::Bytes payload;
-    std::string from_name;
+    data::Bytes payload, before; // before: 控えた時の値
 } flow;
 // 作業のスレッドへ渡す物。running の間、ゲームのスレッドは触らない。
 struct Work {
@@ -56,16 +55,16 @@ struct Work {
     Entry entry;
     unsigned resident = 0, from = 0;
     std::uint16_t player = 0, town = 0;
-    std::string stamp, name;
+    std::string stamp, label, name;
     data::Bytes payload;
     std::vector<Entry> entries;
     struct Choice { unsigned index; std::string name; };
     std::vector<Choice> residents, choices;
     game::save_archive::End end = game::save_archive::End::Ok;
-    bool no_checkpoint = false;
+    bool no_checkpoint = false, copying = false;
 } work;
 bool ready = false;
-core::Signal stop;
+core::Signal stop, leaving; // stop: 全体の写しをやめる。leaving: 終了するので、読み込みもやめる
 block::Owner input_owner;
 std::uint16_t held = 0;
 
@@ -93,19 +92,24 @@ Roots FindRoots() {
 // ---- SD の作業 ----
 void Full() {
     auto &w = work;
+    using game::save_archive::End;
     const auto roots = FindRoots();
-    w.no_checkpoint = roots.checkpoint.empty();
-    if (w.no_checkpoint) return;
     // 全部そろってから Checkpoint の場所へ移す。途中で止まった物を、使えるバックアップに見せない。
     const auto fresh = roots.own + "/unfinished";
-    core::files::RemoveFolder(fresh.c_str()); // 前の回が途中で止まった物
-    w.end = game::save_archive::End::Write;
-    if (!core::files::MakeFolders(fresh.c_str())) return;
-    w.end = game::save_archive::CopyAll(fresh, stop);
-    if (w.end != game::save_archive::End::Ok) { core::files::RemoveFolder(fresh.c_str()); return; }
+    if (!w.copying) {
+        w.no_checkpoint = roots.checkpoint.empty();
+        if (w.no_checkpoint) { w.end = End::Open; return; }
+        core::files::RemoveFolder(fresh.c_str()); // 前の回が途中で止まった物
+        w.end = core::files::MakeFolders(fresh.c_str()) ? game::save_archive::Begin(fresh) : End::Write;
+        w.copying = w.end == End::Busy;
+        if (w.copying) return;
+    } else w.end = game::save_archive::Step(stop);
+    if (w.end == End::Busy) return;
+    w.copying = false;
+    if (w.end != End::Ok) { core::files::RemoveFolder(fresh.c_str()); return; }
     w.name = "gohan " + w.stamp;
     w.ok = core::files::MoveFolder(fresh.c_str(), (roots.checkpoint + "/" + w.name).c_str());
-    if (!w.ok) { w.end = game::save_archive::End::Write; core::files::RemoveFolder(fresh.c_str()); }
+    if (!w.ok) { w.end = End::Write; core::files::RemoveFolder(fresh.c_str()); }
 }
 void Inspect() {
     auto &w = work;
@@ -135,11 +139,11 @@ void RunWork(void *) {
     w.ok = false;
     switch (w.op) {
     case Op::None: return;
-    case Op::Scan: w.entries = Scan(FindRoots(), w.kind); w.ok = true; return;
+    case Op::Scan: w.entries = Scan(FindRoots(), w.kind, leaving); w.ok = true; return;
     case Op::Inspect: return Inspect();
     case Op::Load: return Load();
     case Op::SaveNew:
-    case Op::SaveBefore: w.ok = Save(FindRoots(), w.kind, w.stamp, w.payload, w.op == Op::SaveBefore); return;
+    case Op::SaveBefore: w.ok = Save(FindRoots(), w.kind, w.stamp, w.label, w.payload, w.op == Op::SaveBefore); return;
     case Op::Full: return Full();
     }
 }
@@ -212,12 +216,17 @@ void ShowTargets() {
 }
 void CloseList() { panels::Catalog().Close(); flow.phase = Phase::Closing; flow.waited = 0; }
 // 今の値を、裏で書くために写す。
+bool Take(data::Bytes &out) {
+    native::LiveSource live(flow.owner);
+    return flow.kind == Kind::Friend ? native::ReadFriends(flow.owner, out) : data::Extract(live, flow.kind, flow.owner.slot, flow.target, out);
+}
 bool Snapshot() {
     native::LiveSource live(flow.owner);
+    if (!Take(work.payload)) return false;
     work.kind = flow.kind;
     work.stamp = Stamp();
-    return flow.kind == Kind::Friend ? native::ReadFriends(flow.owner, work.payload)
-                                     : data::Extract(live, flow.kind, flow.owner.slot, flow.target, work.payload);
+    work.label = data::FileLabel(live, flow.kind, flow.owner.slot, work.payload);
+    return true;
 }
 void Collect() {
     native::LiveSource live(flow.owner);
@@ -232,6 +241,11 @@ void Begin() {
 }
 void Loaded() { // 中身がそろった。戻す先を選ぶか、確認へ
     flow.payload = std::move(work.payload);
+    if (flow.kind == Kind::Friend) { // 使えない物は、控えを作る前に断る
+        const auto result = native::CheckFriends(flow.owner, flow.payload);
+        if (result == game::Result::Unsupported) return Failed("別のプレイヤーのバックアップです");
+        if (result != game::Result::Ok) return Failed("ファイルが壊れているか、形が違います");
+    }
     if (data::Info(flow.kind).choices > 1) return ShowTargets();
     CloseList();
 }
@@ -240,7 +254,6 @@ void Chosen(unsigned number) {
     case Pick::Loading: return;
     case Pick::File:
         flow.entry = flow.entries[number];
-        flow.from_name = flow.entry.name;
         flow.from = data::DesignCount + data::PostCount; // まだ選んでいない
         flow.resident = 0;
         return Wait(flow.entry.checkpoint && data::Info(flow.kind).resident && flow.kind != Kind::Friend ? Op::Inspect : Op::Load);
@@ -267,7 +280,12 @@ void AfterFull() {
 void Finished(void *) {
     auto &w = work;
     w.running = false;
-    if (w.op == Op::Full) { AfterFull(); w.op = Op::None; return; }
+    if (w.op == Op::Full) {
+        if (w.end == game::save_archive::End::Busy) { w.queued = true; return; } // 続き。ほかの作業の後ろに並び直す
+        AfterFull();
+        w.op = Op::None;
+        return;
+    }
     if (w.orphan || flow.phase == Phase::Off) return;
     switch (w.op) {
     case Op::None:
@@ -287,9 +305,7 @@ void Finished(void *) {
         std::vector<std::string> names;
         std::vector<unsigned> numbers;
         for (const auto &entry : flow.entries) {
-            const auto dot = entry.checkpoint ? std::string::npos : entry.name.rfind('.');
-            const auto name = entry.name.substr(0, dot);
-            names.push_back(entry.checkpoint ? "Checkpoint: " + name : name.starts_with("before/") ? "復元前: " + name.substr(7) : name);
+            names.push_back(DisplayName(entry));
             numbers.push_back(unsigned(numbers.size()));
         }
         return Show(Pick::File, std::move(names), std::move(numbers));
@@ -340,14 +356,20 @@ void StepAsking() {
     native::LiveSource live(flow.owner);
     flow.phase = Phase::Working;
     flow.waited = 0;
-    flow.answered = data::Blank(live, flow.kind, flow.owner.slot, flow.target); // 空なら、控える物が無い
-    if (flow.answered) return;
+    flow.blank = flow.answered = data::Blank(live, flow.kind, flow.owner.slot, flow.target); // 空なら、控える物が無い
+    if (flow.blank) return;
     if (!Snapshot()) return Failed("今の状態を確かめられないため、復元をやめました");
+    flow.before = work.payload;
     Queue(Op::SaveBefore);
 }
 void StepWorking() {
     if (!flow.restore || !flow.answered) return;
     guard::Refusal why = guard::Refusal::None;
+    // 待っている間に今の値が変わっていたら、控えに無い物を上書きしない。
+    native::LiveSource live(flow.owner);
+    data::Bytes now;
+    if (flow.blank ? !data::Blank(live, flow.kind, flow.owner.slot, flow.target) : !Take(now) || now != flow.before)
+        return Failed("今のデータが変わったため、復元をやめました");
     const bool friends = flow.kind == Kind::Friend;
     const auto result = friends ? native::StartFriends(flow.owner, flow.payload, why) : native::Restore(flow.owner, flow.kind, flow.target, flow.payload, why);
     if (result == game::Result::NotReady) {
@@ -392,8 +414,9 @@ void Step() {
         }
     }
     // 一覧の操作で、プレイヤーを動かさない。
-    const bool listing = flow.phase == Phase::Listing || flow.phase == Phase::Closing || flow.phase == Phase::Writing;
-    block::Global().Set(input_owner, {listing ? block::group::Everything : 0, 0});
+    // 終わるまでは、ゲームの画面を開いたり、セーブを始めたりもさせない。
+    const bool busy = (flow.phase != Phase::Off && flow.phase != Phase::Opening) || (work.op == Op::Full && (work.running || work.queued));
+    block::Global().Set(input_owner, {busy ? block::group::Everything : 0, 0});
 }
 menu::Result Start(Kind kind, bool restore) {
     if (!ready) return menu::Result::Unsupported;
@@ -412,16 +435,19 @@ template <Kind K, bool Restore> menu::Result Run() { return Start(K, Restore); }
 menu::Result RunFull() {
     if (!ready) return menu::Result::Unsupported;
     if (flow.phase != Phase::Off || work.running || work.queued) return menu::Result::Busy;
-    if (!native::SaveIdle()) return menu::Result::NotReady;
+    guard::Refusal why = guard::Refusal::Unavailable;
+    if (!guard::Current(guard::Phase::Capture, &why)) { menu::PostText("全てを保存", guard::ReasonText(why), true); return menu::Result::Told; }
     stop.Set(false);
+    work.copying = work.ok = false;
     work.stamp = Stamp();
     work.end = game::save_archive::End::Ok;
     Queue(Op::Full);
-    Tell("保存しています。終わるまで電源を切らないでください");
+    Tell("保存しています。終わるまで操作できません");
     return menu::Result::Told;
 }
 bool Wire() {
     if (block::Global().Acquire("backup", input_owner) != block::Result::Ok) return false;
+    leaving.Set(false);
     ready = native::Wire(); // 使えない版では、項目だけが「対応していない」になる
     const auto result = core::frame::Global().Add(Step, 46).result;
     if (result == core::frame::Result::Queued || result == core::frame::Result::Unchanged) return true;
@@ -429,7 +455,7 @@ bool Wire() {
     return ready = false;
 }
 void Shutdown() {
-    stop.Set();
+    StopForExit();
     ready = false;
     core::frame::Global().Remove(Step);
     Finish();
@@ -458,5 +484,5 @@ const core::Feature feature{"backup", Wire, Shutdown, core::ShutdownStage::Other
 } // namespace
 const core::Feature &Feature() { return feature; }
 std::span<const menu::Bound> Bindings() { return bindings; }
-void StopForExit() { stop.Set(); }
+void StopForExit() { stop.Set(); leaving.Set(); }
 } // namespace gohan::features::backup

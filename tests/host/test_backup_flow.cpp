@@ -72,8 +72,8 @@ bool LiveSource::Read(std::uint32_t at, void *out, std::uint32_t n) {
 bool Wire() { return true; }
 bool SaveIdle() { return idle; }
 bool ReadFriends(const save_unlock::Owner &owner, Bytes &payload) { payload = FriendPayload(owner.playerId, owner.townId, Bytes(FriendBytes, friends)); return true; }
-Result StartFriends(const save_unlock::Owner &owner, const Bytes &payload, save_unlock::Refusal &) {
-    if (!FriendOwned(payload, owner.playerId, owner.townId)) return Result::Unsupported;
+Result CheckFriends(const save_unlock::Owner &owner, const Bytes &payload) { return FriendOwned(payload, owner.playerId, owner.townId) ? Result::Ok : Result::Unsupported; }
+Result StartFriends(const save_unlock::Owner &, const Bytes &payload, save_unlock::Refusal &) {
     friends = payload.back(); writing = Writing::Busy;
     return Result::Ok;
 }
@@ -92,7 +92,9 @@ Result Restore(const save_unlock::Owner &owner, Kind kind, unsigned index, const
 }
 namespace save_archive {
 std::uint32_t UniqueId() { return 0xFFFFE; }
-End CopyAll(const std::string &, core::Signal &) { return End::Ok; }
+unsigned steps = 0;
+End Begin(const std::string &folder) { steps = 0; return std::filesystem::is_directory(folder) ? End::Busy : End::Write; }
+End Step(core::Signal &stop) { return stop.Get() ? End::Interrupted : ++steps < 5 ? End::Busy : End::Ok; }
 }
 }
 namespace gohan::ui {
@@ -166,6 +168,21 @@ int main() {
     person.playerId = 6;
     Until([] { return !panels::Catalog().used; });
 
+    // 控えてから書くまでに今の値が変わったら、上書きしない。終わるまでゲームの操作は止める。
+    assert(Press(MenuId::BackupBadgeLoad) == Result::Ok);
+    Until([] { return Listing("20"); });
+    Pick(0);
+    Until([] { return asked; });
+    asked = false; answer(true); Frame();
+    core::input_block::Effective held;
+    std::uint32_t serial = 0;
+    core::input_block::Global().Read(held, serial);
+    assert(held.block & core::input_block::part::A);
+    At(0x55DC)[193] = 1; message.clear();
+    Until([] { return !message.empty(); });
+    assert(red && restores == 1 && At(0x55DC)[193] == 1);
+    At(0x55DC)[193] = 0;
+
     // 掲示板の 1 件: 保存する記事を選び、空いた所へ戻す。空には控えを作らない。
     auto *posts = garden.data() + 0x6E2B8;
     posts[data::PostBytes * 3 + 36] = 'x'; posts[data::PostBytes * 3 + 0x1AA] = 1;
@@ -205,11 +222,11 @@ int main() {
     message.clear();
     assert(Press(MenuId::BackupFriendLoad) == Result::Ok);
     Until([] { return Listing("20"); });
+    const auto kept = std::distance(std::filesystem::directory_iterator(away / "friend" / "before"), {});
     Pick(0);
-    Until([] { return asked; });
-    asked = false; answer(true); message.clear();
     Until([] { return !message.empty(); });
-    assert(red && message == "別のプレイヤーのバックアップです");
+    assert(red && !asked && message == "別のプレイヤーのバックアップです"); // 控えも作らない
+    assert(std::distance(std::filesystem::directory_iterator(away / "friend" / "before"), {}) == kept);
     person.playerId = 6;
 
     // 途中で別の一覧に替えられたら、やめる。
@@ -224,6 +241,19 @@ int main() {
     message.clear();
     Until([] { return !message.empty(); });
     assert(red && message.find("Checkpoint") != std::string::npos);
+
+    // あれば、全部そろってから Checkpoint の場所に現れる。途中でゲームのセーブが始まったら、何も残さない。
+    const auto saves = away / "saves" / "0xFFFFE game";
+    std::filesystem::create_directories(saves);
+    idle = false;
+    assert(Press(MenuId::BackupAll) == Result::Told);
+    Frame(); message.clear();
+    Until([] { return !message.empty(); });
+    assert(red && std::filesystem::is_empty(saves) && !std::filesystem::exists(away / "unfinished"));
+    idle = true;
+    assert(Press(MenuId::BackupAll) == Result::Told && Press(MenuId::BackupAll) == Result::Busy);
+    Until([] { return message.starts_with("Checkpointに"); });
+    assert(!red && std::distance(std::filesystem::directory_iterator(saves), {}) == 1);
 
     features::backup::Feature().Shutdown();
     core::jobs::JobsFeature().Shutdown();

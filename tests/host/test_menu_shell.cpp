@@ -67,7 +67,7 @@ void Scene() {
     assert(r.Draw().commands.empty()); r.Open();
     auto s = r.Draw(); Budget(s);
     assert(Part(s, "window", 4, 4) && Part(s, "window", 236, 4));
-    assert(s.HasText("GOHAN") && s.HasText("見本") && s.HasText("1/5"));
+    assert(s.HasText("GOHAN") && s.HasText("見本") && s.HasText("1/6"));
     assert(s.HasText("プレイヤー") && s.HasText("アイテム") && s.HasText("村") && s.HasText("ゲーム"));
     assert(Part(s, "finger", 12, 31) || Part(s, "finger", 13, 31));
     r.TapAt(40, 40); assert(r.engine.Depth() == 0);

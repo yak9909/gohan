@@ -8,7 +8,7 @@
 namespace gohan::game::backup {
 namespace {
 // ベストフレンドのファイルの、持ち主の枠・読込済みの旗・中身。Job は、ゲームが読む時と書く時に使う作業の記述。
-constexpr std::uintptr_t FriendSlot = 0x0097C020, FriendReady = 0x0097C02C, FriendData = 0x0097C030, Job = 0x00AF1850;
+constexpr std::uintptr_t FriendSlot = 0x0097C020, FriendReady = 0x0097C02C, FriendData = 0x0097C030, FriendBusy = 0x0097C044, Job = 0x00AF1850;
 constexpr std::uintptr_t JobInit = 0x005CC678, JobStart = 0x003046C0, FriendSum = 0x0071C8E0;
 constexpr unsigned JobKind = 8, JobState = 44, JobEnded = 48, Running = 1, Succeeded = 2;
 constexpr std::uint32_t WriteFriends = 0x5000; // 保存の種類 10。書いて、そのまま確定する
@@ -40,7 +40,7 @@ bool SaveIdle() {
 // 今の人の中身が読み込まれていて、読み書きの途中でない時だけ、その場所を返す。
 static std::uint8_t *Friends(const save_unlock::Owner &owner) {
     const auto data = At<std::uint32_t>(FriendData);
-    if (At<std::uint8_t>(FriendReady) != 1 || At<std::uint32_t>(FriendSlot) != owner.slot || At<std::uint32_t>(Job + JobState) == Running ||
+    if (At<std::uint8_t>(FriendReady) != 1 || At<std::uint8_t>(FriendBusy) || At<std::uint32_t>(FriendSlot) != owner.slot || At<std::uint32_t>(Job + JobState) == Running ||
         !memory::IsHeapPointer(data) || !Writable(data, FriendBytes)) return nullptr;
     return reinterpret_cast<std::uint8_t *>(data);
 }
@@ -52,16 +52,20 @@ bool ReadFriends(const save_unlock::Owner &owner, Bytes &payload) {
     std::memcpy(payload.data() + FriendOwnerBytes, &sum, sizeof(sum));
     return true;
 }
+Result CheckFriends(const save_unlock::Owner &owner, const Bytes &payload) {
+    if (!FriendOwned(payload, owner.playerId, owner.townId)) return Result::Unsupported;
+    std::uint32_t sum;
+    std::memcpy(&sum, payload.data() + FriendOwnerBytes, sizeof(sum));
+    return Sum(payload.data() + FriendOwnerBytes) == sum ? Result::Ok : Result::Failed;
+}
 Result StartFriends(const save_unlock::Owner &owner, const Bytes &payload, save_unlock::Refusal &why) {
     if (save_unlock::Current(save_unlock::Phase::Commit, &why) != owner) {
         if (why == save_unlock::Refusal::None) why = save_unlock::Refusal::Person;
         return Result::NotReady;
     }
-    if (!FriendOwned(payload, owner.playerId, owner.townId)) return Result::Unsupported;
-    std::uint32_t sum;
-    std::memcpy(&sum, payload.data() + FriendOwnerBytes, sizeof(sum));
+    if (const auto result = CheckFriends(owner, payload); result != Result::Ok) return result;
     auto *data = Friends(owner);
-    if (!data || Sum(payload.data() + FriendOwnerBytes) != sum) return Result::Failed;
+    if (!data) return Result::Failed;
     std::memcpy(data, payload.data() + FriendOwnerBytes, FriendBytes);
     reinterpret_cast<int (*)(std::uintptr_t)>(JobInit)(Job);
     At<std::uint32_t>(Job + JobKind) = WriteFriends;

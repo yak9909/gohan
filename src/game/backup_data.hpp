@@ -46,6 +46,8 @@ bool Normalize(Kind kind, Bytes &payload);
 // 書く所を出す。payload は Normalize を通った物。edits は payload と scratch を指す。
 bool Plan(Source &source, Kind kind, unsigned resident, unsigned index, const Bytes &payload,
           std::array<std::uint8_t, 4> &scratch, std::vector<Edit> &edits);
+// ファイル名に足す字（UTF-8）。デザインは題、住人の物は住人の名前。ほかは空。
+std::string FileLabel(Source &source, Kind kind, unsigned resident, const Bytes &payload);
 
 // 見出しのある種類のファイル。raw の種類はそのまま。
 Bytes Pack(Kind kind, const Bytes &payload);

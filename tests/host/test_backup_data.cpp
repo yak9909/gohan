@@ -91,6 +91,12 @@ int main() {
     // 夢番地は、番号が無ければ保存しない。
     assert(!Extract(town, Kind::Dream, 0, 0, out));
     town.At(0, 0x56F0)[0] = 5; town.At(0, 0x56F0)[8] = 1;
+    // 公開の印だけを変え、同じバイトのほかの印を残す。
+    town.At(0, 0x5712)[0] = 0xF8; town.At(1, 0x5712)[0] = 0x12;
+    assert(Extract(town, Kind::Dream, 0, 0, out) && out.back() == 1);
+    Apply(town, Kind::Dream, 1, 0, out); assert(town.At(1, 0x5712)[0] == 0x1A && town.At(1, 0x56F0)[0] == 5);
+    out.back() = 0; Apply(town, Kind::Dream, 1, 0, out); assert(town.At(1, 0x5712)[0] == 0x12);
+    assert(FileLabel(town, Kind::Dream, 1, out) == "ふたり" && FileLabel(town, Kind::Board, 1, out).empty());
     town.At(1, 0x55DC)[192] = 4; assert(!Extract(town, Kind::Badge, 1, 0, out)); // 段階は 3 まで
 
     // ベストフレンド: 庭の中には無い。持ち主の番号が合う物だけを使う。

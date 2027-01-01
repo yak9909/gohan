@@ -143,13 +143,13 @@ bool OpenCtrpfMenu() {
 void OnProcessEvent(CTRPluginFramework::Process::Event event) {
     if (event == CTRPluginFramework::Process::Event::EXIT) {
         gohan::features::menu_screen::RequestStopSaving(); // 下の停止で外れた効果を、次の起動の OFF として残さない。
+        gohan::features::backup::StopForExit(); // SD の長い作業を先にやめさせる。作業の管理を止める時に待たせない
         gohan::features::reactions_unlocks::StopForExit();
         gohan::features::best_friend::StopForExit();
         gohan::features::island_overlay::StopForExit();
         gohan::features::island_sessions::StopForExit(); // 終了時は新規検索と一覧の開始を止める。
         gohan::features::passport::StopForExit(); // フレーム同期を待たないソパカ専用の停止。
         gohan::features::menu_screen::StopSavingForExit();
-        gohan::features::backup::StopForExit(); // 長い写しをやめてから、作業の管理を止める
         gohan::core::jobs::StopForExit();
         gohan::game::kanji::StopForExit();
     }

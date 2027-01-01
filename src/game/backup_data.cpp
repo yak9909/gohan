@@ -9,7 +9,8 @@ namespace gohan::game::backup {
 namespace {
 constexpr std::uint32_t Patterns = 0x2C, PatternOrder = 0x548C, Badges = 0x55DC, DreamAt = 0x56F0, PhotoFlag = 0x5734, PhotoAt = 0x5738;
 constexpr std::uint32_t Board = 0x6E2B8;
-constexpr std::uint32_t PhotoBytes = 0x1400, DreamBytes = 12, BadgeValues = 24 * 8, BadgeBytes = BadgeValues + 24;
+constexpr std::uint32_t DreamFlags = 0x5712, DreamPublic = 8; // 夢を公開している印。同じバイトに、ほかの印もある
+constexpr std::uint32_t PhotoBytes = 0x1400, DreamNumber = 12, DreamBytes = DreamNumber + 1, BadgeValues = 24 * 8, BadgeBytes = BadgeValues + 24;
 constexpr unsigned PhotoWidth = 64, PhotoHeight = 104;
 constexpr KindInfo Table[Kinds] = {
     {"photo", ".jpg", PhotoBytes, true, true, 1},
@@ -100,7 +101,10 @@ bool Extract(Source &source, Kind kind, unsigned resident, unsigned index, Bytes
         ok = source.Read(base + PhotoFlag, has, sizeof(has)) && has[0] && source.Read(base + PhotoAt, data, info.bytes);
         break;
     }
-    case Kind::Dream: ok = source.Read(base + DreamAt, data, info.bytes) && (data[8] & 1); break; // 番号が無ければ保存しない
+    case Kind::Dream: // 番号が無ければ保存しない
+        ok = source.Read(base + DreamAt, data, DreamNumber) && (data[8] & 1) && source.Read(base + DreamFlags, data + DreamNumber, 1);
+        data[DreamNumber] = data[DreamNumber] & DreamPublic ? 1 : 0;
+        break;
     case Kind::Badge: ok = source.Read(base + Badges, data, info.bytes); break;
     case Kind::Design: ok = Slot(source, resident, index, at) && source.Read(at, data, info.bytes); break;
     case Kind::Designs:
@@ -135,7 +139,7 @@ bool Normalize(Kind kind, Bytes &payload) {
     const auto *data = payload.data();
     switch (kind) {
     case Kind::Photo: return true;
-    case Kind::Dream: return !(data[8] & ~1u);
+    case Kind::Dream: return data[8] == 1 && data[DreamNumber] <= 1;
     case Kind::Badge: return std::all_of(data + BadgeValues, data + BadgeBytes, [](std::uint8_t step) { return step <= 3; });
     case Kind::Design: return DesignValid(data);
     case Kind::Designs:
@@ -161,7 +165,11 @@ bool Plan(Source &source, Kind kind, unsigned resident, unsigned index, const By
         scratch = {1, 0, 0, 0};
         edits = {{base + PhotoAt, all}, {base + PhotoFlag, scratch}}; // 印は絵の後
         return true;
-    case Kind::Dream: edits = {{base + DreamAt, all}}; return true;
+    case Kind::Dream:
+        if (!source.Read(base + DreamFlags, scratch.data(), 1)) return false;
+        scratch[0] = std::uint8_t((scratch[0] & ~DreamPublic) | (payload[DreamNumber] ? DreamPublic : 0));
+        edits = {{base + DreamAt, all.first(DreamNumber)}, {base + DreamFlags, std::span(scratch).first(1)}};
+        return true;
     case Kind::Badge: edits = {{base + Badges, all}}; return true;
     case Kind::Design:
         if (!Slot(source, resident, index, at)) return false;
@@ -206,6 +214,12 @@ bool ResidentName(Source &source, unsigned resident, std::string &out) {
     if (resident >= Residents || !source.Read(ResidentAt(resident) + IdentityAt, who, sizeof(who)) || !Half(who) || !Half(who + 22)) return false;
     out = Text(who + 2, 9);
     return true;
+}
+std::string FileLabel(Source &source, Kind kind, unsigned resident, const Bytes &payload) {
+    std::string name;
+    if (kind == Kind::Design) return Text(payload.data(), 21);
+    if (Info(kind).resident) ResidentName(source, resident, name);
+    return name;
 }
 unsigned FindResident(Source &source, std::uint16_t player, std::uint16_t town) {
     for (unsigned i = 0; i < Residents; ++i) {
