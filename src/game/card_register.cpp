@@ -1,6 +1,7 @@
 #include "game/card_register.hpp"
 #include <cstddef>
 #include <cstring>
+#include <tuple>
 
 #ifdef __arm__
 #include "core/signal.hpp"
@@ -40,6 +41,26 @@ bool UpdateTown(NamedId &town, NamedId &residentTown, const NamedId &originalTow
     residentTown.name = accepted;
     return true;
 }
+bool OldNames::Has(const std::uint16_t *name) const {
+    for (unsigned i = 0; i < count; ++i)
+        if (!std::memcmp(names[i].data(), name, sizeof(Name))) return true;
+    return false;
+}
+void OldNames::Add(const Name &name, const Name &accepted) {
+    if (name[0] && name != accepted && count < names.size() && !Has(name.data())) names[count++] = name;
+}
+unsigned RenameCopies(std::uint16_t *data, unsigned length, std::uint16_t id, const OldNames &old, const Name &accepted) {
+    constexpr unsigned Chars = std::tuple_size_v<Name>;
+    unsigned changed = 0;
+    if (!id || !old.count) return 0;
+    for (unsigned i = 0; i + Chars < length; ++i) {
+        if (data[i] != id || !old.Has(data + i + 1)) continue;
+        std::memcpy(data + i + 1, accepted.data(), sizeof(Name));
+        i += Chars;
+        ++changed;
+    }
+    return changed;
+}
 
 #ifdef __arm__
 namespace {
@@ -48,7 +69,9 @@ using Address = std::uintptr_t;
 using CTRPluginFramework::HookContext;
 
 constexpr unsigned PlayerId = 21926, PlayerTownId = 21948, Birth = 21972, RegisteredDate = 21974;
-constexpr unsigned GardenTownId = 0x80 + 401720;
+constexpr unsigned GardenTownId = 0x80 + 401720, GardenSize = 0x89B00;
+// 住民10人。先頭に住む村、途中に会った人の記録16人分（先頭に住人、続けてその人の村）。
+constexpr unsigned Villagers = 168612, VillagerSize = 9496, Memories = 2286, MemorySize = 242;
 constexpr Address SaveThread = 0x00956360, SaveIoOffset = 0x0094B498, SaveIoSize = 0x0094B49C;
 constexpr Address NameObject = 0x0094A134, NameVtable = 0x008E7564, DateVtable = 0x008EA81C;
 constexpr Address KeyboardVtable = 0x008F1D28, NoDestroyCallback = 0x00520074;
@@ -287,6 +310,26 @@ __attribute__((noinline)) std::uint64_t InitName(Address self) {
     return result;
 }
 
+// 前の版で名前だけを変えた村では、住民の記録にもっと古い名前が残る。番号が本人・自分の村の物から集める。
+// 庭の全体が読み書きできると確かめた後に呼ぶ。
+void AddRemembered(OldNames &old, std::uint16_t resident, std::uint16_t town, const Name &accepted) {
+    for (unsigned i = 0; i < 10; ++i) {
+        const Address villager = session.garden + Villagers + i * VillagerSize;
+        const auto &home = At<NamedId>(villager);
+        if (!resident && home.id == town) old.Add(home.name, accepted);
+        for (unsigned k = 0; k < 16; ++k) {
+            const Address memory = villager + Memories + k * MemorySize;
+            const auto &person = At<NamedId>(memory), &from = At<NamedId>(memory, sizeof(NamedId));
+            if (!person.id || from.id != town) continue;
+            if (!resident) old.Add(from.name, accepted);
+            else if (person.id == resident) old.Add(person.name, accepted);
+        }
+    }
+}
+// 手紙や住民の記録など、庭のデータにある写し。ゲームは番号と名前の両方で本人や村を探す。
+void RenameGarden(std::uint16_t id, const OldNames &old, const Name &accepted) {
+    RenameCopies(reinterpret_cast<std::uint16_t *>(session.garden), GardenSize / sizeof(std::uint16_t), id, old, accepted);
+}
 bool CommitName() {
     if (stopping.Get() || !EditingEnabled() || !OwnStill() || !NativeNameBuffer()) return false;
     Name input{}, accepted{};
@@ -294,14 +337,23 @@ bool CommitName() {
         return false;
     NamedId playerNow{};
     if (!Load(session.owner + PlayerId, playerNow) || playerNow != session.player) return false;
+    // 旅先の庭は訪問先のもの。その時は本人の写しだけを編集する。
+    const bool away = owner_check::Cached(session.owner);
+    if (!away && !Writable(session.garden, GardenSize)) return false;
+    OldNames old;
     if (session.field == Field::Player) {
-        if (!Writable(session.owner + PlayerId + 2, sizeof(Name)) ||
+        NamedId home{};
+        if (!Load(session.owner + PlayerTownId, home) || !Writable(session.owner + PlayerId + 2, sizeof(Name)) ||
             !UpdateName(playerNow, session.player, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
         std::memcpy(reinterpret_cast<void *>(session.owner + PlayerId + 2), playerNow.name.data(), sizeof(Name));
+        if (!away && playerNow.id && home.id) {
+            old.Add(session.player.name, accepted);
+            AddRemembered(old, playerNow.id, home.id, accepted);
+            RenameGarden(playerNow.id, old, accepted);
+        }
         return true;
     }
-    // 旅先の村データは訪問先のもの。本人の写しの村名だけを編集する。
-    if (owner_check::Cached(session.owner)) {
+    if (away) {
         NamedId localTown{};
         if (!Load(session.owner + PlayerTownId, localTown) ||
             !UpdateName(localTown, session.residentTown, accepted) ||
@@ -312,9 +364,8 @@ bool CommitName() {
     }
     NamedId townNow{}, residentNow{};
     if (!Load(session.garden + GardenTownId, townNow) || !Load(session.owner + PlayerTownId, residentNow) ||
-        !Writable(session.garden + GardenTownId + 2, sizeof(Name)) ||
         !Writable(session.owner + PlayerTownId + 2, sizeof(Name))) return false;
-    // ゲームは番号と村名の両方で同じ村かを見る。ほかの住人の村名もそろえる。書く先を全部確かめてから書く。
+    // ゲームは番号と村名の両方で同じ村かを見る。ほかの住人の村名もそろえる。
     std::array<Address, 4> others{};
     for (unsigned i = 0; i < others.size(); ++i) {
         const Address resident = session.garden + offsetof(AcnlGardenSavePrefix, players) + i * sizeof(AcnlPlayerSave);
@@ -322,15 +373,19 @@ bool CommitName() {
         NamedId person{}, home{};
         if (!Load(resident + PlayerId, person) || !Load(resident + PlayerTownId, home)) return false;
         if (!LivesIn(person.id, home.id, townNow.id)) continue;
-        if (!Writable(resident + PlayerTownId + 2, sizeof(Name))) return false;
+        old.Add(home.name, accepted);
         others[i] = resident;
     }
+    old.Add(townNow.name, accepted);
+    old.Add(residentNow.name, accepted);
     if (!UpdateTown(townNow, residentNow, session.town, session.residentTown, accepted) || !OwnStill() || stopping.Get() || !EditingEnabled()) return false;
     // 名前の欄だけ。住人の識別子・村ID・接尾辞の言語値は変更しない。
     std::memcpy(reinterpret_cast<void *>(session.garden + GardenTownId + 2), townNow.name.data(), sizeof(Name));
     std::memcpy(reinterpret_cast<void *>(session.owner + PlayerTownId + 2), residentNow.name.data(), sizeof(Name));
     for (const auto resident : others)
         if (resident) std::memcpy(reinterpret_cast<void *>(resident + PlayerTownId + 2), townNow.name.data(), sizeof(Name));
+    AddRemembered(old, 0, townNow.id, accepted);
+    RenameGarden(townNow.id, old, accepted);
     return true;
 }
 __attribute__((noinline)) int FinishName(Address self) {
