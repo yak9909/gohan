@@ -2,6 +2,7 @@
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include "game/own_garden.hpp"
 #include "game/unlock_machine_boat_owner.hpp"
 #include <3ds.h>
 
@@ -49,8 +50,15 @@ void Shutdown() { ready = false; snapshot = {}; }
 bool Read(std::int32_t *choice) {
     if (!choice) return false;
     int value = 0;
-    if (!ReadChoice(Current(), snapshot, value)) return false;
-    *choice = value;
+    if (ReadChoice(Current(), snapshot, value)) {
+        *choice = value;
+        return true;
+    }
+    // 変更できない場所でも今の値は見せる。snapshot は空のままなので、Write は NotReady で断る。
+    const auto garden = ready ? OwnGardenForRead() : 0;
+    std::uint8_t shape = 0;
+    if (!garden || !Load(garden + ShapeOffset, shape) || !Valid(shape)) return false;
+    *choice = shape;
     return true;
 }
 Result Write(std::int32_t choice) {

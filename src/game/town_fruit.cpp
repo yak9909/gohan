@@ -3,6 +3,7 @@
 #include "game/generated/api.hpp"
 #include "game/hook_batch.hpp"
 #include "game/memory.hpp"
+#include "game/own_garden.hpp"
 #include "game/player.hpp"
 #include "game/switch_watch.hpp"
 #include <3ds.h>
@@ -77,8 +78,15 @@ void Shutdown() { ready = false; snapshot = {}; }
 bool Read(std::int32_t *choice) {
     if (!choice) return false;
     int value = 0;
-    if (!ReadChoice(Current(), snapshot, value)) return false;
-    *choice = value;
+    if (ReadChoice(Current(), snapshot, value)) {
+        *choice = value;
+        return true;
+    }
+    // 変更できない場所でも今の値は見せる。snapshot は空のままなので、Write は NotReady で断る。
+    const auto garden = ready && FruitRange() ? OwnGardenForRead() : 0;
+    Field field{};
+    if (!garden || !Load(garden + FruitOffset, field) || field.flags || !ValidId(field.id)) return false;
+    *choice = field.id - First;
     return true;
 }
 Result Write(std::int32_t choice) {
